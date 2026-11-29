@@ -43,6 +43,13 @@ Example result of `get_todo`:
 }
 ```
 
+### Tools only: no resources, no prompts
+
+The server registers only the two tools above (`WithTools<TodoMcpTools>()` in
+`src/UAI.ZeroVP.API/Mcp/TodoMcpServerExtensions.cs`). It exposes **no MCP resources** and
+**no MCP prompts**, so MCP Inspector and other clients list none. Tasks are read only through
+`list_todos` and `get_todo`.
+
 ## Turning it on and off
 
 The endpoint is mapped only when the setting `Mcp:Enabled` is `true`.
