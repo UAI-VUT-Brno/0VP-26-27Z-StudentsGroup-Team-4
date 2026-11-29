@@ -142,6 +142,9 @@ public class TodosControllerUpdateTests
 
         public Task<int> CountAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(1);
+
+        public Task<TodoStatistics> GetStatisticsAsync(string? userId = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new TodoStatistics(1, _item.IsCompleted ? 1 : 0));
     }
 
     /// <summary>Kontroler ji normalne dostava z DI; v testu zadne DI neni, tak ji dodame sami.</summary>
