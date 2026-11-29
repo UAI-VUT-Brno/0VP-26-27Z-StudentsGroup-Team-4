@@ -1,0 +1,122 @@
+# Architecture overview
+
+UAI.ZeroVP is a small ToDo REST API on ASP.NET Core (.NET 10). This page
+describes how the code is split into projects, how a request travels through
+the application, where the data lives, and how several instances share it.
+Details of individual features are in the linked documents.
+
+## Projects and layers
+
+```mermaid
+flowchart LR
+    DTO["UAI.ZeroVP.DTO<br/>API contract"]
+    Data["UAI.ZeroVP.Data<br/>entity, repositories, persistence"]
+    API["UAI.ZeroVP.API<br/>controllers, mapping, hosting"]
+    Tests["UAI.ZeroVP.Tests<br/>unit and integration tests"]
+    Data --> DTO
+    API --> DTO
+    API --> Data
+    Tests --> API
+```
+
+The arrows point from a project to the projects it references (the test project
+references the API project and reaches the others through it). The chain
+**DTO → Data → API** is one-way: the contract knows nothing about storage, and
+storage knows nothing about HTTP.
+
+| Project | Folder | Contents |
+|---|---|---|
+| `UAI.ZeroVP.DTO` | `src/UAI.ZeroVP.DTO/` | Request and response types: `TodoItemDto`, `CreateTodoItemRequest`, `CreateWeeklyTodoItemsRequest`, `UpdateTodoItemRequest`, `InstanceInfoDto`, `StorageInfoDto`, enum `TodoPriority`. Validation attributes live here. |
+| `UAI.ZeroVP.Data` | `src/UAI.ZeroVP.Data/` | Entity `TodoItem`, interface `ITodoRepository`, the two implementations `InMemoryTodoRepository` and `SharedJsonFileTodoRepository`, file access (`IFileStorage`, `PhysicalFileStorage`), JSON format (`TodoJson`), sample data, options and DI registration (`AddInMemoryTodoData`). |
+| `UAI.ZeroVP.API` | `src/UAI.ZeroVP.API/` | `TodosController`, `InfoController`, entity ↔ DTO mapping (`TodoMapper`), `TodoPersistenceHostedService`, instance identity, file logging and request logging middleware, MCP server, OpenAPI and Swagger setup in `Program.cs`. |
+| `UAI.ZeroVP.Tests` | `tests/UAI.ZeroVP.Tests/` | xUnit tests: repositories, mapping, controllers, API over `WebApplicationFactory`, persistence, logging, MCP, Docker Compose configuration, performance. See [README_TESTS.md](../tests/UAI.ZeroVP.Tests/README_TESTS.md). |
+
+Rules that keep the layers apart:
+
+- Controllers work only with `ITodoRepository`, never with a concrete
+  repository class, and never return the `TodoItem` entity. Every response
+  goes through `TodoMapper` to a DTO.
+- Filtering and sorting happen in the repository, not in the controller.
+- The data layer has no reference to ASP.NET Core.
+
+## Request flow
+
+```mermaid
+flowchart LR
+    Client --> EH["UseExceptionHandler<br/>500 as ProblemDetails"]
+    EH --> RL["UseRequestLogging<br/>one log entry per request"]
+    RL --> SC["UseStatusCodePages"]
+    SC --> C["TodosController /<br/>InfoController"]
+    C --> M["TodoMapper"]
+    C --> R["ITodoRepository"]
+    R --> F[("todos.json")]
+```
+
+1. The exception handler turns unhandled exceptions into `500` responses in
+   the `ProblemDetails` format (RFC 9457).
+2. The request logging middleware writes one structured entry per request
+   (method, path, status code, duration). See [logging.md](logging.md).
+3. `[ApiController]` validates the request body against the DTO attributes
+   and returns `400` with `ValidationProblemDetails` on failure.
+4. The controller calls the repository and maps the result to a DTO.
+   A missing task returns `404` with `ProblemDetails`.
+
+Besides the controllers, `Program.cs` maps `/health` (health check),
+`/openapi/v1.json` and `/swagger` (when Swagger is enabled), `/mcp` (when MCP is
+enabled) and a redirect from `/`.
+
+## Storage
+
+`AddInMemoryTodoData` registers one `ITodoRepository` singleton. Which
+implementation is used depends on the `JsonPersistence` configuration section:
+
+| `JsonPersistence:Enabled` | `JsonPersistence:Shared` | Repository | Behavior |
+|---|---|---|---|
+| `false` | any | `InMemoryTodoRepository` | Data lives only in process memory and is lost on restart. |
+| `true` | `false` (default) | `InMemoryTodoRepository` | Data lives in memory. `TodoPersistenceHostedService` loads `todos.json` at startup and saves it on shutdown. |
+| `true` | `true` | `SharedJsonFileTodoRepository` | The file is the single source of truth. Every operation takes a file lock (`todos.json.lock`), reads the file, applies the change and writes it back. |
+
+All writes to `todos.json` are atomic: the content goes to a temporary file in
+the same folder, which then replaces the original. When the in-memory mode finds
+a corrupted file at startup, it copies it to `todos.json.corrupt-<UTC time>`
+before starting with an empty state. Configuration, seeding and the startup
+behavior are described in the [README](../README.md#úložiště-dat).
+
+## Several instances
+
+Each instance has an identity (`InstanceIdentity`): the ID comes from
+`Instance:Id`, or is derived from the machine name and port. `GET /api/info`
+returns it together with the storage in use, so a client can see which instance
+answered.
+
+- **Localhost:** `scripts/run-instances.sh` / `run-instances.ps1` start
+  several instances on consecutive ports with a shared `todos.json`.
+  See the [README](../README.md#více-instancí-na-localhostu).
+- **Docker Compose:** `docker-compose.yml` runs a `storage` service that owns
+  the `todo-data` volume, three `api` replicas that all use
+  `/data/todos.json` in shared mode, and an nginx `gateway` that load-balances
+  requests on port `5258` and retries a different replica on connection errors.
+  See the [README](../README.md#spuštění-v-dockeru-docker-compose).
+
+```mermaid
+flowchart LR
+    Client -- ":5258" --> GW["gateway<br/>nginx"]
+    GW --> A1["api 1"]
+    GW --> A2["api 2"]
+    GW --> A3["api 3"]
+    A1 & A2 & A3 --> V[("todo-data volume<br/>/data/todos.json")]
+```
+
+Each replica writes its own log file (`zerovp-<instanceId>-yyyyMMdd.log`), so
+log files never collide.
+
+## Cross-cutting features
+
+| Feature | Where | Documentation |
+|---|---|---|
+| OpenAPI and Swagger UI | `Program.cs` (`AddOpenApi`, schema and document transformers), XML comments in all projects | [README – Swagger](../README.md#swagger) |
+| File logging | `src/UAI.ZeroVP.API/Logging/` | [logging.md](logging.md) |
+| MCP server (read-only) | `src/UAI.ZeroVP.API/Mcp/` | [mcp.md](mcp.md) |
+| Weekly recurring tasks | `TodosController.CreateWeekly`, `TodoMapper` | [weekly-recurring-todos.md](weekly-recurring-todos.md) |
+| CI and security scanning | `.github/workflows/`, `scripts/security-scan.ps1` | [ci-pipeline.md](ci-pipeline.md) |
+| AI agents (`/issue-to-pr`) | `skills/issue-to-pr/`, generated copy in `.claude/` | [SKILL.md](../skills/issue-to-pr/SKILL.md) |
