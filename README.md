@@ -9,25 +9,47 @@ Slouží jako výchozí bod pro navazující lekce o kontejnerizaci.
 UAI.ZeroVP.sln                 solution – zůstává v kořeni
 src/                           zdrojový kód aplikace
 ├─ UAI.ZeroVP.DTO/             kontrakt API
-├─ UAI.ZeroVP.Data/            entita a paměťové úložiště
-└─ UAI.ZeroVP.API/             webové API, kontrolery, mapování
-case-study-a-dockerfile/       výuka – vrstvení Dockerfile
-case-study-b-tooling/          výuka – nástroje a workflow
-case-study-c-configuration/    výuka – konfigurace aplikace
+├─ UAI.ZeroVP.Data/            entita, úložiště a perzistence do JSON
+└─ UAI.ZeroVP.API/             webové API, kontrolery, mapování, logování, MCP
+tests/UAI.ZeroVP.Tests/        unit a integrační testy
+docs/                          dokumentace (architektura, logování, MCP, CI, benchmark)
+scripts/                       spuštění více instancí, bezpečnostní sken, synchronizace skillů
+skills/issue-to-pr/            AI agent /issue-to-pr (zdroj pravdy, kopie v .claude/)
+nginx/                         konfigurace brány pro docker-compose
+Dockerfile, docker-compose.yml kontejnerizace
 ```
 
-Aplikace i výukové materiály sdílejí jeden kontext, proto se **sestavuje vždy
-z kořene repozitáře** – jak `dotnet build`, tak `docker build`. Podrobnosti
-v sekci [Výukové materiály k Dockeru](#výukové-materiály-k-dockeru).
+Aplikace se **sestavuje vždy z kořene repozitáře** – jak `dotnet build`, tak `docker build`.
+Výukové case studies k Dockeru jsou na samostatné větvi `case-study`
+(viz [Výukové materiály k Dockeru](#výukové-materiály-k-dockeru)).
 
 | Projekt | Typ | Obsah | Závislosti |
 |---|---|---|---|
-| `UAI.ZeroVP.DTO` | Class library | Kontrakt API – `TodoItemDto`, `CreateTodoItemRequest`, `CreateWeeklyTodoItemsRequest`, `UpdateTodoItemRequest`, `InstanceInfoDto`, výčet `TodoPriority` | žádné |
-| `UAI.ZeroVP.Data` | Class library | Entita `TodoItem`, rozhraní `ITodoRepository`, paměťová implementace `InMemoryTodoRepository`, registrace do DI | `DTO` |
-| `UAI.ZeroVP.API` | ASP.NET Core Web API | Kontrolery, mapování entita ↔ DTO, konfigurace pipeline | `DTO`, `Data` |
+| `UAI.ZeroVP.DTO` | Class library | Kontrakt API – `TodoItemDto`, `CreateTodoItemRequest`, `CreateWeeklyTodoItemsRequest`, `UpdateTodoItemRequest`, `InstanceInfoDto`, `StorageInfoDto`, výčet `TodoPriority` | žádné |
+| `UAI.ZeroVP.Data` | Class library | Entita `TodoItem`, rozhraní `ITodoRepository`, implementace `InMemoryTodoRepository` (paměť + načtení/uložení souboru) a `SharedJsonFileTodoRepository` (sdílený soubor pro více instancí), přístup k souborům (`IFileStorage`), ukázková data, registrace do DI | `DTO` |
+| `UAI.ZeroVP.API` | ASP.NET Core Web API | Kontrolery, mapování entita ↔ DTO, `TodoPersistenceHostedService`, identita instance, souborové logování, MCP server, OpenAPI/Swagger, konfigurace pipeline | `DTO`, `Data` |
+| `UAI.ZeroVP.Tests` | xUnit | Unit, integrační a výkonnostní testy, viz [README_TESTS.md](tests/UAI.ZeroVP.Tests/README_TESTS.md) | `API` |
 
 Závislosti tvoří jednosměrný řetěz **DTO → Data → API**. Kontroler zná jen rozhraní
-`ITodoRepository`, takže výměna paměťového úložiště za databázi se ho nedotkne.
+`ITodoRepository`, takže výměna úložiště se ho nedotkne. Podrobný přehled architektury
+(vrstvy, průběh požadavku, volba úložiště, více instancí) je v [docs/architecture.md](docs/architecture.md).
+
+## Dokumentace
+
+| Téma | Kde |
+|---|---|
+| Architektura | [docs/architecture.md](docs/architecture.md) |
+| Spuštění a endpointy | [Spuštění](#spuštění), [Endpointy](#endpointy) |
+| OpenAPI / Swagger | [Swagger](#swagger) – živě na `/swagger` a `/openapi/v1.json` |
+| Úložiště a perzistence | [Úložiště dat](#úložiště-dat) |
+| Více instancí na localhostu | [Více instancí na localhostu](#více-instancí-na-localhostu) |
+| Docker a Docker Compose | [Spuštění v Dockeru (Docker Compose)](#spuštění-v-dockeru-docker-compose) |
+| Testy | [tests/UAI.ZeroVP.Tests/README_TESTS.md](tests/UAI.ZeroVP.Tests/README_TESTS.md) |
+| Logování | [docs/logging.md](docs/logging.md) |
+| MCP server | [docs/mcp.md](docs/mcp.md) |
+| Týdenní opakované úkoly | [docs/weekly-recurring-todos.md](docs/weekly-recurring-todos.md) |
+| CI pipeline a bezpečnostní sken | [docs/ci-pipeline.md](docs/ci-pipeline.md), [Bezpečnostní skenování](#bezpečnostní-skenování) |
+| AI agent `/issue-to-pr` | [skills/issue-to-pr/SKILL.md](skills/issue-to-pr/SKILL.md), [docs/benchmark/](docs/benchmark/) |
 
 ## Úložiště dat
 
@@ -302,7 +324,7 @@ odpovědi s JSON schématem:
 | Kód | Význam | Schéma odpovědi | Kde |
 |---|---|---|---|
 | `200` / `201` / `204` | úspěch | `TodoItemDto`, seznam `TodoItemDto`, `InstanceInfoDto`, nebo bez těla u `204` | podle endpointu |
-| `400` | neplatný vstup (validace těla, nebo špatná hodnota filtru `isCompleted`) | `ValidationProblemDetails` | `POST`, `PUT`, `GET /api/todos`, `POST /api/todos/repeat` |
+| `400` | neplatný vstup (validace těla, špatná hodnota filtru `isCompleted`, nebo `asOfUtc` bez offsetu či v neplatném formátu) | `ValidationProblemDetails` | `POST`, `PUT`, `GET /api/todos`, `GET /api/todos/overdue`, `POST /api/todos/repeat` |
 | `404` | úkol se zadaným `id` neexistuje | `ProblemDetails` | endpointy s `{id}` |
 | `500` | neočekávaná chyba serveru | `ProblemDetails` | všechny endpointy |
 
@@ -361,11 +383,14 @@ Nad touto aplikací jsou postavené tři nezávislé case studies, každá o pě
 Každý příklad má zadání pro studenta a komentované řešení. Náročnost stoupá
 od case study A k case study C.
 
+Materiály nejsou ve větvi `main`, leží na samostatné větvi **`case-study`**
+(`git switch case-study`). Odkazy níže vedou na tuto větev.
+
 | Case study | Úroveň | Téma |
 |---|---|---|
-| [A – vrstvení Dockerfile](case-study-a-dockerfile/) | začátečníci | jeden Dockerfile, který se postupně zlepšuje: od 1,34 GB k zpevněnému image za 352 MB |
-| [B – nástroje a workflow](case-study-b-tooling/) | mírně pokročilí | životní cyklus, diagnostika rozbitých kontejnerů, vrstvy, registry |
-| [C – konfigurace aplikace](case-study-c-configuration/) | pokročilí | jeden image, mnoho prostředí: proměnné, soubory, priorita zdrojů, tajemství |
+| [A – vrstvení Dockerfile](https://github.com/UAI-VUT-Brno/0VP-26-27Z-StudentsGroup-Team-4/tree/case-study/case-study-a-dockerfile) | začátečníci | jeden Dockerfile, který se postupně zlepšuje: od 1,34 GB k zpevněnému image za 352 MB |
+| [B – nástroje a workflow](https://github.com/UAI-VUT-Brno/0VP-26-27Z-StudentsGroup-Team-4/tree/case-study/case-study-b-tooling) | mírně pokročilí | životní cyklus, diagnostika rozbitých kontejnerů, vrstvy, registry |
+| [C – konfigurace aplikace](https://github.com/UAI-VUT-Brno/0VP-26-27Z-StudentsGroup-Team-4/tree/case-study/case-study-c-configuration) | pokročilí | jeden image, mnoho prostředí: proměnné, soubory, priorita zdrojů, tajemství |
 
 Materiály case studies jsou psané **anglicky**; samotná aplikace a tento soubor zůstávají v češtině.
 
@@ -374,7 +399,7 @@ lze je probírat v libovolném pořadí nebo jen některý.
 
 ### Společné pro všechny case studies
 
-Sestavuje se vždy **z kořene projektu**, Dockerfile se uvádí přepínačem `-f`:
+Sestavuje se vždy **z kořene projektu** (na větvi `case-study`), Dockerfile se uvádí přepínačem `-f`:
 
 ```bash
 docker build -f case-study-a-dockerfile/02-multi-stage-build/Dockerfile -t zerovp:a02 .
