@@ -1,4 +1,5 @@
-﻿using UAI.ZeroVP.Data.Entities;
+﻿using UAI.ZeroVP.Data.Abstractions;
+using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.DTO;
 
 namespace UAI.ZeroVP.API.Mapping;
@@ -21,6 +22,14 @@ public static class TodoMapper
         CompletedAtUtc = entity.CompletedAtUtc,
         UserId = entity.UserId,
         DueAtUtc = entity.DueAtUtc
+    };
+
+    /// <summary>Converts task counts computed by the repository to the output DTO.</summary>
+    public static TodoStatsDto ToDto(this TodoStatistics statistics) => new()
+    {
+        Total = statistics.Total,
+        Completed = statistics.Completed,
+        Open = statistics.Open
     };
 
     /// <summary>Vytvoří novou entitu z požadavku na založení úkolu.</summary>

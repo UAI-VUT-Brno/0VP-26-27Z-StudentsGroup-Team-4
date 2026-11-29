@@ -187,6 +187,19 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
     public Task<int> CountAsync(CancellationToken cancellationToken = default) =>
         ExecuteAsync(items => (items.Count, false), cancellationToken);
 
+    /// <inheritdoc />
+    public Task<TodoStatistics> GetStatisticsAsync(string? userId = null, CancellationToken cancellationToken = default) =>
+        ExecuteAsync(
+            items =>
+            {
+                var matching = items.Values
+                    .Where(item => userId is null || string.Equals(item.UserId, userId, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+
+                return (new TodoStatistics(matching.Count, matching.Count(item => item.IsCompleted)), false);
+            },
+            cancellationToken);
+
     /// <summary>
     /// Připraví sdílený soubor při startu instance: neexistuje-li, vytvoří ho s ukázkovými daty
     /// (pokud je <see cref="InMemoryTodoOptions.SeedSampleData"/> zapnuté). Při souběžném startu

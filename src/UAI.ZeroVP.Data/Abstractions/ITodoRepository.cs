@@ -31,6 +31,12 @@ public interface ITodoRepository
     /// <summary>Počet úkolů v úložišti.</summary>
     Task<int> CountAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Counts all, completed and open tasks inside the storage, optionally restricted to one user.
+    /// <paramref name="userId"/> is compared case-insensitively; <c>null</c> means tasks of every user.
+    /// </summary>
+    Task<TodoStatistics> GetStatisticsAsync(string? userId = null, CancellationToken cancellationToken = default);
+
     /// <summary>Načte úkoly z persistentního JSON souboru.</summary>
     Task LoadAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 

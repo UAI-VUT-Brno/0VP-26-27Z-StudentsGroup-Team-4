@@ -52,6 +52,27 @@ public sealed class TodosController : ControllerBase
         return Ok(items.Select(item => item.ToDto()).ToList());
     }
 
+    /// <summary>Returns the number of all, completed and open tasks, optionally restricted to one user.</summary>
+    /// <remarks>
+    /// The counting is done by the storage; the task list is not transferred. <c>userId</c> is trimmed and
+    /// compared case-insensitively, exactly like <c>GET /api/todos?userId=</c>; an unknown user returns zeros.
+    /// </remarks>
+    /// <param name="userId">User identifier; omitted means tasks of every user.</param>
+    /// <param name="cancellationToken">Token pro zrušení operace.</param>
+    /// <response code="200">Task counts (<c>total</c>, <c>completed</c>, <c>open</c>).</response>
+    [HttpGet("stats")]
+    [ProducesResponseType(typeof(TodoStatsDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<TodoStatsDto>> GetStats(
+        [FromQuery] string? userId,
+        CancellationToken cancellationToken)
+    {
+        var userIdFilter = NormalizeUserIdFilter(userId, Request);
+
+        var statistics = await _repository.GetStatisticsAsync(userIdFilter, cancellationToken);
+
+        return Ok(statistics.ToDto());
+    }
+
     /// <summary>
     /// Regulární výraz vyžadující ISO 8601 datum a čas s explicitním offsetem ('Z' nebo '±HH:MM').
     /// Používá <c>\z</c> místo <c>$</c>, protože <c>$</c> by v .NET povolilo i koncový znak nového řádku.
@@ -254,7 +275,7 @@ public sealed class TodosController : ControllerBase
     }
 
     /// <summary>
-    /// Normalizes the <c>?userId=</c> query filter for <see cref="GetAll"/> and <see cref="GetOverdue"/>.
+    /// Normalizes the <c>?userId=</c> query filter for <see cref="GetAll"/>, <see cref="GetStats"/> and <see cref="GetOverdue"/>.
     /// <list type="bullet">
     /// <item><description>Omitted entirely (no <c>userId</c> key in the query string) -&gt; <c>null</c>: no filter, tasks of every user.</description></item>
     /// <item><description>

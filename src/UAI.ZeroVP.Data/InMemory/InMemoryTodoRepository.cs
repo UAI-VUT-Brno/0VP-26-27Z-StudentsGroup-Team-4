@@ -177,6 +177,32 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     }
 
     /// <inheritdoc />
+    public Task<TodoStatistics> GetStatisticsAsync(string? userId = null, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var total = 0;
+        var completed = 0;
+
+        // A single pass over one snapshot, so total and completed always describe the same state.
+        foreach (var item in _items.Values)
+        {
+            if (userId is not null && !string.Equals(item.UserId, userId, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            total++;
+            if (item.IsCompleted)
+            {
+                completed++;
+            }
+        }
+
+        return Task.FromResult(new TodoStatistics(total, completed));
+    }
+
+    /// <inheritdoc />
     public async Task LoadAsync(CancellationToken cancellationToken = default)
     {
         if (!_persistenceOptions.Enabled)
