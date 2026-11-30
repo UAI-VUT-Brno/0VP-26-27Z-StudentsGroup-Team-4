@@ -19,6 +19,26 @@ public class TodoMapperTests
     }
 
     [Fact]
+    public void ToEntity_CopiesUserId()
+    {
+        var request = new CreateTodoItemRequest { Title = "A", UserId = "user-123" };
+
+        var entity = request.ToEntity(Now);
+
+        Assert.Equal("user-123", entity.UserId);
+    }
+
+    [Fact]
+    public void ToEntity_MissingUserIdDefaultsToEmptyString()
+    {
+        var request = new CreateTodoItemRequest { Title = "A" };
+
+        var entity = request.ToEntity(Now);
+
+        Assert.Equal(string.Empty, entity.UserId);
+    }
+
+    [Fact]
     public void ToEntity_BlankDescription_BecomesNull()
     {
         var request = new CreateTodoItemRequest { Title = "A", Description = "   " };

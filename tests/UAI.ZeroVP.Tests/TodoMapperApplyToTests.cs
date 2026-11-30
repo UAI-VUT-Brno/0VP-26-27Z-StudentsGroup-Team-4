@@ -25,6 +25,7 @@ public class TodoMapperApplyToTests
         var item = CreateItem();
         var request = new UpdateTodoItemRequest
         {
+            UserId = "user-123",
             Title = "  New title  ",
             Description = "  New description  ",
             Priority = TodoPriority.High
@@ -32,6 +33,7 @@ public class TodoMapperApplyToTests
 
         request.ApplyTo(item, Later);
 
+        Assert.Equal("user-123", item.UserId);
         Assert.Equal("New title", item.Title);
         Assert.Equal("New description", item.Description);
         Assert.Equal(TodoPriority.High, item.Priority);
@@ -72,5 +74,16 @@ public class TodoMapperApplyToTests
 
         Assert.Equal(originalId, item.Id);
         Assert.Equal(Created, item.CreatedAtUtc);
+    }
+
+    [Fact]
+    public void ApplyTo_MissingUserIdPreservesExistingUserId()
+    {
+        var item = CreateItem();
+        item.UserId = "user-123";
+
+        new UpdateTodoItemRequest { Title = "Different" }.ApplyTo(item, Later);
+
+        Assert.Equal("user-123", item.UserId);
     }
 }

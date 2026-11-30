@@ -68,14 +68,18 @@ public class TodosControllerTests
     [Fact]
     public async Task Create_ValidRequest_ReturnsCreatedAndStoresTask()
     {
-        var request = new CreateTodoItemRequest { Title = "  New task  " };
+        var request = new CreateTodoItemRequest { Title = "  New task  ", UserId = "user-123" };
 
         var result = await CreateController().Create(request, CancellationToken.None);
 
         var created = Assert.IsType<CreatedAtRouteResult>(result.Result);
         var dto = Assert.IsType<TodoItemDto>(created.Value);
+        Assert.Equal("user-123", dto.UserId);
         Assert.Equal("New task", dto.Title);
         Assert.Equal(1, await _repository.CountAsync());
+
+        var stored = await _repository.GetByIdAsync(dto.Id);
+        Assert.Equal("user-123", stored!.UserId);
     }
 
     [Fact]

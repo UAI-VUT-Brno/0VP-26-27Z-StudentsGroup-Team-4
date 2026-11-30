@@ -37,6 +37,7 @@ public class TodosControllerUpdateTests
         var item = await _repository.AddAsync(CreateItem("Old"));
         var request = new UpdateTodoItemRequest
         {
+            UserId = "user-456",
             Title = "  New  ",
             Description = "Details",
             Priority = TodoPriority.High,
@@ -47,6 +48,7 @@ public class TodosControllerUpdateTests
 
         var ok = Assert.IsType<OkObjectResult>(result.Result);
         var dto = Assert.IsType<TodoItemDto>(ok.Value);
+        Assert.Equal("user-456", dto.UserId);
         Assert.Equal("New", dto.Title);
         Assert.Equal("Details", dto.Description);
         Assert.Equal(TodoPriority.High, dto.Priority);
@@ -59,10 +61,14 @@ public class TodosControllerUpdateTests
     {
         var item = await _repository.AddAsync(CreateItem("Old"));
 
-        await CreateController().Update(item.Id, new UpdateTodoItemRequest { Title = "New" }, CancellationToken.None);
+        await CreateController().Update(
+            item.Id,
+            new UpdateTodoItemRequest { Title = "New", UserId = "user-456" },
+            CancellationToken.None);
 
         var stored = await _repository.GetByIdAsync(item.Id);
         Assert.Equal("New", stored!.Title);
+        Assert.Equal("user-456", stored.UserId);
     }
 
     [Fact]
