@@ -71,6 +71,10 @@ API naslouchá na `http://localhost:5258`. Kořen `/` přesměruje na Swagger UI
 | `GET` | `/swagger` | Interaktivní dokumentace Swagger UI |
 | `GET` | `/openapi/v1.json` | Popis API ve formátu OpenAPI |
 
+Požadavky na založení a úplnou aktualizaci úkolu mohou obsahovat nepovinný
+řetězcový identifikátor uživatele `UserId`. Odpovědi s úkolem obsahují jeho
+identifikátor uživatele.
+
 Chybové odpovědi mají jednotný tvar `ProblemDetails` (RFC 9457).
 Připravené požadavky k odzkoušení jsou v souboru `src/UAI.ZeroVP.API/UAI.ZeroVP.API.http`.
 
