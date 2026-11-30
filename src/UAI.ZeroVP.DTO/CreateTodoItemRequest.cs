@@ -8,6 +8,9 @@ namespace UAI.ZeroVP.DTO;
 /// </summary>
 public sealed record CreateTodoItemRequest
 {
+    /// <summary>Optional opaque identifier of the user associated with the task.</summary>
+    public string? UserId { get; init; }
+
     /// <summary>
     /// Krátký název úkolu. Povinný, 1–200 znaků.
     /// <para>

@@ -12,6 +12,9 @@ public sealed class TodoItem
     /// <summary>Jednoznačný identifikátor úkolu.</summary>
     public required Guid Id { get; init; }
 
+    /// <summary>Opaque identifier of the user associated with the task.</summary>
+    public string UserId { get; set; } = string.Empty;
+
     /// <summary>Krátký název úkolu.</summary>
     public required string Title { get; set; }
 
@@ -41,6 +44,7 @@ public sealed class TodoItem
     public TodoItem Clone() => new()
     {
         Id = Id,
+        UserId = UserId,
         Title = Title,
         Description = Description,
         Priority = Priority,
