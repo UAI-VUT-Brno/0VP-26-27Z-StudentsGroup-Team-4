@@ -3,10 +3,10 @@ using UAI.ZeroVP.DTO;
 
 namespace UAI.ZeroVP.Data.InMemory;
 
-/// <summary>Ukázkové úkoly, kterými se úložiště naplní při prvním startu.</summary>
+/// <summary>Sample tasks used to seed the repository on first startup.</summary>
 internal static class TodoSampleData
 {
-    /// <summary>Vytvoří ukázkové úkoly vztažené k zadanému okamžiku.</summary>
+    /// <summary>Creates sample tasks relative to the specified timestamp.</summary>
     internal static IReadOnlyList<TodoItem> Create(DateTimeOffset now) =>
     [
         Item("Připravit ukázkové API", "Tři projekty: DTO, Data, API.", TodoPriority.High, isCompleted: true, now.AddDays(-2), "anna"),

@@ -1,20 +1,20 @@
 ﻿namespace UAI.ZeroVP.DTO;
 
 /// <summary>
-/// Úložiště, které instance používá. Neobsahuje žádná tajemství – jen druh úložiště a cestu k souboru.
-/// Dvě instance se stejným <see cref="Location"/> a <see cref="Shared"/> = <c>true</c> sdílejí data.
+/// Storage backend used by an API instance. Contains no secrets - only the storage type and file path.
+/// Two instances with the same <see cref="Location"/> and <see cref="Shared"/> = <c>true</c> share data.
 /// </summary>
 public sealed class StorageInfoDto
 {
-    /// <summary>Druh úložiště: <c>InMemory</c>, <c>JsonFile</c> (jedna instance) nebo <c>SharedJsonFile</c> (více instancí).</summary>
+    /// <summary>Storage type: <c>InMemory</c>, <c>JsonFile</c> (single instance), or <c>SharedJsonFile</c> (multiple instances).</summary>
     public required string Type { get; init; }
 
-    /// <summary>Přežijí data restart procesu?</summary>
+    /// <summary>Whether data survives a process restart.</summary>
     public required bool Persistent { get; init; }
 
-    /// <summary>Sdílí úložiště více souběžných instancí?</summary>
+    /// <summary>Whether the storage is shared across multiple concurrent instances.</summary>
     public required bool Shared { get; init; }
 
-    /// <summary>Úplná cesta k souboru s daty; <c>null</c> u úložiště jen v paměti.</summary>
+    /// <summary>Full path to the data file; <c>null</c> for in-memory-only storage.</summary>
     public string? Location { get; init; }
 }

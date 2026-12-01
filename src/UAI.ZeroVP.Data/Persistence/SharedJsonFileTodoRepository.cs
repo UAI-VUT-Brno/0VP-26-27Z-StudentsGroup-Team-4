@@ -12,17 +12,17 @@ using UAI.ZeroVP.Data.Querying;
 namespace UAI.ZeroVP.Data.Persistence;
 
 /// <summary>
-/// Úložiště úkolů, jehož jediným zdrojem pravdy je JSON soubor sdílený několika instancemi API
-/// (i několika procesy). Každá operace proběhne takto:
+/// Task repository whose single source of truth is a JSON file shared across multiple API instances
+/// (and multiple processes). Each operation proceeds as follows:
 /// <list type="number">
-/// <item>zamkne se soubor <c>{soubor}.lock</c> (v rámci procesu navíc <see cref="SemaphoreSlim"/>),</item>
-/// <item>aktuální obsah se přečte ze souboru,</item>
-/// <item>operace se provede a změna se zapíše do dočasného souboru, který se atomicky přesune na místo původního.</item>
+/// <item>acquires the <c>{file}.lock</c> file lock (plus an in-process <see cref="SemaphoreSlim"/>),</item>
+/// <item>reads the current content from the file,</item>
+/// <item>executes the operation and writes the updated content to a temporary file that atomically replaces the original.</item>
 /// </list>
-/// Díky tomu je úkol vytvořený jednou instancí hned vidět všem ostatním, současné zápisy se serializují
-/// (neztratí se ani nepoškodí data) a pád uprostřed zápisu nezanechá napůl zapsaný soubor.
-/// Nevyžaduje <see cref="LoadAsync"/> ani <see cref="SaveAsync"/> pro správnou funkci; ukládání při ukončení
-/// aplikace není potřeba, protože se zapisuje po každé změně.
+/// As a result, a task created by one instance is immediately visible to all others, concurrent writes
+/// are serialized (no lost or corrupted data), and a crash mid-write never leaves a partially written file.
+/// Does not require <see cref="LoadAsync"/> or <see cref="SaveAsync"/> to function; shutdown persistence
+/// is unnecessary because every change is written immediately.
 /// </summary>
 public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
 {
@@ -37,7 +37,7 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
     private readonly SemaphoreSlim _gate = new(1, 1);
     private string? _reportedCorruptionStamp;
 
-    /// <summary>Vytvoří repozitář nad souborem z <see cref="JsonPersistenceOptions.FilePath"/>.</summary>
+    /// <summary>Creates a repository backed by the file specified in <see cref="JsonPersistenceOptions.FilePath"/>.</summary>
     public SharedJsonFileTodoRepository(
         JsonPersistenceOptions options,
         InMemoryTodoOptions? todoOptions = null,
@@ -54,7 +54,7 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
         _lockPath = _filePath + ".lock";
     }
 
-    /// <summary>Úplná cesta ke sdílenému souboru.</summary>
+    /// <summary>Full path to the shared file.</summary>
     public string FilePath => _filePath;
 
     /// <inheritdoc />
@@ -87,7 +87,7 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
             {
                 if (!items.TryAdd(stored.Id, stored))
                 {
-                    throw new InvalidOperationException($"Úkol s identifikátorem {stored.Id} již existuje.");
+                    throw new InvalidOperationException($"A task with id {stored.Id} already exists.");
                 }
 
                 return (stored.Clone(), true);
@@ -107,7 +107,7 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
         return ExecuteAsync<IReadOnlyList<TodoItem>>(
             existing =>
             {
-                // Dávka je atomická: nejdřív se zkontrolují všechna ID, teprve potom se cokoli přidá.
+                // The batch is atomic: check every ID before adding any item.
                 var seen = new HashSet<Guid>();
 
                 foreach (var item in toStore)
@@ -179,9 +179,9 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
         ExecuteAsync(items => (items.Count, false), cancellationToken);
 
     /// <summary>
-    /// Připraví sdílený soubor při startu instance: neexistuje-li, vytvoří ho s ukázkovými daty
-    /// (pokud je <see cref="InMemoryTodoOptions.SeedSampleData"/> zapnuté). Při souběžném startu
-    /// více instancí to udělá jen první, ostatní soubor najdou hotový.
+    /// Initializes the shared file on instance startup: if it does not exist, creates it with sample data
+    /// (when <see cref="InMemoryTodoOptions.SeedSampleData"/> is enabled). When multiple instances start
+    /// concurrently, only the first one seeds it; the others see the existing file.
     /// </summary>
     public Task LoadAsync(CancellationToken cancellationToken = default) =>
         ExecuteAsync(
@@ -212,10 +212,10 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
             },
             cancellationToken);
 
-    /// <summary>Nic nedělá: sdílený režim zapisuje každou změnu okamžitě.</summary>
+    /// <summary>No-op: shared mode persists every change immediately.</summary>
     public Task SaveAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
-    /// <summary>Uvolní <see cref="SemaphoreSlim"/> používaný k serializaci operací v rámci procesu.</summary>
+    /// <summary>Releases the <see cref="SemaphoreSlim"/> used to serialize operations within the process.</summary>
     public void Dispose() => _gate.Dispose();
 
     private async Task<T> ExecuteAsync<T>(
@@ -247,8 +247,8 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
     }
 
     /// <summary>
-    /// Získá výhradní zámek přes soubor <c>.lock</c> (<see cref="FileShare.None"/>). Když ho drží jiný proces,
-    /// opakuje pokus s rostoucí prodlevou, nejdéle <see cref="JsonPersistenceOptions.LockTimeoutMilliseconds"/>.
+    /// Acquires an exclusive lock via the <c>.lock</c> file (<see cref="FileShare.None"/>). When held by
+    /// another process, retries with exponential backoff up to <see cref="JsonPersistenceOptions.LockTimeoutMilliseconds"/>.
     /// </summary>
     private async Task<FileStream> AcquireFileLockAsync(CancellationToken cancellationToken)
     {
@@ -321,7 +321,7 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
         var info = new FileInfo(_filePath);
         var stamp = $"{info.Length}:{info.LastWriteTimeUtc.Ticks}";
 
-        // Poškozený soubor se hlásí a zálohuje jen jednou, ne při každém čtení.
+        // Report and back up a corrupted file only once rather than on every read.
         if (_reportedCorruptionStamp == stamp)
         {
             return;
@@ -368,14 +368,14 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
             {
                 try
                 {
-                    // Atomická výměna: čtenář uvidí buď starý, nebo nový soubor, nikdy napůl zapsaný.
+                    // Atomic replacement: readers see either the old or the new file, never a partially written one.
                     File.Move(temporaryPath, _filePath, overwrite: true);
 
                     return;
                 }
                 catch (Exception exception) when (attempt < MoveAttempts && (exception is IOException or UnauthorizedAccessException))
                 {
-                    // Antivir nebo indexer mohou soubor na chvíli držet (hlavně ve Windows).
+                    // An antivirus or search indexer may briefly lock the file (mainly on Windows).
                     await Task.Delay(20 * attempt, cancellationToken).ConfigureAwait(false);
                 }
             }

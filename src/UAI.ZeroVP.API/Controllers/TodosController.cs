@@ -10,9 +10,9 @@ using UAI.ZeroVP.DTO;
 namespace UAI.ZeroVP.API.Controllers;
 
 /// <summary>
-/// REST rozhraní nad seznamem úkolů.
-/// Kontroler zná pouze rozhraní <see cref="ITodoRepository"/> – nikoli to,
-/// že za ním stojí paměťové úložiště.
+/// REST API for managing the to-do list.
+/// The controller depends only on <see cref="ITodoRepository"/> and is unaware
+/// of the underlying storage implementation.
 /// </summary>
 [ApiController]
 [Route("api/todos")]
@@ -24,7 +24,7 @@ public sealed class TodosController : ControllerBase
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<TodosController> _logger;
 
-    /// <summary>Vytvoří kontroler se závislostmi z DI kontejneru.</summary>
+    /// <summary>Creates the controller with dependencies from the DI container.</summary>
     public TodosController(ITodoRepository repository, TimeProvider timeProvider, ILogger<TodosController> logger)
     {
         _repository = repository;
@@ -32,12 +32,12 @@ public sealed class TodosController : ControllerBase
         _logger = logger;
     }
 
-    /// <summary>Vrátí seznam úkolů, volitelně filtrovaný podle stavu dokončení a uživatele.</summary>
-    /// <param name="isCompleted">Filtr <c>true</c>/<c>false</c>; vynechání znamená bez filtru.</param>
-    /// <param name="userId">Identifikátor uživatele; vynechání znamená bez filtru.</param>
-    /// <param name="cancellationToken">Token pro zrušení operace.</param>
-    /// <response code="200">Seznam úkolů seřazený podle priority a data vzniku.</response>
-    /// <response code="400">Hodnota parametru <c>isCompleted</c> není <c>true</c> ani <c>false</c>.</response>
+    /// <summary>Returns the list of tasks, optionally filtered by completion state and user.</summary>
+    /// <param name="isCompleted">Completion filter (<c>true</c>/<c>false</c>); omit for no filter.</param>
+    /// <param name="userId">User identifier; omit for no filter.</param>
+    /// <param name="cancellationToken">Token that cancels the operation.</param>
+    /// <response code="200">Tasks ordered by priority and creation time.</response>
+    /// <response code="400">The <c>isCompleted</c> parameter is neither <c>true</c> nor <c>false</c>.</response>
     [HttpGet]
     [ProducesResponseType(typeof(IReadOnlyList<TodoItemDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
@@ -54,19 +54,19 @@ public sealed class TodosController : ControllerBase
     }
 
     /// <summary>
-    /// Regulární výraz vyžadující ISO 8601 datum a čas s explicitním offsetem ('Z' nebo '±HH:MM').
-    /// Používá <c>\z</c> místo <c>$</c>, protože <c>$</c> by v .NET povolilo i koncový znak nového řádku.
+    /// Regular expression requiring an ISO 8601 date and time with an explicit offset ('Z' or '+/-HH:MM').
+    /// Uses <c>\z</c> instead of <c>$</c>, because <c>$</c> in .NET would allow a trailing newline.
     /// </summary>
     private static readonly Regex AsOfUtcPattern = new(
         @"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})\z",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-    /// <summary>Vrátí nedokončené úkoly s termínem před zadaným časem.</summary>
-    /// <param name="asOfUtc">Referenční čas jako ISO 8601 datum a čas s povinným offsetem (např. '2026-11-18T10:00:00Z'); při vynechání se použije aktuální UTC čas.</param>
-    /// <param name="userId">Identifikátor uživatele; vynechání znamená bez filtru.</param>
-    /// <param name="cancellationToken">Token pro zrušení operace.</param>
-    /// <response code="200">Nedokončené úkoly po termínu, seřazené podle termínu a priority.</response>
-    /// <response code="400">Hodnota parametru <c>asOfUtc</c> chybí offset nebo není platné datum a čas.</response>
+    /// <summary>Returns incomplete tasks whose due date is before the specified time.</summary>
+    /// <param name="asOfUtc">Reference timestamp as ISO 8601 date and time with a required offset (e.g. '2026-11-18T10:00:00Z'); defaults to current UTC time when omitted.</param>
+    /// <param name="userId">User identifier; omit for no filter.</param>
+    /// <param name="cancellationToken">Token that cancels the operation.</param>
+    /// <response code="200">Incomplete overdue tasks ordered by due date and priority.</response>
+    /// <response code="400">The <c>asOfUtc</c> parameter is missing an offset or is not a valid date and time.</response>
     [HttpGet("overdue")]
     [ProducesResponseType(typeof(IReadOnlyList<TodoItemDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
@@ -88,7 +88,7 @@ public sealed class TodosController : ControllerBase
         {
             ModelState.AddModelError(
                 nameof(asOfUtc),
-                "Hodnota 'asOfUtc' musí být platné ISO 8601 datum a čas s explicitním offsetem ('Z' nebo '±HH:MM'), např. '2026-11-18T10:00:00Z'.");
+                "The 'asOfUtc' value must be a valid ISO 8601 date and time with an explicit offset ('Z' or '+/-HH:MM'), e.g. '2026-11-18T10:00:00Z'.");
 
             return ValidationProblem(ModelState);
         }
@@ -99,9 +99,9 @@ public sealed class TodosController : ControllerBase
     }
 
     /// <summary>
-    /// Ověří, že <paramref name="value"/> je ISO 8601 datum a čas s explicitním offsetem,
-    /// a nespoléhá se na výchozí chování <see cref="DateTimeOffset"/>, které by u hodnoty
-    /// bez offsetu tiše dosadilo časovou zónu serveru.
+    /// Verifies that <paramref name="value"/> is an ISO 8601 date and time with an explicit offset,
+    /// instead of relying on <see cref="DateTimeOffset"/> default parsing which would silently assume
+    /// the server's local time zone when the offset is omitted.
     /// </summary>
     private static bool TryParseAsOfUtc(string value, out DateTimeOffset result)
     {
@@ -118,9 +118,9 @@ public sealed class TodosController : ControllerBase
             out result);
     }
 
-    /// <summary>Vrátí jeden úkol podle identifikátoru.</summary>
-    /// <response code="200">Nalezený úkol.</response>
-    /// <response code="404">Úkol se zadaným identifikátorem neexistuje.</response>
+    /// <summary>Returns a single task by its identifier.</summary>
+    /// <response code="200">The matching task.</response>
+    /// <response code="404">No task with the given identifier exists.</response>
     [HttpGet("{id:guid}", Name = nameof(GetById))]
     [ProducesResponseType(typeof(TodoItemDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -131,9 +131,9 @@ public sealed class TodosController : ControllerBase
         return item is null ? NotFoundTodo(id) : Ok(item.ToDto());
     }
 
-    /// <summary>Založí nový úkol.</summary>
-    /// <response code="201">Úkol byl vytvořen; hlavička <c>Location</c> odkazuje na nový zdroj.</response>
-    /// <response code="400">Vstupní data neprošla validací.</response>
+    /// <summary>Creates a new task.</summary>
+    /// <response code="201">The task was created; the <c>Location</c> header points to the new resource.</response>
+    /// <response code="400">The input data failed validation.</response>
     [HttpPost]
     [ProducesResponseType(typeof(TodoItemDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
@@ -144,7 +144,7 @@ public sealed class TodosController : ControllerBase
         var entity = request.ToEntity(_timeProvider.GetUtcNow());
         var created = await _repository.AddAsync(entity, cancellationToken);
 
-        _logger.LogInformation(LogEvents.TodoCreated, "Vytvořen úkol {TodoId} ({Title}).", created.Id, LogSanitizer.ForLog(created.Title));
+        _logger.LogInformation(LogEvents.TodoCreated, "Created task {TodoId} ({Title}).", created.Id, LogSanitizer.ForLog(created.Title));
 
         return CreatedAtRoute(nameof(GetById), new { id = created.Id }, created.ToDto());
     }
@@ -190,16 +190,16 @@ public sealed class TodosController : ControllerBase
     }
 
     /// <summary>
-    /// Přepíše existující úkol novými hodnotami.
-    /// Používá optimistickou souběžnost (<c>architecture.md</c> §4.1): <paramref name="request"/>
-    /// nese verzi, kterou klient naposledy přečetl (<see cref="UpdateTodoItemRequest.Version"/>).
-    /// Pokud úkol mezitím změnil někdo jiný, vrátí se <c>409 Conflict</c> a nic se nezmění -
-    /// místo tichého přepsání jeho změny ("last write wins", issue 0VP-T4-F13).
+    /// Overwrites an existing task with new values.
+    /// Uses optimistic concurrency (<c>architecture.md</c> section 4.1): <paramref name="request"/>
+    /// carries the version last read by the client (<see cref="UpdateTodoItemRequest.Version"/>).
+    /// If someone else modified the task in the meantime, returns <c>409 Conflict</c> and leaves
+    /// data unchanged instead of silently overwriting ("last write wins", issue 0VP-T4-F13).
     /// </summary>
-    /// <response code="200">Aktualizovaný úkol; <c>version</c> v odpovědi je o jedna vyšší než v požadavku.</response>
-    /// <response code="400">Vstupní data neprošla validací (včetně chybějící nebo neplatné <c>version</c>).</response>
-    /// <response code="404">Úkol se zadaným identifikátorem neexistuje.</response>
-    /// <response code="409">Uložená verze úkolu se liší od verze v požadavku; úkol mezitím změnil někdo jiný.</response>
+    /// <response code="200">Updated task; <c>version</c> in the response is one higher than in the request.</response>
+    /// <response code="400">Input data failed validation (including missing or invalid <c>version</c>).</response>
+    /// <response code="404">No task with the given identifier exists.</response>
+    /// <response code="409">The stored version differs from the request version; another caller updated the task.</response>
     [HttpPut("{id:guid}")]
     [ProducesResponseType(typeof(TodoItemDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
@@ -230,7 +230,7 @@ public sealed class TodosController : ControllerBase
             case TodoUpdateResult.VersionConflict:
                 _logger.LogWarning(
                     LogEvents.TodoUpdateConflict,
-                    "Konflikt verzí při aktualizaci úkolu {TodoId} (očekávaná verze {ExpectedVersion}).",
+                    "Version conflict when updating task {TodoId} (expected version {ExpectedVersion}).",
                     id,
                     expectedVersion);
                 return ConflictTodo(id);
@@ -241,16 +241,16 @@ public sealed class TodosController : ControllerBase
     }
 
     /// <summary>
-    /// Označí úkol za dokončený.
-    /// Nejdřív přečte aktuální verzi úkolu a tu pak pošle jako očekávanou do
+    /// Marks a task as completed.
+    /// Reads the current task version first and passes it as the expected version to
     /// <see cref="ITodoRepository.UpdateAsync(UAI.ZeroVP.Data.Entities.TodoItem, int, CancellationToken)"/>
-    /// (optimistická souběžnost, <c>architecture.md</c> §4.1). Souběžná změna stejného úkolu mezi
-    /// přečtením a zápisem (včetně souběžného <c>PUT</c>) tak skončí jako <c>409 Conflict</c>,
-    /// a ne jako tiché přepsání (issue 0VP-T4-F13).
+    /// (optimistic concurrency, <c>architecture.md</c> section 4.1). A concurrent change to the same task
+    /// between the read and write (including a concurrent <c>PUT</c>) therefore results in <c>409 Conflict</c>
+    /// rather than a silent overwrite (issue 0VP-T4-F13).
     /// </summary>
-    /// <response code="200">Úkol po změně stavu; <c>version</c> v odpovědi je o jedna vyšší než před voláním.</response>
-    /// <response code="404">Úkol se zadaným identifikátorem neexistuje.</response>
-    /// <response code="409">Úkol mezitím změnil někdo jiný.</response>
+    /// <response code="200">Updated task; <c>version</c> in the response is one higher than before the call.</response>
+    /// <response code="404">No task with the given identifier exists.</response>
+    /// <response code="409">Another caller modified the task in the meantime.</response>
     [HttpPost("{id:guid}/complete")]
     [ProducesResponseType(typeof(TodoItemDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -277,7 +277,7 @@ public sealed class TodosController : ControllerBase
             case TodoUpdateResult.VersionConflict:
                 _logger.LogWarning(
                     LogEvents.TodoUpdateConflict,
-                    "Konflikt verzí při dokončování úkolu {TodoId} (očekávaná verze {ExpectedVersion}).",
+                    "Version conflict when completing task {TodoId} (expected version {ExpectedVersion}).",
                     id,
                     expectedVersion);
                 return ConflictTodo(id);
@@ -287,9 +287,9 @@ public sealed class TodosController : ControllerBase
         }
     }
 
-    /// <summary>Smaže úkol.</summary>
-    /// <response code="204">Úkol byl smazán.</response>
-    /// <response code="404">Úkol se zadaným identifikátorem neexistuje.</response>
+    /// <summary>Deletes a task.</summary>
+    /// <response code="204">The task was deleted.</response>
+    /// <response code="404">No task with the given identifier exists.</response>
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -300,7 +300,7 @@ public sealed class TodosController : ControllerBase
             return NotFoundTodo(id);
         }
 
-        _logger.LogInformation(LogEvents.TodoDeleted, "Smazán úkol {TodoId}.", id);
+        _logger.LogInformation(LogEvents.TodoDeleted, "Deleted task {TodoId}.", id);
 
         return NoContent();
     }
@@ -309,13 +309,13 @@ public sealed class TodosController : ControllerBase
     private static string? FormatUtc(DateTimeOffset? value) =>
         value?.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
 
-    /// <summary>Jednotná odpověď 404 ve formátu ProblemDetails.</summary>
+    /// <summary>Uniform 404 ProblemDetails response.</summary>
     private ObjectResult NotFoundTodo(Guid id) => Problem(
         statusCode: StatusCodes.Status404NotFound,
-        title: "Úkol nenalezen",
-        detail: $"Úkol s identifikátorem {id} neexistuje.");
+        title: "Task not found",
+        detail: $"Task '{id}' does not exist.");
 
-    /// <summary>Jednotná odpověď 409 ve formátu ProblemDetails při konfliktu verzí (architecture.md §5.4).</summary>
+    /// <summary>Uniform 409 ProblemDetails response for version conflicts (architecture.md section 5.4).</summary>
     private ObjectResult ConflictTodo(Guid id) => Problem(
         statusCode: StatusCodes.Status409Conflict,
         title: "Concurrent modification",

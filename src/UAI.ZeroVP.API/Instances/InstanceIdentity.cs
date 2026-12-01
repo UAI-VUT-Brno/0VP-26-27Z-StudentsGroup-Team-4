@@ -6,21 +6,21 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 namespace UAI.ZeroVP.API.Instances;
 
 /// <summary>
-/// Identita běžící instance API: její identifikátor a adresy, na kterých naslouchá.
+/// Identity of a running API instance: its identifier and the addresses it listens on.
 /// <para>
-/// Identifikátor se bere z konfigurace (<c>Instance:Id</c>, v prostředí <c>Instance__Id</c>).
-/// Není-li zadán, odvodí se ze jména stroje a portu: <c>{MachineName}-{port}</c>.
-/// Port se čte z <c>ASPNETCORE_URLS</c> / <c>--urls</c> / klíče <c>urls</c>, případně z
-/// <c>ASPNETCORE_HTTP_PORTS</c> nebo <c>Kestrel:Endpoints</c>. Žádný port není v kódu napevno –
-/// bez nastavení platí výchozí port Kestrelu 5000.
+/// The identifier comes from configuration (<c>Instance:Id</c>, or <c>Instance__Id</c> in the environment).
+/// If not set, it is derived from the machine name and port: <c>{MachineName}-{port}</c>.
+/// The port is read from <c>ASPNETCORE_URLS</c> / <c>--urls</c> / <c>urls</c>, or from
+/// <c>ASPNETCORE_HTTP_PORTS</c> or <c>Kestrel:Endpoints</c>. No port is hard-coded -
+/// without configuration, Kestrel's default port 5000 applies.
 /// </para>
 /// </summary>
 public sealed class InstanceIdentity
 {
-    /// <summary>Název konfigurační sekce.</summary>
+    /// <summary>Configuration section name.</summary>
     public const string SectionName = "Instance";
 
-    /// <summary>Adresa, na které Kestrel naslouchá, když není nastavena žádná jiná.</summary>
+    /// <summary>Address Kestrel listens on when no other address is configured.</summary>
     public const string DefaultUrl = "http://localhost:5000";
 
     private static readonly Regex AddressPattern = new(
@@ -28,9 +28,9 @@ public sealed class InstanceIdentity
         RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(1));
 
-    /// <summary>Vytvoří identitu z hotových hodnot (v testech i v <see cref="FromConfiguration"/>).</summary>
-    /// <param name="id">Identifikátor instance; nesmí být prázdný.</param>
-    /// <param name="configuredUrls">Adresy z konfigurace – použijí se, dokud server nehlásí skutečné.</param>
+    /// <summary>Creates an identity from resolved values (in tests and <see cref="FromConfiguration"/>).</summary>
+    /// <param name="id">Instance identifier; must not be empty.</param>
+    /// <param name="configuredUrls">Configured URLs - used until the server reports its actual listening addresses.</param>
     public InstanceIdentity(string id, IReadOnlyList<string> configuredUrls)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
@@ -40,16 +40,16 @@ public sealed class InstanceIdentity
         ConfiguredUrls = configuredUrls;
     }
 
-    /// <summary>Identifikátor instance (nastavený, nebo odvozený ze jména stroje a portu).</summary>
+    /// <summary>Instance identifier (configured, or derived from machine name and port).</summary>
     public string Id { get; }
 
-    /// <summary>Adresy, na kterých má instance podle konfigurace naslouchat.</summary>
+    /// <summary>Addresses the instance is configured to listen on.</summary>
     public IReadOnlyList<string> ConfiguredUrls { get; }
 
-    /// <summary>Sestaví identitu z konfigurace aplikace.</summary>
-    /// <param name="configuration">Konfigurace (appsettings, proměnné prostředí, argumenty příkazové řádky).</param>
-    /// <param name="machineName">Jméno stroje; výchozí je <see cref="Environment.MachineName"/>.</param>
-    /// <param name="processId">ID procesu pro případ, že port nelze určit (např. port 0); výchozí je aktuální proces.</param>
+    /// <summary>Builds the instance identity from application configuration.</summary>
+    /// <param name="configuration">Configuration (appsettings, environment variables, command-line arguments).</param>
+    /// <param name="machineName">Machine name; defaults to <see cref="Environment.MachineName"/>.</param>
+    /// <param name="processId">Process ID used when the port cannot be determined (e.g. port 0); defaults to the current process.</param>
     public static InstanceIdentity FromConfiguration(
         IConfiguration configuration,
         string? machineName = null,
@@ -68,8 +68,8 @@ public sealed class InstanceIdentity
     }
 
     /// <summary>
-    /// Vrátí adresy, na kterých server skutečně naslouchá. Dokud server neběží
-    /// (nebo jde o testovací server bez adres), vrátí adresy z konfigurace.
+    /// Returns the addresses the server is actually listening on. Until the server starts
+    /// (or when running on a test server without addresses), returns the configured URLs.
     /// </summary>
     public IReadOnlyList<string> GetListeningUrls(IServer server)
     {
@@ -81,8 +81,8 @@ public sealed class InstanceIdentity
     }
 
     /// <summary>
-    /// Vytáhne port z adresy typu <c>http://localhost:5258</c>, <c>http://*:8080</c> nebo <c>http://[::1]:5000</c>.
-    /// Bez uvedeného portu vrátí výchozí port schématu (80 / 443). Neplatnou adresu vyhodnotí jako <c>null</c>.
+    /// Extracts the port from an address such as <c>http://localhost:5258</c>, <c>http://*:8080</c>, or <c>http://[::1]:5000</c>.
+    /// When no port is specified, returns the scheme default port (80 / 443). Invalid addresses evaluate to <c>null</c>.
     /// </summary>
     public static int? TryGetPort(string? address)
     {
@@ -128,7 +128,7 @@ public sealed class InstanceIdentity
     {
         var port = urls.Count > 0 ? TryGetPort(urls[0]) : null;
 
-        // Port 0 = systém přidělí náhodný port až při startu; pak je jediným stálým rozlišením ID procesu.
+        // Port 0 = the OS assigns an ephemeral port on startup; process ID is then the only stable differentiator.
         return port is > 0
             ? $"{machineName}-{port.Value.ToString(CultureInfo.InvariantCulture)}"
             : $"{machineName}-{processId.ToString(CultureInfo.InvariantCulture)}";
@@ -136,7 +136,7 @@ public sealed class InstanceIdentity
 
     private static IReadOnlyList<string> ResolveConfiguredUrls(IConfiguration configuration)
     {
-        // 1) ASPNETCORE_URLS, DOTNET_URLS, --urls, klíč "urls" v appsettings.
+        // 1) ASPNETCORE_URLS, DOTNET_URLS, --urls, or the "urls" key in appsettings.
         var urls = Split(configuration["urls"]).ToList();
 
         if (urls.Count > 0)
@@ -144,7 +144,7 @@ public sealed class InstanceIdentity
             return urls;
         }
 
-        // 2) ASPNETCORE_HTTP_PORTS / ASPNETCORE_HTTPS_PORTS (např. Docker image .NET 8+).
+        // 2) ASPNETCORE_HTTP_PORTS / ASPNETCORE_HTTPS_PORTS (e.g. .NET 8+ Docker images).
         urls.AddRange(Split(configuration["http_ports"]).Select(port => $"http://*:{port}"));
         urls.AddRange(Split(configuration["https_ports"]).Select(port => $"https://*:{port}"));
 
@@ -153,13 +153,13 @@ public sealed class InstanceIdentity
             return urls;
         }
 
-        // 3) Kestrel:Endpoints:<název>:Url
+        // 3) Kestrel:Endpoints:<name>:Url
         urls.AddRange(configuration.GetSection("Kestrel:Endpoints").GetChildren()
             .Select(endpoint => endpoint["Url"])
             .Where(url => !string.IsNullOrWhiteSpace(url))
             .Select(url => url!.Trim()));
 
-        // 4) Výchozí adresa Kestrelu.
+        // 4) Kestrel default address.
         return urls.Count > 0 ? urls : new[] { DefaultUrl };
     }
 

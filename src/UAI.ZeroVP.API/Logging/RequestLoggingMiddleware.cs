@@ -6,16 +6,16 @@ using Microsoft.Extensions.Options;
 namespace UAI.ZeroVP.API.Logging;
 
 /// <summary>
-/// Zapíše do logu každý HTTP požadavek: metodu, cestu, stavový kód, dobu zpracování
-/// a výsledek (<c>Success</c>, <c>Failure</c> nebo <c>Cancelled</c>).
+/// Logs every HTTP request: method, path, status code, elapsed duration,
+/// and result (<c>Success</c>, <c>Failure</c>, or <c>Cancelled</c>).
 /// <para>
-/// Middleware musí být zařazený <b>za</b> <c>UseExceptionHandler()</c>. Díky tomu vidí
-/// neošetřené výjimky dřív, než je handler přemění na odpověď 500, a zapíše je
-/// i s popisem chyby.
+/// This middleware must be registered <b>after</b> <c>UseExceptionHandler()</c> so it observes
+/// unhandled exceptions before the handler converts them into a 500 response and logs them
+/// along with the error details.
 /// </para>
 /// <para>
-/// Záměrně se nelogují query string, hlavičky, tělo požadavku ani IP adresa klienta –
-/// mohou obsahovat osobní nebo citlivé údaje.
+/// Query strings, headers, request bodies, and client IP addresses are intentionally omitted -
+/// they may contain personal or sensitive data.
 /// </para>
 /// </summary>
 public sealed class RequestLoggingMiddleware
@@ -27,7 +27,7 @@ public sealed class RequestLoggingMiddleware
     private readonly TimeProvider _timeProvider;
     private readonly PathString[] _excludedPaths;
 
-    /// <summary>Vytvoří middleware se závislostmi z DI kontejneru.</summary>
+    /// <summary>Creates the middleware with dependencies from the DI container.</summary>
     public RequestLoggingMiddleware(
         RequestDelegate next,
         ILogger<RequestLoggingMiddleware> logger,
@@ -43,7 +43,7 @@ public sealed class RequestLoggingMiddleware
             .ToArray();
     }
 
-    /// <summary>Zpracuje požadavek a zapíše o něm záznam.</summary>
+    /// <summary>Processes an HTTP request and logs its outcome.</summary>
     public async Task InvokeAsync(HttpContext context)
     {
         if (IsExcluded(context.Request.Path))
@@ -60,14 +60,14 @@ public sealed class RequestLoggingMiddleware
         }
         catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
         {
-            // Klient se odpojil. Není to chyba aplikace, proto jen varování.
+            // Client disconnected. Not an application error, so log as a warning.
             Write(context, startTimestamp, ClientClosedRequest, LogLevel.Warning, LogEvents.RequestAborted,
-                result: "Cancelled", error: "Klient zrušil požadavek před dokončením.", exception: null);
+                result: "Cancelled", error: "Client cancelled the request before completion.", exception: null);
             throw;
         }
         catch (Exception exception)
         {
-            // Odpověď 500 zatím nikdo nenastavil – to udělá až UseExceptionHandler výš v pipeline.
+            // Status 500 has not been set yet - UseExceptionHandler higher in the pipeline handles it.
             Write(context, startTimestamp, StatusCodes.Status500InternalServerError, LogLevel.Error, LogEvents.RequestFailed,
                 result: "Failure", error: null, exception: exception);
             throw;
@@ -110,13 +110,13 @@ public sealed class RequestLoggingMiddleware
     {
         var durationMs = Math.Round(_timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds, 1);
         var method = context.Request.Method;
-        // ASP.NET Core dekóduje %0D%0A v cestě na skutečné CR LF; bez úpravy by cesta
-        // v textovém logu založila podvržený řádek (CWE-117).
+        // ASP.NET Core decodes %0D%0A in the path into literal CR LF; without sanitization the
+        // path could forge a new line in plain-text logs (CWE-117).
         var path = LogSanitizer.ForLog(context.Request.Path.Value) ?? "/";
         var route = (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText;
 
         var message = string.Create(CultureInfo.InvariantCulture,
-            $"HTTP {method} {path} -> {statusCode} za {durationMs:0.0} ms");
+            $"HTTP {method} {path} -> {statusCode} in {durationMs:0.0} ms");
 
         var state = new StructuredLogState(message)
             .With("Result", result)

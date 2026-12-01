@@ -6,22 +6,22 @@ using Microsoft.Extensions.Logging;
 namespace UAI.ZeroVP.API.Logging;
 
 /// <summary>
-/// Poskytovatel logování, který zapisuje záznamy jako JSON Lines do denních souborů.
+/// Logger provider that writes entries as JSON Lines into daily log files.
 /// <para>
-/// Zápis na disk řeší jediné pozadové vlákno: požadavky jen vloží řádek do fronty
-/// a pokračují dál, takže pomalý disk nebrzdí API. Při ukončení aplikace
-/// (<see cref="Dispose"/>) se fronta vyprázdní, takže se do souboru dostane i poslední
-/// událost <c>ApplicationStopped</c>.
+/// Disk I/O is handled by a single background worker: requests only enqueue a formatted line
+/// and return immediately, so a slow disk never stalls the API. On application shutdown
+/// (<see cref="Dispose"/>), the queue is drained so even the final <c>ApplicationStopped</c>
+/// event is persisted.
 /// </para>
 /// <para>
-/// Chyba při zápisu (plný disk, chybějící práva) aplikaci nikdy neshodí –
-/// vypíše se na standardní chybový výstup a zápis se zkusí znovu u další dávky.
+/// Write failures (full disk, missing permissions) never crash the application -
+/// they are written to stderr and writing is retried on the next batch.
 /// </para>
 /// <para>
-/// Když je fronta plná (disk nestíhá), nové záznamy se zahodí, aby požadavky nečekaly.
-/// Zahozené záznamy se ale počítají (<see cref="DroppedCount"/>). Po nejbližší zapsané dávce
-/// se do souboru i na standardní chybový výstup zapíše varování <c>LogEntriesDropped</c>
-/// s jejich počtem, takže mezera v logu není tichá.
+/// When the queue is full (the disk cannot keep up), new entries are dropped so requests do not wait.
+/// Dropped entries are counted (<see cref="DroppedCount"/>). After the next written batch, a
+/// <c>LogEntriesDropped</c> warning with the count is written both to the log file and to stderr
+/// so gaps in the log are never silent.
 /// </para>
 /// </summary>
 [ProviderAlias("JsonFile")]
@@ -40,12 +40,12 @@ public sealed class JsonFileLoggerProvider : ILoggerProvider
     private long _droppedCount;
     private long _unreportedDropCount;
 
-    /// <summary>Vytvoří poskytovatele a spustí zapisovací vlákno.</summary>
-    /// <param name="options">Nastavení souborového logu.</param>
-    /// <param name="contentRootPath">Základ pro relativní cestu ke složce s logy.</param>
-    /// <param name="timeProvider">Zdroj času; výchozí je systémový.</param>
+    /// <summary>Creates the provider and starts the background writer task.</summary>
+    /// <param name="options">File logging options.</param>
+    /// <param name="contentRootPath">Base path for a relative log directory.</param>
+    /// <param name="timeProvider">Time source; defaults to <see cref="TimeProvider.System"/>.</param>
     /// <param name="instanceId">
-    /// ID instance. Do názvu souboru se promítne jen při <see cref="FileLoggingOptions.IncludeInstanceId"/>.
+    /// Instance ID. Included in the file name only when <see cref="FileLoggingOptions.IncludeInstanceId"/> is enabled.
     /// </param>
     public JsonFileLoggerProvider(
         FileLoggingOptions options,
@@ -58,8 +58,8 @@ public sealed class JsonFileLoggerProvider : ILoggerProvider
         _filePrefix = LogFileNaming.BuildPrefix(options.FileNamePrefix, instanceId, options.IncludeInstanceId);
         _timeProvider = timeProvider ?? TimeProvider.System;
 
-        // DropWrite: při plné frontě se nový záznam zahodí a TryWrite přesto vrátí true.
-        // Zahození je proto vidět jen přes zpětné volání itemDropped, kde se počítá.
+        // DropWrite: when full, the new entry is dropped yet TryWrite still returns true.
+        // Drops are therefore tracked via the itemDropped callback.
         _queue = Channel.CreateBounded<string>(
             new BoundedChannelOptions(Math.Max(1, options.QueueCapacity))
             {
@@ -82,7 +82,7 @@ public sealed class JsonFileLoggerProvider : ILoggerProvider
             return;
         }
 
-        // Uzavřít frontu a počkat, až zapisovač zapíše zbytek a soubor zavře.
+        // Complete the channel and wait for the writer to flush remaining entries and close the file.
         _queue.Writer.TryComplete();
 
         var finished = true;
@@ -93,16 +93,16 @@ public sealed class JsonFileLoggerProvider : ILoggerProvider
         }
         catch (AggregateException)
         {
-            // Chyba zapisovače už byla ohlášena na stderr.
+            // Writer failure was already reported to stderr.
         }
 
         if (!finished)
         {
             Console.Error.WriteLine(
-                $"[JsonFileLogger] Zápis zbytku fronty nedoběhl do {ShutdownTimeout.TotalSeconds:0} s; záznamy, které v ní zůstaly, se mohly ztratit.");
+                $"[JsonFileLogger] Flushing remaining queued entries did not finish within {ShutdownTimeout.TotalSeconds:0} s; remaining entries may have been lost.");
         }
 
-        // Zahozené záznamy, které už zapisovač nestihl ohlásit do souboru.
+        // Dropped entries that the writer did not manage to report to the file.
         var unreported = Interlocked.Exchange(ref _unreportedDropCount, 0);
         if (unreported > 0)
         {
@@ -110,12 +110,12 @@ public sealed class JsonFileLoggerProvider : ILoggerProvider
         }
     }
 
-    /// <summary>Kolik záznamů se celkem zahodilo kvůli plné frontě.</summary>
+    /// <summary>Total number of entries dropped due to a full queue.</summary>
     public long DroppedCount => Interlocked.Read(ref _droppedCount);
 
     internal TimeProvider Clock => _timeProvider;
 
-    // False vrací jen uzavřená fronta po Dispose (konec aplikace), ne plná fronta.
+    // Returns false only after the channel is completed on Dispose (shutdown), not when full.
     internal void Enqueue(string line) => _queue.Writer.TryWrite(line);
 
     private void OnItemDropped()
@@ -139,7 +139,7 @@ public sealed class JsonFileLoggerProvider : ILoggerProvider
                     {
                         var path = GetFilePath();
 
-                        // Nový den (nebo první záznam): přepnout na nový soubor a uklidit staré.
+                        // New day (or first entry): roll over to a new file and enforce retention.
                         if (!string.Equals(path, currentPath, StringComparison.Ordinal))
                         {
                             writer?.Dispose();
@@ -154,7 +154,7 @@ public sealed class JsonFileLoggerProvider : ILoggerProvider
 
                     ReportDrops(writer);
 
-                    // Jednou za dávku – záznamy jsou na disku hned, ne až při zavření souboru.
+                    // Flush once per batch so entries reach disk immediately rather than on file close.
                     writer?.Flush();
                 }
                 catch (Exception exception)
@@ -162,7 +162,7 @@ public sealed class JsonFileLoggerProvider : ILoggerProvider
                     ReportFailure(exception);
                     writer?.Dispose();
                     writer = null;
-                    currentPath = null; // příští dávka zkusí soubor otevřít znovu
+                    currentPath = null; // next batch will try to reopen the file
                 }
             }
         }
@@ -182,8 +182,8 @@ public sealed class JsonFileLoggerProvider : ILoggerProvider
         }
     }
 
-    // Zapíše do souboru (a na stderr) varování o záznamech zahozených od posledního hlášení.
-    // Bez otevřeného souboru počet zůstane čekat na další dávku, nebo ho ohlásí Dispose na stderr.
+    // Writes a warning to the log file (and stderr) about entries dropped since the last report.
+    // If no file is open yet, the count waits for the next batch or is reported by Dispose to stderr.
     private void ReportDrops(StreamWriter? writer)
     {
         if (writer is null || Interlocked.Read(ref _unreportedDropCount) == 0)
@@ -214,7 +214,7 @@ public sealed class JsonFileLoggerProvider : ILoggerProvider
 
     private static string DropMessage(long dropped) => string.Create(
         CultureInfo.InvariantCulture,
-        $"[JsonFileLogger] Fronta souborového logu byla plná, zahozeno {dropped} záznamů.");
+        $"[JsonFileLogger] File log queue was full; dropped {dropped} entries.");
 
     private string GetFilePath()
     {
@@ -225,12 +225,12 @@ public sealed class JsonFileLoggerProvider : ILoggerProvider
     {
         Directory.CreateDirectory(_directory);
 
-        // FileShare.ReadWrite: soubor jde číst (tail -f, editor) i za běhu aplikace.
+        // FileShare.ReadWrite: allows reading the file (tail -f, editor) while the app is running.
         var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
 
         return new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false))
         {
-            NewLine = "\n" // stejný konec řádku na Windows i v Linuxovém kontejneru
+            NewLine = "\n" // consistent line endings on Windows and inside Linux containers
         };
     }
 
@@ -243,9 +243,9 @@ public sealed class JsonFileLoggerProvider : ILoggerProvider
 
         try
         {
-            // Název obsahuje datum ve tvaru yyyyMMdd, takže abecední řazení = chronologické.
-            // Filtr podle přesného tvaru zaručí, že instance nesmaže logy jiné instance
-            // (maska "zerovp-api-*.log" by chytila i "zerovp-api-2-20261007.log").
+            // The file name uses yyyyMMdd, so lexicographical order matches chronological order.
+            // Filtering by the exact pattern ensures an instance never deletes another instance's logs
+            // (a wildcard like "zerovp-api-*.log" would also match "zerovp-api-2-20261007.log").
             var obsolete = new DirectoryInfo(_directory)
                 .GetFiles($"{_filePrefix}-*.log")
                 .Where(file => LogFileNaming.IsLogFileName(file.Name, _filePrefix))
@@ -260,7 +260,7 @@ public sealed class JsonFileLoggerProvider : ILoggerProvider
                 }
                 catch (IOException)
                 {
-                    // Soubor je zrovna otevřený jinde – smaže se při příštím přepnutí.
+                    // File is currently open elsewhere - it will be deleted on the next rollover.
                 }
             }
         }
@@ -271,10 +271,10 @@ public sealed class JsonFileLoggerProvider : ILoggerProvider
     }
 
     private static void ReportFailure(Exception exception) =>
-        Console.Error.WriteLine($"[JsonFileLogger] Zápis do souborového logu selhal: {exception.GetType().Name}: {exception.Message}");
+        Console.Error.WriteLine($"[JsonFileLogger] Writing to the log file failed: {exception.GetType().Name}: {exception.Message}");
 }
 
-/// <summary>Logger jedné kategorie; jen formátuje záznam a předá ho poskytovateli.</summary>
+/// <summary>Single-category logger; formats the entry and forwards it to the provider.</summary>
 internal sealed class JsonFileLogger : ILogger
 {
     private readonly string _category;
@@ -286,7 +286,7 @@ internal sealed class JsonFileLogger : ILogger
         _provider = provider;
     }
 
-    // Rozsahy (scopes) se do souboru nezapisují – vše potřebné je přímo v záznamu.
+    // Scopes are not written to the file - all needed metadata is directly on the entry.
     public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
     public bool IsEnabled(LogLevel logLevel) => logLevel != LogLevel.None;
@@ -318,7 +318,7 @@ internal sealed class JsonFileLogger : ILogger
         }
         catch (Exception)
         {
-            // Logování nesmí shodit aplikaci kvůli vadnému záznamu.
+            // Logging must never crash the application because of a malformed entry.
         }
     }
 }

@@ -1,39 +1,39 @@
 ﻿namespace UAI.ZeroVP.API.Logging;
 
 /// <summary>
-/// Nastavení souborového logu. Čte se ze sekce <c>FileLogging</c> v konfiguraci,
-/// v kontejneru ho lze přepsat proměnnými prostředí, např. <c>FileLogging__Directory=/var/log/zerovp</c>.
+/// File logging configuration. Bound from the <c>FileLogging</c> section;
+/// in containers it can be overridden via environment variables, e.g. <c>FileLogging__Directory=/var/log/zerovp</c>.
 /// </summary>
 public sealed class FileLoggingOptions
 {
-    /// <summary>Název konfigurační sekce.</summary>
+    /// <summary>Configuration section name.</summary>
     public const string SectionName = "FileLogging";
 
-    /// <summary>Zapíná a vypíná zápis do souboru (konzolový log zůstává vždy).</summary>
+    /// <summary>Enables or disables writing logs to disk (console logging stays active).</summary>
     public bool Enabled { get; set; } = true;
 
     /// <summary>
-    /// Složka s logy. Relativní cesta se vztahuje ke kořeni obsahu aplikace
-    /// (při <c>dotnet run</c> je to složka projektu API, v kontejneru <c>/app</c>).
+    /// Directory for log files. A relative path is resolved against the application content root
+    /// (the API project directory under <c>dotnet run</c>, or <c>/app</c> in the container).
     /// </summary>
     public string Directory { get; set; } = "logs";
 
-    /// <summary>Začátek názvu souboru; výsledný název je <c>{prefix}-yyyyMMdd.log</c> (datum v UTC).</summary>
+    /// <summary>Prefix of the log file name; the resulting name is <c>{prefix}-yyyyMMdd.log</c> (UTC date).</summary>
     public string FileNamePrefix { get; set; } = "zerovp";
 
     /// <summary>
-    /// Vloží ID instance (<c>Instance:Id</c>) do názvu souboru: <c>{prefix}-{instanceId}-yyyyMMdd.log</c>.
-    /// Zapněte při souběžném běhu více instancí, aby každá psala do vlastního souboru.
-    /// Výchozí <c>false</c> = původní název bez ID instance. Skript <c>scripts/run-instances</c> to zapíná sám.
+    /// Includes the instance ID (<c>Instance:Id</c>) in the log file name: <c>{prefix}-{instanceId}-yyyyMMdd.log</c>.
+    /// Enable when running multiple instances concurrently so each writes to its own file.
+    /// Default <c>false</c> = original name without instance ID. <c>scripts/run-instances</c> enables this automatically.
     /// </summary>
     public bool IncludeInstanceId { get; set; }
 
-    /// <summary>Kolik nejnovějších denních souborů se ponechá; starší se smažou. Hodnota 0 = nemazat nic.</summary>
+    /// <summary>Number of most recent daily files to keep; older files are deleted. 0 = keep all files.</summary>
     public int RetainedFileCount { get; set; } = 14;
 
     /// <summary>
-    /// Maximální počet záznamů čekajících na zápis na disk. Při přeplnění
-    /// (disk neodpovídá) se nejnovější záznamy zahazují, aby aplikace neblokovala požadavky.
+    /// Maximum number of log entries waiting to be written to disk. When full
+    /// (unresponsive disk), newest entries are dropped so the application does not block requests.
     /// </summary>
     public int QueueCapacity { get; set; } = 10_000;
 }

@@ -15,13 +15,14 @@ public sealed class JsonPersistenceOptions
     public string FilePath { get; set; } = "data/todos.json";
 
     /// <summary>
-    /// Sdílený režim: soubor je jediným zdrojem pravdy pro víc souběžných instancí (procesů).
-    /// Každá operace soubor zamkne, přečte, změní a atomicky přepíše, takže změny jedné instance
-    /// jsou hned vidět ostatním. Výchozí <c>false</c> = původní chování (načtení při startu, uložení při ukončení).
-    /// Zapíná se proměnnou <c>JsonPersistence__Shared=true</c>; všechny instance musí mít stejnou <see cref="FilePath"/>.
+    /// Shared mode: the file is the single source of truth for multiple concurrent instances (processes).
+    /// Each operation locks the file, reads it, applies the change, and atomically replaces it so changes
+    /// from one instance are immediately visible to all others. Default <c>false</c> = snapshot behavior
+    /// (load on startup, save on shutdown). Enabled via <c>JsonPersistence__Shared=true</c>; all instances
+    /// must point to the same <see cref="FilePath"/>.
     /// </summary>
     public bool Shared { get; set; }
 
-    /// <summary>Nejdéle jak dlouho (ms) se v sdíleném režimu čeká na zámek souboru, který drží jiná instance.</summary>
+    /// <summary>Maximum time (ms) in shared mode to wait for a file lock held by another instance.</summary>
     public int LockTimeoutMilliseconds { get; set; } = 10_000;
 }

@@ -1,19 +1,19 @@
 ﻿namespace UAI.ZeroVP.Data.Abstractions;
 
 /// <summary>
-/// Výsledek aktualizace s optimistickou souběžností (<see cref="ITodoRepository.UpdateAsync(UAI.ZeroVP.Data.Entities.TodoItem, int, System.Threading.CancellationToken)"/>).
-/// Oproti prostému <c>bool</c> rozlišuje, proč se zápis neprovedl - chybějící záznam od
-/// konfliktu verzí, aby je volající (API vrstva) mohl promítnout do různých stavových kódů
+/// Outcome of an optimistic-concurrency update (<see cref="ITodoRepository.UpdateAsync(UAI.ZeroVP.Data.Entities.TodoItem, int, System.Threading.CancellationToken)"/>).
+/// Unlike a bare <c>bool</c>, it distinguishes why a write did not happen - a missing record
+/// versus a version conflict - so the caller (API layer) can map them to different status codes
 /// (404 vs. 409).
 /// </summary>
 public enum TodoUpdateResult
 {
-    /// <summary>Úkol byl aktualizován a jeho verze zvýšena o jedna.</summary>
+    /// <summary>The task was updated and its version incremented by one.</summary>
     Updated,
 
-    /// <summary>Úkol se zadaným identifikátorem neexistuje.</summary>
+    /// <summary>No task with the given identifier exists.</summary>
     NotFound,
 
-    /// <summary>Uložená verze se liší od očekávané; nic se nezměnilo.</summary>
+    /// <summary>The stored version differs from the expected one; nothing was changed.</summary>
     VersionConflict,
 }

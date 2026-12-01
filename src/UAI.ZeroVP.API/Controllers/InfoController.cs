@@ -10,8 +10,8 @@ using UAI.ZeroVP.DTO;
 namespace UAI.ZeroVP.API.Controllers;
 
 /// <summary>
-/// Diagnostický endpoint. Ukazuje, která instance (kontejner, nebo proces na localhostu)
-/// požadavek obsloužila – její ID a adresu – a kolik dat má právě ve své paměti.
+/// Diagnostic endpoint. Shows which instance (container or localhost process)
+/// handled the request - its ID and address - and how many tasks it currently holds.
 /// </summary>
 [ApiController]
 [Route("api/info")]
@@ -26,7 +26,7 @@ public sealed class InfoController : ControllerBase
     private readonly IServer _server;
     private readonly TodoStorageDescriptor _storage;
 
-    /// <summary>Vytvoří kontroler se závislostmi z DI kontejneru.</summary>
+    /// <summary>Creates the controller with dependencies from the DI container.</summary>
     public InfoController(
         ITodoRepository repository,
         IHostEnvironment environment,
@@ -43,18 +43,18 @@ public sealed class InfoController : ControllerBase
         _storage = storage;
     }
 
-    /// <summary>Vrátí informace o běžící instanci API.</summary>
-    /// <response code="200">Popis instance: ID, adresa a port, prostředí, doba běhu, počet úkolů v paměti.</response>
+    /// <summary>Returns information about the running API instance.</summary>
+    /// <response code="200">Instance details: ID, address and port, environment, uptime, task count.</response>
     [HttpGet]
     [ProducesResponseType(typeof(InstanceInfoDto), StatusCodes.Status200OK)]
     public async Task<ActionResult<InstanceInfoDto>> Get(CancellationToken cancellationToken)
     {
         var version = Assembly.GetExecutingAssembly()
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-            ?? "neznámá";
+            ?? "unknown";
 
-        // Process je IDisposable. Bez using by si každý požadavek na /api/info
-        // podržel nativní handle procesu až do příštího sběru odpadků.
+        // Process is IDisposable. Without using, each /api/info request would retain
+        // a native process handle until the next garbage collection.
         using var process = Process.GetCurrentProcess();
 
         var urls = _instance.GetListeningUrls(_server);

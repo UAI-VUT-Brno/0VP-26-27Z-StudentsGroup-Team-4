@@ -12,16 +12,16 @@ using UAI.ZeroVP.DTO;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// --- Identita instance ----------------------------------------------------
+// --- Instance identity ----------------------------------------------------
 
-// ID instance (Instance__Id) a adresa se čtou z konfigurace: port určuje ASPNETCORE_URLS / --urls,
-// takže vedle sebe může běžet víc instancí. Vystavuje je GET /api/info; popis v README.
+// Instance ID (Instance__Id) and address come from configuration: port is set via ASPNETCORE_URLS / --urls,
+// allowing multiple instances side by side. Exposed by GET /api/info; see README.
 builder.Services.AddInstanceIdentity();
 
-// --- Logování -------------------------------------------------------------
+// --- Logging --------------------------------------------------------------
 builder.AddApplicationLogging();
 
-// --- Služby ---------------------------------------------------------------
+// --- Services -------------------------------------------------------------
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
     {
@@ -36,7 +36,7 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 builder.Services.AddProblemDetails();
 builder.Services.AddSingleton(TimeProvider.System);
 
-// Datová vrstva: paměťové úložiště s JSON persistencí
+// Data layer: in-memory store with JSON persistence
 builder.Services.AddInMemoryTodoData(
     configureTodo: options =>
         builder.Configuration.GetSection(InMemoryTodoOptions.SectionName).Bind(options),
@@ -57,9 +57,9 @@ builder.Services.AddOpenApi(options =>
     {
         document.Info = new OpenApiInfo
         {
-            Title = "UAI.ZeroVP – ToDo API",
+            Title = "UAI.ZeroVP - ToDo API",
             Version = "v1",
-            Description = "Ukázkové API s persistencí do souboru JSON."
+            Description = "Sample ToDo API with JSON file persistence."
         };
 
         return Task.CompletedTask;
@@ -148,9 +148,9 @@ if (swaggerEnabled)
     app.MapOpenApi();
     app.UseSwaggerUI(options =>
     {
-        options.SwaggerEndpoint("/openapi/v1.json", "UAI.ZeroVP – ToDo API v1");
+        options.SwaggerEndpoint("/openapi/v1.json", "UAI.ZeroVP - ToDo API v1");
         options.RoutePrefix = "swagger";
-        options.DocumentTitle = "UAI.ZeroVP – ToDo API";
+        options.DocumentTitle = "UAI.ZeroVP - ToDo API";
     });
 }
 

@@ -3,31 +3,31 @@
 namespace UAI.ZeroVP.Data.Entities;
 
 /// <summary>
-/// Entita úkolu tak, jak ji drží datová vrstva.
-/// Oproti <see cref="TodoItemDto"/> obsahuje i interní pole <see cref="UpdatedAtUtc"/>,
-/// které se ven z API nikdy neposílá.
+/// Task entity as stored by the data layer.
+/// Unlike <see cref="TodoItemDto"/>, it also includes internal fields such as <see cref="UpdatedAtUtc"/>,
+/// which are never exposed outside the API.
 /// </summary>
 public sealed class TodoItem
 {
-    /// <summary>Jednoznačný identifikátor úkolu.</summary>
+    /// <summary>Unique task identifier.</summary>
     public required Guid Id { get; init; }
 
-    /// <summary>Krátký název úkolu.</summary>
+    /// <summary>Short task title.</summary>
     public required string Title { get; set; }
 
-    /// <summary>Volitelný podrobnější popis.</summary>
+    /// <summary>Optional detailed description.</summary>
     public string? Description { get; set; }
 
-    /// <summary>Priorita úkolu.</summary>
+    /// <summary>Task priority.</summary>
     public TodoPriority Priority { get; set; } = TodoPriority.Normal;
 
-    /// <summary>Příznak, zda je úkol hotový.</summary>
+    /// <summary>Whether the task is completed.</summary>
     public bool IsCompleted { get; set; }
 
-    /// <summary>Okamžik vytvoření (UTC).</summary>
+    /// <summary>Creation timestamp (UTC).</summary>
     public required DateTimeOffset CreatedAtUtc { get; init; }
 
-    /// <summary>Okamžik dokončení (UTC), nebo <c>null</c> pokud úkol hotový není.</summary>
+    /// <summary>Completion timestamp (UTC), or <c>null</c> if the task is not completed.</summary>
     public DateTimeOffset? CompletedAtUtc { get; set; }
 
     /// <summary>
@@ -35,24 +35,24 @@ public sealed class TodoItem
     /// </summary>
     public DateTimeOffset? DueAtUtc { get; set; }
 
-    /// <summary>Interní audit – poslední změna záznamu. Do DTO se nepromítá.</summary>
+    /// <summary>Internal audit timestamp - last modification of the record. Not exposed in DTOs.</summary>
     public DateTimeOffset UpdatedAtUtc { get; set; }
 
-    /// <summary>Identifikátor uživatele, kterému úkol patří (zatím jen řetězec, bez ověřování).</summary>
+    /// <summary>Identifier of the user who owns the task (plain string for now, without authentication).</summary>
     public string? UserId { get; set; }
 
     /// <summary>
-    /// Verze záznamu pro optimistickou souběžnost (<c>architecture.md</c> §4.1). Nový úkol
-    /// začíná na verzi 1; o její zvýšení se stará výhradně repozitář při úspěšném
-    /// <c>UpdateAsync</c>, nikdy mapovací vrstva ani volající. Starší záznam uložený bez
-    /// tohoto pole se při načtení ze souboru čte jako verze 1 (výchozí hodnota níže).
+    /// Record version for optimistic concurrency (<c>architecture.md</c> section 4.1). A new task
+    /// starts at version 1; incrementing it is the sole responsibility of the repository on a
+    /// successful <c>UpdateAsync</c>, never the mapping layer or caller. Older records stored without
+    /// this field are read from file as version 1 (the default value below).
     /// </summary>
     public int Version { get; set; } = 1;
 
     /// <summary>
-    /// Vytvoří hlubokou kopii entity. In-memory repozitář ji používá proto,
-    /// aby volající nemohl omylem změnit uložený stav mimo repozitář
-    /// (u databázového úložiště tuto roli plní mapování na řádky tabulky).
+    /// Creates a deep copy of the entity. The in-memory repository uses it so callers cannot
+    /// accidentally mutate stored state outside the repository (a database store achieves the same
+    /// by mapping rows).
     /// </summary>
     public TodoItem Clone() => new()
     {
