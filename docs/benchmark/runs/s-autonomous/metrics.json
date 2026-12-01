@@ -1,0 +1,128 @@
+{
+    "runId":  "s-autonomous",
+    "collectedAt":  "2026-11-24T10:33:11.2776234+01:00",
+    "base":  "9196e04967cad9127af249b32336d433c9ffc5e0",
+    "mergeBase":  "9196e04967cad9127af249b32336d433c9ffc5e0",
+    "head":  "56fe0920f0aa71e3920b4916dac56d7a9315565f",
+    "timing":  {
+                   "startedAt":  "2026-11-24T10:01:20.0000000+01:00",
+                   "endedAt":  "2026-11-24T09:10:12.0000000+00:00",
+                   "endedKind":  "pullRequestCreatedAt",
+                   "totalSeconds":  532,
+                   "pullRequestUrl":  "https://github.com/UAI-VUT-Brno/0VP-26-27Z-StudentsGroup-Team-4/pull/107"
+               },
+    "commits":  {
+                    "count":  3,
+                    "fixCommitCount":  0,
+                    "note":  "fix: commit count is only a proxy for repair cycles; use the run record for M4.",
+                    "list":  [
+                                 {
+                                     "sha":  "5af20ef",
+                                     "committedAt":  "2026-11-24T10:06:30+01:00",
+                                     "subject":  "feat: add overdue todos query endpoint (#105)"
+                                 },
+                                 {
+                                     "sha":  "ed38a68",
+                                     "committedAt":  "2026-11-24T10:06:41+01:00",
+                                     "subject":  "test: cover overdue todo filtering and as-of parsing (#105)"
+                                 },
+                                 {
+                                     "sha":  "56fe092",
+                                     "committedAt":  "2026-11-24T10:09:56+01:00",
+                                     "subject":  "docs: document overdue todos endpoint (#105)"
+                                 }
+                             ]
+                },
+    "editorConfig":  {
+                         "filesChecked":  9,
+                         "filesClean":  8,
+                         "adherencePercent":  88.9,
+                         "violations":  {
+                                            "ENDOFLINE":  0,
+                                            "WHITESPACE":  0,
+                                            "FINALNEWLINE":  1,
+                                            "CHARSET":  1
+                                        },
+                         "files":  [
+                                       {
+                                           "file":  "README.md",
+                                           "FINALNEWLINE":  1,
+                                           "ENDOFLINE":  0,
+                                           "CHARSET":  1,
+                                           "WHITESPACE":  0
+                                       },
+                                       {
+                                           "file":  "src/UAI.ZeroVP.API/Controllers/TodosController.cs",
+                                           "FINALNEWLINE":  0,
+                                           "ENDOFLINE":  0,
+                                           "CHARSET":  0,
+                                           "WHITESPACE":  0
+                                       },
+                                       {
+                                           "file":  "src/UAI.ZeroVP.Data/Abstractions/ITodoRepository.cs",
+                                           "FINALNEWLINE":  0,
+                                           "ENDOFLINE":  0,
+                                           "CHARSET":  0,
+                                           "WHITESPACE":  0
+                                       },
+                                       {
+                                           "file":  "src/UAI.ZeroVP.Data/InMemory/InMemoryTodoRepository.cs",
+                                           "FINALNEWLINE":  0,
+                                           "ENDOFLINE":  0,
+                                           "CHARSET":  0,
+                                           "WHITESPACE":  0
+                                       },
+                                       {
+                                           "file":  "src/UAI.ZeroVP.Data/Persistence/Sharedjsonfiletodorepository.cs",
+                                           "FINALNEWLINE":  0,
+                                           "ENDOFLINE":  0,
+                                           "CHARSET":  0,
+                                           "WHITESPACE":  0
+                                       },
+                                       {
+                                           "file":  "tests/UAI.ZeroVP.Tests/InMemoryTodoRepositoryQueryTests.cs",
+                                           "FINALNEWLINE":  0,
+                                           "ENDOFLINE":  0,
+                                           "CHARSET":  0,
+                                           "WHITESPACE":  0
+                                       },
+                                       {
+                                           "file":  "tests/UAI.ZeroVP.Tests/OverdueTodosApiTests.cs",
+                                           "FINALNEWLINE":  0,
+                                           "ENDOFLINE":  0,
+                                           "CHARSET":  0,
+                                           "WHITESPACE":  0
+                                       },
+                                       {
+                                           "file":  "tests/UAI.ZeroVP.Tests/SharedJsonFileTodoRepositoryTests.cs",
+                                           "FINALNEWLINE":  0,
+                                           "ENDOFLINE":  0,
+                                           "CHARSET":  0,
+                                           "WHITESPACE":  0
+                                       },
+                                       {
+                                           "file":  "tests/UAI.ZeroVP.Tests/TodosControllerUpdateTests.cs",
+                                           "FINALNEWLINE":  0,
+                                           "ENDOFLINE":  0,
+                                           "CHARSET":  0,
+                                           "WHITESPACE":  0
+                                       }
+                                   ],
+                         "dotnetFormat":  {
+                                              "ran":  true,
+                                              "exitCode":  0,
+                                              "passed":  true,
+                                              "diagnostics":  {
+
+                                                              }
+                                          }
+                     },
+    "verification":  {
+                         "ran":  true,
+                         "buildExitCode":  0,
+                         "testExitCode":  0,
+                         "total":  339,
+                         "passed":  339,
+                         "failed":  0
+                     }
+}
