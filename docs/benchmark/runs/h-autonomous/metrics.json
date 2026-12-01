@@ -1,0 +1,142 @@
+{
+    "runId":  "h-autonomous",
+    "collectedAt":  "2026-12-01T09:39:21.0600008+01:00",
+    "base":  "70714000ace2cefd618a89fc3a3419b0c747e1ea",
+    "mergeBase":  "70714000ace2cefd618a89fc3a3419b0c747e1ea",
+    "head":  "7d32b7edf85907cad40bd0c1eca6a3d8ad3f3a0d",
+    "timing":  {
+                   "startedAt":  "2026-11-30T15:47:15.0000000+01:00",
+                   "endedAt":  "2026-11-30T14:54:27.0000000+00:00",
+                   "endedKind":  "pullRequestCreatedAt",
+                   "totalSeconds":  432,
+                   "pullRequestUrl":  "https://github.com/UAI-VUT-Brno/0VP-26-27Z-StudentsGroup-Team-4/pull/114"
+               },
+    "commits":  {
+                    "count":  3,
+                    "fixCommitCount":  0,
+                    "note":  "fix: commit count is only a proxy for repair cycles; use the run record for M4.",
+                    "list":  [
+                                 {
+                                     "sha":  "3ac72eb",
+                                     "committedAt":  "2026-11-30T15:51:33+01:00",
+                                     "subject":  "feat: add user identifiers to todo tasks (#106)"
+                                 },
+                                 {
+                                     "sha":  "88ad429",
+                                     "committedAt":  "2026-11-30T15:51:43+01:00",
+                                     "subject":  "test: cover user identifiers on todo tasks (#106)"
+                                 },
+                                 {
+                                     "sha":  "7d32b7e",
+                                     "committedAt":  "2026-11-30T15:53:35+01:00",
+                                     "subject":  "docs: document user identifier in todo api (#106)"
+                                 }
+                             ]
+                },
+    "editorConfig":  {
+                         "filesChecked":  11,
+                         "filesClean":  10,
+                         "adherencePercent":  90.9,
+                         "violations":  {
+                                            "ENDOFLINE":  178,
+                                            "WHITESPACE":  0,
+                                            "FINALNEWLINE":  0,
+                                            "CHARSET":  0
+                                        },
+                         "files":  [
+                                       {
+                                           "file":  "README.md",
+                                           "FINALNEWLINE":  0,
+                                           "ENDOFLINE":  178,
+                                           "CHARSET":  0,
+                                           "WHITESPACE":  0
+                                       },
+                                       {
+                                           "file":  "src/UAI.ZeroVP.API/Mapping/TodoMapper.cs",
+                                           "FINALNEWLINE":  0,
+                                           "ENDOFLINE":  0,
+                                           "CHARSET":  0,
+                                           "WHITESPACE":  0
+                                       },
+                                       {
+                                           "file":  "src/UAI.ZeroVP.DTO/CreateTodoItemRequest.cs",
+                                           "FINALNEWLINE":  0,
+                                           "ENDOFLINE":  0,
+                                           "CHARSET":  0,
+                                           "WHITESPACE":  0
+                                       },
+                                       {
+                                           "file":  "src/UAI.ZeroVP.DTO/TodoItemDto.cs",
+                                           "FINALNEWLINE":  0,
+                                           "ENDOFLINE":  0,
+                                           "CHARSET":  0,
+                                           "WHITESPACE":  0
+                                       },
+                                       {
+                                           "file":  "src/UAI.ZeroVP.DTO/UpdateTodoItemRequest.cs",
+                                           "FINALNEWLINE":  0,
+                                           "ENDOFLINE":  0,
+                                           "CHARSET":  0,
+                                           "WHITESPACE":  0
+                                       },
+                                       {
+                                           "file":  "src/UAI.ZeroVP.Data/Entities/TodoItem.cs",
+                                           "FINALNEWLINE":  0,
+                                           "ENDOFLINE":  0,
+                                           "CHARSET":  0,
+                                           "WHITESPACE":  0
+                                       },
+                                       {
+                                           "file":  "tests/UAI.ZeroVP.Tests/TodoItemTests.cs",
+                                           "FINALNEWLINE":  0,
+                                           "ENDOFLINE":  0,
+                                           "CHARSET":  0,
+                                           "WHITESPACE":  0
+                                       },
+                                       {
+                                           "file":  "tests/UAI.ZeroVP.Tests/TodoMapperApplyToTests.cs",
+                                           "FINALNEWLINE":  0,
+                                           "ENDOFLINE":  0,
+                                           "CHARSET":  0,
+                                           "WHITESPACE":  0
+                                       },
+                                       {
+                                           "file":  "tests/UAI.ZeroVP.Tests/TodoMapperTests.cs",
+                                           "FINALNEWLINE":  0,
+                                           "ENDOFLINE":  0,
+                                           "CHARSET":  0,
+                                           "WHITESPACE":  0
+                                       },
+                                       {
+                                           "file":  "tests/UAI.ZeroVP.Tests/TodosControllerTests.cs",
+                                           "FINALNEWLINE":  0,
+                                           "ENDOFLINE":  0,
+                                           "CHARSET":  0,
+                                           "WHITESPACE":  0
+                                       },
+                                       {
+                                           "file":  "tests/UAI.ZeroVP.Tests/TodosControllerUpdateTests.cs",
+                                           "FINALNEWLINE":  0,
+                                           "ENDOFLINE":  0,
+                                           "CHARSET":  0,
+                                           "WHITESPACE":  0
+                                       }
+                                   ],
+                         "dotnetFormat":  {
+                                              "ran":  true,
+                                              "exitCode":  0,
+                                              "passed":  true,
+                                              "diagnostics":  {
+
+                                                              }
+                                          }
+                     },
+    "verification":  {
+                         "ran":  true,
+                         "buildExitCode":  0,
+                         "testExitCode":  0,
+                         "total":  85,
+                         "passed":  85,
+                         "failed":  0
+                     }
+}
