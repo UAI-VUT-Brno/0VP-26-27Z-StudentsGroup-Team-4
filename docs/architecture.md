@@ -82,6 +82,17 @@ a corrupted file at startup, it copies it to `todos.json.corrupt-<UTC time>`
 before starting with an empty state. Configuration, seeding and the startup
 behavior are described in the [README](../README.md#úložiště-dat).
 
+`ITodoRepository.UpdateAsync(item, expectedVersion)` writes a task only if
+`expectedVersion` still matches the version currently stored (optimistic
+concurrency, §4.1 of `skills/issue-to-pr/rules/architecture.md`); `TodosController`
+uses it for `Update` and `Complete`. The version check and the write happen as
+one atomic step in both repositories (a compare-and-swap loop against
+`ConcurrentDictionary` for `InMemoryTodoRepository`, inside the existing file
+lock for `SharedJsonFileTodoRepository`), so a concurrent request for the same
+task that read before this one wrote gets `TodoUpdateResult.VersionConflict`
+(the API turns that into `409 Conflict`) instead of silently discarding the
+change with a stale, last-write-wins overwrite (see issue `0VP-T4-F13`).
+
 ## Several instances
 
 Each instance has an identity (`InstanceIdentity`): the ID comes from

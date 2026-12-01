@@ -52,7 +52,7 @@ public class InMemoryTodoRepositoryUserTests
 
         var changed = (await repository.GetByIdAsync(item.Id))!;
         changed.UserId = "petr";
-        await repository.UpdateAsync(changed);
+        await repository.UpdateAsync(changed, changed.Version);
         var loaded = await repository.GetByIdAsync(item.Id);
 
         Assert.Equal("petr", loaded!.UserId);

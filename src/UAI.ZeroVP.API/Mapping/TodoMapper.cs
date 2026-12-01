@@ -20,7 +20,8 @@ public static class TodoMapper
         CreatedAtUtc = entity.CreatedAtUtc,
         CompletedAtUtc = entity.CompletedAtUtc,
         UserId = entity.UserId,
-        DueAtUtc = entity.DueAtUtc
+        DueAtUtc = entity.DueAtUtc,
+        Version = entity.Version
     };
 
     /// <summary>Vytvoří novou entitu z požadavku na založení úkolu.</summary>
@@ -98,11 +99,10 @@ public static class TodoMapper
         entity.Title = request.Title.Trim();
         entity.Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
         entity.Priority = request.Priority;
-        // Vynechané (nebo prázdné) userId vlastníka nemění; přepíše se jen poslaná hodnota.
-        if (!string.IsNullOrWhiteSpace(request.UserId))
-        {
-            entity.UserId = request.UserId.Trim();
-        }
+        // Full update (see UpdateTodoItemRequest.UserId's XML doc): a missing or blank UserId
+        // clears the assignment instead of keeping the old one, same as Description above -
+        // the request body is the new truth, not a patch (0VP-T4-F13).
+        entity.UserId = string.IsNullOrWhiteSpace(request.UserId) ? null : request.UserId.Trim();
         entity.SetCompletionState(request.IsCompleted, nowUtc);
         entity.UpdatedAtUtc = nowUtc;
     }

@@ -22,8 +22,28 @@ public interface ITodoRepository
     /// <summary>Uloží dávku úkolů jako atomickou operaci.</summary>
     Task<IReadOnlyList<TodoItem>> AddRangeAsync(IEnumerable<TodoItem> items, CancellationToken cancellationToken = default);
 
-    /// <summary>Přepíše existující úkol. Vrací <c>false</c>, pokud záznam neexistuje.</summary>
-    Task<bool> UpdateAsync(TodoItem item, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Přepíše existující úkol, ale jen pokud se <paramref name="expectedVersion"/> shoduje
+    /// s verzí aktuálně uloženou v úložišti (optimistická souběžnost, <c>architecture.md</c> §4.1).
+    /// Volající posílá verzi, kterou naposledy přečetl - novou verzi si nevybírá, tu po úspěšné
+    /// změně přidělí repozitář (<c>expectedVersion + 1</c>). Kontrola verze a zápis proběhnou
+    /// jako jeden atomický krok, takže souběžná změna stejného úkolu mezi přečtením a zápisem
+    /// skončí jako <see cref="TodoUpdateResult.VersionConflict"/>, a ne jako tiché "last write
+    /// wins" přepsání (viz issue 0VP-T4-F13).
+    /// </summary>
+    /// <param name="item">
+    /// Úkol v požadované výsledné podobě. Jeho <see cref="TodoItem.Version"/> se ignoruje -
+    /// mapovací vrstva ho sem nekopíruje, novou verzi přiděluje výhradně repozitář.
+    /// </param>
+    /// <param name="expectedVersion">Verze, kterou volající naposledy přečetl a od té doby neměnil.</param>
+    /// <param name="cancellationToken">Token pro zrušení operace.</param>
+    /// <returns>
+    /// <see cref="TodoUpdateResult.Updated"/> po úspěšném zápisu (verze uloženého záznamu je pak
+    /// <c>expectedVersion + 1</c>), <see cref="TodoUpdateResult.NotFound"/> pokud úkol s daným
+    /// <see cref="TodoItem.Id"/> neexistuje, nebo <see cref="TodoUpdateResult.VersionConflict"/>,
+    /// pokud se uložená verze liší od <paramref name="expectedVersion"/> (nic se nezměnilo).
+    /// </returns>
+    Task<TodoUpdateResult> UpdateAsync(TodoItem item, int expectedVersion, CancellationToken cancellationToken = default);
 
     /// <summary>Smaže úkol. Vrací <c>false</c>, pokud záznam neexistuje.</summary>
     Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default);

@@ -88,7 +88,8 @@ builder.Services.AddOpenApi(options =>
                 ["description"] = "Připravit Dockerfile pro ToDo API.",
                 ["priority"] = "Normal",
                 ["isCompleted"] = false,
-                ["userId"] = "anna"
+                ["userId"] = "anna",
+                ["version"] = 1
             };
         }
         else if (type == typeof(CreateWeeklyTodoItemsRequest))
@@ -114,7 +115,8 @@ builder.Services.AddOpenApi(options =>
                 ["createdAtUtc"] = "2026-10-07T08:18:26+00:00",
                 ["completedAtUtc"] = null,
                 ["userId"] = "anna",
-                ["dueAtUtc"] = "2026-10-09T09:00:00+00:00"
+                ["dueAtUtc"] = "2026-10-09T09:00:00+00:00",
+                ["version"] = 1
             };
         }
 

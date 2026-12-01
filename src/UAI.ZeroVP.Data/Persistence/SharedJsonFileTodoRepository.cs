@@ -151,23 +151,36 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
     }
 
     /// <inheritdoc />
-    public Task<bool> UpdateAsync(TodoItem item, CancellationToken cancellationToken = default)
+    /// <remarks>
+    /// The version check and the write happen inside one <see cref="ExecuteAsync{T}"/> call, under
+    /// the same process-wide gate and file lock as every other operation here, so a concurrent
+    /// <c>PUT</c>/<c>complete</c> for the same task (even from another instance) cannot read the
+    /// file in between and silently overwrite this one's result - it instead sees a stale
+    /// <paramref name="expectedVersion"/> and gets <see cref="TodoUpdateResult.VersionConflict"/>
+    /// (issue 0VP-T4-F13).
+    /// </remarks>
+    public Task<TodoUpdateResult> UpdateAsync(TodoItem item, int expectedVersion, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(item);
 
-        var replacement = item.Clone();
-
-        return ExecuteAsync(
+        return ExecuteAsync<TodoUpdateResult>(
             items =>
             {
-                if (!items.ContainsKey(replacement.Id))
+                if (!items.TryGetValue(item.Id, out var existing))
                 {
-                    return (false, false);
+                    return (TodoUpdateResult.NotFound, false);
                 }
 
-                items[replacement.Id] = replacement;
+                if (existing.Version != expectedVersion)
+                {
+                    return (TodoUpdateResult.VersionConflict, false);
+                }
 
-                return (true, true);
+                var replacement = item.Clone();
+                replacement.Version = expectedVersion + 1;
+                items[item.Id] = replacement;
+
+                return (TodoUpdateResult.Updated, true);
             },
             cancellationToken);
     }

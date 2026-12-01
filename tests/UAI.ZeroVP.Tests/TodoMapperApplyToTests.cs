@@ -73,4 +73,18 @@ public class TodoMapperApplyToTests
         Assert.Equal(originalId, item.Id);
         Assert.Equal(Created, item.CreatedAtUtc);
     }
+
+    [Fact]
+    public void ApplyTo_NeverCopiesVersionFromTheRequest()
+    {
+        // architecture.md §4.1 point 7: the mapper never copies Version onto the entity - only the
+        // repository's compare-and-swap is allowed to increment it (0VP-T4-F13).
+        var item = CreateItem();
+        var originalVersion = item.Version;
+        var request = new UpdateTodoItemRequest { Title = "A", Version = originalVersion + 41 };
+
+        request.ApplyTo(item, Later);
+
+        Assert.Equal(originalVersion, item.Version);
+    }
 }

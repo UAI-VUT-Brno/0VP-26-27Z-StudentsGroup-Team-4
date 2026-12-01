@@ -53,4 +53,7 @@ public static class LogEvents
 
     /// <summary>A weekly sequence of tasks was created (POST /api/todos/repeat).</summary>
     public static readonly EventId WeeklyTodosCreated = new(3002, nameof(WeeklyTodosCreated));
+
+    /// <summary>Aktualizace nebo dokončení úkolu skončilo konfliktem verzí (409).</summary>
+    public static readonly EventId TodoUpdateConflict = new(3003, nameof(TodoUpdateConflict));
 }

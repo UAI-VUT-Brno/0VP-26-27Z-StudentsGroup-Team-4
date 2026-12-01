@@ -81,13 +81,14 @@ namespace UAI.ZeroVP.Tests
             try
             {
                 // Warm-up na vlastním úkolu, aby se nespotřeboval ten měřený (např. u DELETE).
-                using (var warmup = BuildRequest(method, uriTemplate, await PrepareIdAsync(uriTemplate)))
+                var (warmupId, warmupVersion) = await PrepareIdAsync(uriTemplate);
+                using (var warmup = BuildRequest(method, uriTemplate, warmupId, warmupVersion))
                 {
                     (await _client.SendAsync(warmup)).Dispose();
                 }
 
-                var id = await PrepareIdAsync(uriTemplate);
-                using var request = BuildRequest(method, uriTemplate, id);
+                var (id, version) = await PrepareIdAsync(uriTemplate);
+                using var request = BuildRequest(method, uriTemplate, id, version);
 
                 var stopwatch = Stopwatch.StartNew();
                 using var response = await _client.SendAsync(request);
@@ -121,7 +122,8 @@ namespace UAI.ZeroVP.Tests
             try
             {
                 // Warm-up
-                using (var warmup = BuildRequest(method, uriTemplate, await PrepareIdAsync(uriTemplate)))
+                var (warmupId, warmupVersion) = await PrepareIdAsync(uriTemplate);
+                using (var warmup = BuildRequest(method, uriTemplate, warmupId, warmupVersion))
                 {
                     (await _client.SendAsync(warmup)).Dispose();
                 }
@@ -138,10 +140,10 @@ namespace UAI.ZeroVP.Tests
 
                 for (int i = 0; i < ConcurrentUsers; i++)
                 {
-                    var id = ids[i];
+                    var (id, version) = ids[i];
                     tasks.Add(Task.Run(async () =>
                     {
-                        using var request = BuildRequest(method, uriTemplate, id);
+                        using var request = BuildRequest(method, uriTemplate, id, version);
                         var sw = Stopwatch.StartNew();
                         using var res = await _client.SendAsync(request);
                         sw.Stop();
@@ -177,25 +179,28 @@ namespace UAI.ZeroVP.Tests
 
         // --- POMOCNÉ METODY ---
 
-        // Vytvoří úkol a vrátí jeho id, pokud ho endpoint potřebuje. Jinak vrátí null.
-        private async Task<string?> PrepareIdAsync(string uriTemplate)
+        // Vytvoří úkol a vrátí jeho id a verzi, pokud je endpoint potřebuje. Jinak vrátí null.
+        // Verze je potřeba pro PUT: UpdateTodoItemRequest.Version je povinné pole pro optimistickou
+        // souběžnost (architecture.md §4.1, 0VP-T4-F13), bez něj by server vracel 400.
+        private async Task<(string? Id, int? Version)> PrepareIdAsync(string uriTemplate)
         {
             if (!uriTemplate.Contains("{id}"))
-                return null;
+                return (null, null);
 
             using var response = await _client.PostAsJsonAsync("/api/todos", CreateBody());
             response.EnsureSuccessStatusCode();
 
-            return ReadId(await response.Content.ReadAsStringAsync());
+            var json = await response.Content.ReadAsStringAsync();
+            return (ReadId(json), ReadVersion(json));
         }
 
-        // Paralelně připraví 'count' úkolů (nebo vrátí 'count' nullů, pokud endpoint
+        // Paralelně připraví 'count' úkolů (nebo vrátí 'count' prázdných dvojic, pokud endpoint
         // žádné id nepotřebuje) a omezí počet souběžných požadavků semaforem, aby
         // se úložiště nezahltilo najednou.
-        private async Task<List<string?>> PrepareIdsAsync(string uriTemplate, int count)
+        private async Task<List<(string? Id, int? Version)>> PrepareIdsAsync(string uriTemplate, int count)
         {
             using var semaphore = new SemaphoreSlim(MaxConcurrentPreparations);
-            var tasks = new Task<string?>[count];
+            var tasks = new Task<(string? Id, int? Version)>[count];
 
             for (int i = 0; i < count; i++)
             {
@@ -205,7 +210,7 @@ namespace UAI.ZeroVP.Tests
             var ids = await Task.WhenAll(tasks);
             return ids.ToList();
 
-            async Task<string?> PrepareOneAsync()
+            async Task<(string? Id, int? Version)> PrepareOneAsync()
             {
                 await semaphore.WaitAsync();
                 try
@@ -219,7 +224,7 @@ namespace UAI.ZeroVP.Tests
             }
         }
 
-        private static HttpRequestMessage BuildRequest(string method, string uriTemplate, string? id)
+        private static HttpRequestMessage BuildRequest(string method, string uriTemplate, string? id, int? version = null)
         {
             var uri = id is null ? uriTemplate : uriTemplate.Replace("{id}", id);
             var request = new HttpRequestMessage(new HttpMethod(method), uri);
@@ -231,7 +236,7 @@ namespace UAI.ZeroVP.Tests
             else if (method == "POST" && uriTemplate == "/api/todos/repeat")
                 request.Content = JsonContent.Create(CreateWeeklyBody());
             else if (method == "PUT")
-                request.Content = JsonContent.Create(UpdateBody());
+                request.Content = JsonContent.Create(UpdateBody(version ?? 1));
 
             return request;
         }
@@ -252,12 +257,13 @@ namespace UAI.ZeroVP.Tests
             RepeatCount = 1
         };
 
-        private static UpdateTodoItemRequest UpdateBody() => new()
+        private static UpdateTodoItemRequest UpdateBody(int version) => new()
         {
             Title = "Perf test (upraveno)",
             Description = "Úkol upravený výkonnostním testem.",
             Priority = TodoPriority.High,
-            IsCompleted = false
+            IsCompleted = false,
+            Version = version
         };
 
         // Odpověď API posílá enum jako string, proto se čte přes JsonDocument, ne přes TodoItemDto.
@@ -265,6 +271,12 @@ namespace UAI.ZeroVP.Tests
         {
             using var doc = JsonDocument.Parse(json);
             return doc.RootElement.GetProperty("id").GetString()!;
+        }
+
+        private static int ReadVersion(string json)
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.GetProperty("version").GetInt32();
         }
 
         private async Task<HashSet<string>> GetAllIdsAsync()

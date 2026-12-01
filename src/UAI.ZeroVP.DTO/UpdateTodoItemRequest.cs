@@ -32,8 +32,27 @@ public sealed record UpdateTodoItemRequest
 
     /// <summary>
     /// Volitelný identifikátor uživatele (jméno, ID nebo e-mail), maximálně 200 znaků.
-    /// Pokud se vynechá, zůstane u úkolu původní hodnota.
+    /// <para>
+    /// Jde o úplnou aktualizaci (viz souhrn typu výše): vynechání tohoto pole, nebo poslání
+    /// prázdné/jen mezerové hodnoty, úkol od uživatele odhlásí (<c>UserId</c> se nastaví na
+    /// <c>null</c>). Pro zachování stávajícího přiřazení je potřeba poslat jeho aktuální hodnotu
+    /// znovu.
+    /// </para>
     /// </summary>
     [StringLength(200, ErrorMessage = "Identifikátor uživatele smí mít nejvýše 200 znaků.")]
     public string? UserId { get; init; }
+
+    /// <summary>
+    /// Verze úkolu, kterou klient naposledy přečetl (<see cref="TodoItemDto.Version"/>) a od té
+    /// doby neměnil. Slouží k optimistické souběžnosti: pokud se liší od verze aktuálně uložené,
+    /// API vrátí <c>409 Conflict</c> a nic se nezmění, místo aby tiše přepsalo změnu, kterou mezitím
+    /// udělal někdo jiný (0VP-T4-F13).
+    /// <para>
+    /// Jako <c>int?</c>, aby šlo rozlišit úplně vynechané pole (chyba <c>400</c> z
+    /// <see cref="RequiredAttribute"/>) od neplatné hodnoty 0 nebo méně.
+    /// </para>
+    /// </summary>
+    [Required(ErrorMessage = "Verze úkolu (version) je povinná.")]
+    [Range(1, int.MaxValue, ErrorMessage = "Verze úkolu (version) musí být kladné číslo.")]
+    public int? Version { get; init; }
 }

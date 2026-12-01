@@ -51,9 +51,36 @@ public class RequestValidationBoundaryTests
     [Fact]
     public void UpdateRequest_EmptyTitle_IsInvalid()
     {
-        var request = new UpdateTodoItemRequest { Title = "" };
+        var request = new UpdateTodoItemRequest { Title = "", Version = 1 };
 
         Assert.False(IsValid(request));
+    }
+
+    [Fact]
+    public void UpdateRequest_MissingVersion_IsInvalid()
+    {
+        // Required so a client that forgot to echo it back gets 400, not a skipped check (0VP-T4-F13).
+        var request = new UpdateTodoItemRequest { Title = "A" };
+
+        Assert.False(IsValid(request));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void UpdateRequest_NonPositiveVersion_IsInvalid(int version)
+    {
+        var request = new UpdateTodoItemRequest { Title = "A", Version = version };
+
+        Assert.False(IsValid(request));
+    }
+
+    [Fact]
+    public void UpdateRequest_PositiveVersion_IsValid()
+    {
+        var request = new UpdateTodoItemRequest { Title = "A", Version = 1 };
+
+        Assert.True(IsValid(request));
     }
 
     [Fact]
@@ -75,7 +102,7 @@ public class RequestValidationBoundaryTests
     [Fact]
     public void UpdateRequest_UserIdLongerThan200Characters_IsInvalid()
     {
-        var request = new UpdateTodoItemRequest { Title = "A", UserId = new string('u', 201) };
+        var request = new UpdateTodoItemRequest { Title = "A", UserId = new string('u', 201), Version = 1 };
 
         Assert.False(IsValid(request));
     }
@@ -83,7 +110,7 @@ public class RequestValidationBoundaryTests
     [Fact]
     public void UpdateRequest_UserId200Characters_IsValid()
     {
-        var request = new UpdateTodoItemRequest { Title = "A", UserId = new string('u', 200) };
+        var request = new UpdateTodoItemRequest { Title = "A", UserId = new string('u', 200), Version = 1 };
 
         Assert.True(IsValid(request));
     }
@@ -94,9 +121,9 @@ public class RequestValidationBoundaryTests
     public void UpdateRequest_BlankOrWhitespaceUserId_IsValid(string userId)
     {
         // Unlike Title, UserId has no [Required]: a blank value passes validation here and is
-        // normalized later by UpdateTodoItemRequestExtensions.ApplyTo (it leaves the stored UserId
-        // unchanged rather than clearing it - see 0VP-T4-F13 for making an explicit clear possible).
-        var request = new UpdateTodoItemRequest { Title = "A", UserId = userId };
+        // normalized later by TodoMapper.ApplyTo, which clears the stored UserId for a missing
+        // or blank value rather than keeping the old one - PUT is a full update (0VP-T4-F13).
+        var request = new UpdateTodoItemRequest { Title = "A", UserId = userId, Version = 1 };
 
         Assert.True(IsValid(request));
     }

@@ -39,7 +39,8 @@ Example result of `get_todo`:
   "createdAtUtc": "2026-11-06T08:18:26+00:00",
   "completedAtUtc": null,
   "userId": "anna",
-  "dueAtUtc": null
+  "dueAtUtc": null,
+  "version": 1
 }
 ```
 

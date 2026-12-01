@@ -1,6 +1,7 @@
 ﻿using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.Data.InMemory;
 using UAI.ZeroVP.Data.Persistence;
@@ -83,11 +84,12 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
         var changed = item.Clone();
         changed.Title = "changed on A";
         changed.IsCompleted = true;
-        Assert.True(await a.UpdateAsync(changed));
+        Assert.Equal(TodoUpdateResult.Updated, await a.UpdateAsync(changed, item.Version));
 
         var afterUpdate = await b.GetByIdAsync(item.Id);
         Assert.Equal("changed on A", afterUpdate!.Title);
         Assert.True(afterUpdate.IsCompleted);
+        Assert.Equal(item.Version + 1, afterUpdate.Version);
 
         Assert.True(await b.DeleteAsync(item.Id));
         Assert.Null(await a.GetByIdAsync(item.Id));
@@ -99,8 +101,27 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
     {
         var repository = Create();
 
-        Assert.False(await repository.UpdateAsync(NewItem("ghost")));
+        Assert.Equal(TodoUpdateResult.NotFound, await repository.UpdateAsync(NewItem("ghost"), expectedVersion: 1));
         Assert.False(await repository.DeleteAsync(Guid.NewGuid()));
+    }
+
+    [Fact]
+    public async Task UpdateAsync_StaleVersion_ReturnsVersionConflictAndDoesNotChangeTheStoredTask()
+    {
+        // Regression test for 0VP-T4-F13: a write built from a version the caller no longer holds
+        // must be rejected, not silently applied over whatever another instance already wrote.
+        var repository = Create();
+        var item = await repository.AddAsync(NewItem("original"));
+
+        var changed = item.Clone();
+        changed.Title = "changed";
+
+        var result = await repository.UpdateAsync(changed, item.Version + 1);
+
+        Assert.Equal(TodoUpdateResult.VersionConflict, result);
+        var stored = await repository.GetByIdAsync(item.Id);
+        Assert.Equal("original", stored!.Title);
+        Assert.Equal(item.Version, stored.Version);
     }
 
     [Fact]
@@ -303,14 +324,71 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
 
             for (var i = 0; i < 15; i++)
             {
-                var copy = (await repository.GetByIdAsync(item.Id))!;
-                copy.Title = $"writer-{n}-{i}";
-                Assert.True(await repository.UpdateAsync(copy));
+                TodoUpdateResult result;
+                do
+                {
+                    var copy = (await repository.GetByIdAsync(item.Id))!;
+                    copy.Title = $"writer-{n}-{i}";
+                    result = await repository.UpdateAsync(copy, copy.Version);
+                }
+                while (result == TodoUpdateResult.VersionConflict);
             }
         })));
 
         Assert.Equal(1, TasksInFile());
         Assert.StartsWith("writer-", (await Create().GetByIdAsync(item.Id))!.Title);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_ConcurrentWritersFromManyRepositoriesRetryingOnConflict_LoseNoIncrement()
+    {
+        // Regression test for 0VP-T4-F13: the old GetByIdAsync -> mutate -> UpdateAsync controller
+        // pattern is two separate repository calls, so a concurrent writer (even from another
+        // instance sharing the same file) can read in between and silently overwrite the result.
+        // With optimistic concurrency every writer retries its own increment on VersionConflict
+        // (exactly what a well-behaved client does) and none of it is lost, even across several
+        // repository instances sharing one file.
+        const int writerCount = 6;
+        const int incrementsPerWriter = 15;
+
+        var seed = Create();
+        var item = NewItem("contended-counter");
+        item.Description = "0";
+        await seed.AddAsync(item);
+
+        await Task.WhenAll(Enumerable.Range(0, writerCount).Select(_ => Task.Run(async () =>
+        {
+            var repository = Create();
+
+            for (var i = 0; i < incrementsPerWriter; i++)
+            {
+                TodoUpdateResult result;
+                do
+                {
+                    var current = (await repository.GetByIdAsync(item.Id))!;
+                    var next = current.Clone();
+                    next.Description = (int.Parse(current.Description ?? "0") + 1).ToString();
+
+                    result = await repository.UpdateAsync(next, current.Version);
+                }
+                while (result == TodoUpdateResult.VersionConflict);
+            }
+        })));
+
+        Assert.Equal(1, TasksInFile());
+        var stored = await Create().GetByIdAsync(item.Id);
+        Assert.Equal(writerCount * incrementsPerWriter, int.Parse(stored!.Description!));
+    }
+
+    [Fact]
+    public async Task UpdateAsync_UnknownTask_ReturnsNotFound()
+    {
+        var repository = Create();
+
+        var result = await repository.UpdateAsync(NewItem("ghost"), expectedVersion: 1);
+
+        Assert.Equal(TodoUpdateResult.NotFound, result);
+        Assert.Equal(0, TasksInFile());
     }
 
     [Fact]
