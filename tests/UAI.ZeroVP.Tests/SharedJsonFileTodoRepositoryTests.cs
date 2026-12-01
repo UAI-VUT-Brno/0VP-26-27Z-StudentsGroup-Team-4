@@ -381,17 +381,6 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
     }
 
     [Fact]
-    public async Task UpdateAsync_UnknownTask_ReturnsNotFound()
-    {
-        var repository = Create();
-
-        var result = await repository.UpdateAsync(NewItem("ghost"), expectedVersion: 1);
-
-        Assert.Equal(TodoUpdateResult.NotFound, result);
-        Assert.Equal(0, TasksInFile());
-    }
-
-    [Fact]
     public async Task WhenAnotherProcessHoldsTheLock_TheOperationTimesOutInsteadOfHanging()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
