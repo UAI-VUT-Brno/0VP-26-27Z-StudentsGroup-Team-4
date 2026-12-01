@@ -65,64 +65,74 @@ builder.Services.AddOpenApi(options =>
         return Task.CompletedTask;
     });
 
-#pragma warning disable CS0618
     options.AddSchemaTransformer((schema, context, cancellationToken) =>
     {
         var type = context.JsonTypeInfo.Type;
 
         if (type == typeof(CreateTodoItemRequest))
         {
-            schema.Example = new JsonObject
+            schema.Examples = new List<JsonNode>
             {
-                ["title"] = "Napsat Dockerfile",
-                ["description"] = "Připravit Dockerfile pro ToDo API.",
-                ["priority"] = "High",
-                ["userId"] = "anna"
+                new JsonObject
+                {
+                    ["title"] = "Napsat Dockerfile",
+                    ["description"] = "Připravit Dockerfile pro ToDo API.",
+                    ["priority"] = "High",
+                    ["userId"] = "anna"
+                }
             };
         }
         else if (type == typeof(UpdateTodoItemRequest))
         {
-            schema.Example = new JsonObject
+            schema.Examples = new List<JsonNode>
             {
-                ["title"] = "Napsat Dockerfile",
-                ["description"] = "Připravit Dockerfile pro ToDo API.",
-                ["priority"] = "Normal",
-                ["isCompleted"] = false,
-                ["userId"] = "anna",
-                ["version"] = 1
+                new JsonObject
+                {
+                    ["title"] = "Napsat Dockerfile",
+                    ["description"] = "Připravit Dockerfile pro ToDo API.",
+                    ["priority"] = "Normal",
+                    ["isCompleted"] = false,
+                    ["userId"] = "anna",
+                    ["version"] = 1
+                }
             };
         }
         else if (type == typeof(CreateWeeklyTodoItemsRequest))
         {
-            schema.Example = new JsonObject
+            schema.Examples = new List<JsonNode>
             {
-                ["title"] = "Weekly status report",
-                ["description"] = "Send the status report to the team.",
-                ["priority"] = "Normal",
-                ["firstDueAtUtc"] = "2026-11-02T09:00:00+00:00",
-                ["repeatCount"] = 3
+                new JsonObject
+                {
+                    ["title"] = "Weekly status report",
+                    ["description"] = "Send the status report to the team.",
+                    ["priority"] = "Normal",
+                    ["firstDueAtUtc"] = "2026-11-02T09:00:00+00:00",
+                    ["repeatCount"] = 3
+                }
             };
         }
         else if (type == typeof(TodoItemDto))
         {
-            schema.Example = new JsonObject
+            schema.Examples = new List<JsonNode>
             {
-                ["id"] = "3fa85f64-5717-4562-b3fc-2c963f66afa6",
-                ["title"] = "Napsat Dockerfile",
-                ["description"] = "Připravit Dockerfile pro ToDo API.",
-                ["priority"] = "High",
-                ["isCompleted"] = false,
-                ["createdAtUtc"] = "2026-10-07T08:18:26+00:00",
-                ["completedAtUtc"] = null,
-                ["userId"] = "anna",
-                ["dueAtUtc"] = "2026-10-09T09:00:00+00:00",
-                ["version"] = 1
+                new JsonObject
+                {
+                    ["id"] = "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                    ["title"] = "Napsat Dockerfile",
+                    ["description"] = "Připravit Dockerfile pro ToDo API.",
+                    ["priority"] = "High",
+                    ["isCompleted"] = false,
+                    ["createdAtUtc"] = "2026-10-07T08:18:26+00:00",
+                    ["completedAtUtc"] = null,
+                    ["userId"] = "anna",
+                    ["dueAtUtc"] = "2026-10-09T09:00:00+00:00",
+                    ["version"] = 1
+                }
             };
         }
 
         return Task.CompletedTask;
     });
-#pragma warning restore CS0618
 });
 
 var app = builder.Build();

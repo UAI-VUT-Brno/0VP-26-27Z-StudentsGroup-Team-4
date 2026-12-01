@@ -156,8 +156,8 @@ public sealed class TodosController : ControllerBase
     /// <remarks>
     /// The occurrences are ordinary, independent tasks - no recurrence rule is stored.
     /// Updating, completing or deleting one occurrence does not change the others.
-    /// All occurrences are created together or not at all. Like all data, they are kept
-    /// in memory only and do not survive an application restart.
+    /// All occurrences are created together or not at all. Like all data, they live in the
+    /// in-memory store and are persisted to the configured JSON file by <see cref="UAI.ZeroVP.API.HostedServices.TodoPersistenceHostedService"/>.
     /// </remarks>
     /// <response code="201">
     /// The created occurrences in chronological order (<c>repeatCount</c> + 1 tasks).

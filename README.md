@@ -1,4 +1,4 @@
-﻿# UAI.ZeroVP – ukázkové API pro výuku Dockeru
+# UAI.ZeroVP – ukázkové API pro výuku Dockeru
 
 Jednoduché REST API pro správu úkolů (ToDo), rozdělené do tří projektů.
 Slouží jako výchozí bod pro navazující lekce o kontejnerizaci.
