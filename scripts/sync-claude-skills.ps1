@@ -1,8 +1,12 @@
 <#
 .SYNOPSIS
   Copies skills/<name>/ to .claude/skills/<name>/ so Claude Code discovers the skill,
-  and registers the skill's subagents (skills/<name>/agents/*.md) under .claude/agents/.
-  The source of truth stays in skills/ - never edit the copies by hand.
+  registers the skill's subagents (skills/<name>/agents/*.md) under .claude/agents/,
+  and, when skills/<name>/copilot-prompt.md exists, copies it to
+  .github/prompts/<name>.prompt.md so GitHub Copilot's VS Code agent mode discovers
+  the same command as /<name>. The source of truth stays in skills/ - never edit any
+  of the generated copies by hand. See SOUL.md for why the Copilot copy is a thin
+  pointer file rather than a second copy of the procedure.
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts/sync-claude-skills.ps1
 .EXAMPLE
@@ -21,6 +25,8 @@ $source = Join-Path $repoRoot (Join-Path 'skills' $Skill)
 $target = Join-Path $repoRoot (Join-Path '.claude/skills' $Skill)
 $agentsSource = Join-Path $source 'agents'
 $agentsTarget = Join-Path $repoRoot '.claude/agents'
+$copilotPromptSource = Join-Path $source 'copilot-prompt.md'
+$copilotPromptTarget = Join-Path $repoRoot (Join-Path '.github/prompts' "$Skill.prompt.md")
 
 if (-not (Test-Path $source -PathType Container)) {
     throw "Source skill not found: $source"
@@ -69,11 +75,19 @@ if ($Check) {
         }
     }
 
+    # 3) The Copilot prompt file, when the skill has one, must match its generated copy.
+    if (Test-Path $copilotPromptSource -PathType Leaf) {
+        if ((Get-FileSignature $copilotPromptSource) -ne (Get-FileSignature $copilotPromptTarget)) {
+            Write-Host "Out of sync: $copilotPromptTarget" -ForegroundColor Red
+            $ok = $false
+        }
+    }
+
     if (-not $ok) {
-        Write-Host "Run: scripts/sync-claude-skills.ps1" -ForegroundColor Red
+        Write-Host "Run: scripts/sync-claude-skills.ps1 -Skill $Skill" -ForegroundColor Red
         exit 1
     }
-    Write-Host "In sync: $target and $agentsTarget"
+    Write-Host "In sync: $target, $agentsTarget and $copilotPromptTarget"
     exit 0
 }
 
@@ -92,4 +106,11 @@ if ($agentFiles.Count -gt 0) {
         Copy-Item -Path $file.FullName -Destination $agentsTarget -Force
         Write-Host "Registered agent: $(Join-Path $agentsTarget $file.Name)"
     }
+}
+
+# Copilot prompt registration: optional, only when the skill ships copilot-prompt.md.
+if (Test-Path $copilotPromptSource -PathType Leaf) {
+    New-Item -ItemType Directory -Path (Split-Path -Parent $copilotPromptTarget) -Force | Out-Null
+    Copy-Item -Path $copilotPromptSource -Destination $copilotPromptTarget -Force
+    Write-Host "Registered Copilot prompt: $copilotPromptTarget"
 }

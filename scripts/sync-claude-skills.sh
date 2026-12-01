@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # Copies skills/<name>/ to .claude/skills/<name>/ so Claude Code discovers the skill,
-# and registers the skill's subagents (skills/<name>/agents/*.md) under .claude/agents/.
-# The source of truth stays in skills/ - never edit the copies by hand.
+# registers the skill's subagents (skills/<name>/agents/*.md) under .claude/agents/,
+# and, when skills/<name>/copilot-prompt.md exists, copies it to
+# .github/prompts/<name>.prompt.md so GitHub Copilot's VS Code agent mode discovers
+# the same command as /<name>. The source of truth stays in skills/ - never edit any
+# of the generated copies by hand. See SOUL.md §5 for why the Copilot copy is a thin
+# pointer file rather than a second copy of the procedure.
 #
 #   bash scripts/sync-claude-skills.sh              # sync issue-to-pr
 #   bash scripts/sync-claude-skills.sh --check      # change nothing, exit 1 if out of sync
@@ -22,6 +26,8 @@ SOURCE="$REPO_ROOT/skills/$SKILL"
 TARGET="$REPO_ROOT/.claude/skills/$SKILL"
 AGENTS_SOURCE="$SOURCE/agents"
 AGENTS_TARGET="$REPO_ROOT/.claude/agents"
+COPILOT_PROMPT_SOURCE="$SOURCE/copilot-prompt.md"
+COPILOT_PROMPT_TARGET="$REPO_ROOT/.github/prompts/$SKILL.prompt.md"
 
 if [[ ! -d "$SOURCE" ]]; then
   echo "Source skill not found: $SOURCE" >&2
@@ -49,11 +55,19 @@ if (( CHECK )); then
     done
   fi
 
+  # 3) The Copilot prompt file, when the skill has one, must match its generated copy.
+  if [[ -e "$COPILOT_PROMPT_SOURCE" ]]; then
+    if ! cmp -s "$COPILOT_PROMPT_SOURCE" "$COPILOT_PROMPT_TARGET"; then
+      echo "Out of sync: $COPILOT_PROMPT_TARGET" >&2
+      status=1
+    fi
+  fi
+
   if (( status == 0 )); then
-    echo "In sync: $TARGET and $AGENTS_TARGET"
+    echo "In sync: $TARGET, $AGENTS_TARGET and $COPILOT_PROMPT_TARGET"
     exit 0
   fi
-  echo "Run: bash scripts/sync-claude-skills.sh" >&2
+  echo "Run: bash scripts/sync-claude-skills.sh $SKILL" >&2
   exit 1
 fi
 
@@ -72,4 +86,11 @@ if [[ -d "$AGENTS_SOURCE" ]]; then
     cp "$file" "$AGENTS_TARGET/"
     echo "Registered agent: $AGENTS_TARGET/$(basename "$file")"
   done
+fi
+
+# Copilot prompt registration: optional, only when the skill ships copilot-prompt.md.
+if [[ -e "$COPILOT_PROMPT_SOURCE" ]]; then
+  mkdir -p "$(dirname "$COPILOT_PROMPT_TARGET")"
+  cp "$COPILOT_PROMPT_SOURCE" "$COPILOT_PROMPT_TARGET"
+  echo "Registered Copilot prompt: $COPILOT_PROMPT_TARGET"
 fi
