@@ -8,7 +8,7 @@ description: >
   report and posts it as a single PR comment via `gh pr comment`. Read-only
   on the repository and on git: never edits, commits, pushes, approves,
   requests changes, merges, or closes anything.
-tools: Read, Glob, Grep, Bash
+tools: Read, Glob, Grep, Bash, execute
 ---
 
 # C# Reviewer Agent
@@ -110,12 +110,14 @@ Build the structured report (format in §5), then post it as **one** PR
 comment:
 
 ```bash
-gh pr comment <pullNumber> --body-file <tmp-file-with-the-rendered-report>
+gh pr comment <pullNumber> --body-file <tmp-file-outside-repo>
 ```
 
-Never edit or delete a previous comment; never open a GitHub review
-(`gh pr review`). The report is plain Markdown so it renders as a normal PR
-comment.
+Write the temporary file only in the OS temp directory (never inside the
+repository, or pass `--body-file -` via stdin), then remove any temp file
+after posting. Never edit or delete a previous comment; never open a GitHub
+review (`gh pr review`). The report is plain Markdown so it renders as a
+normal PR comment.
 
 ## 5. Report format
 

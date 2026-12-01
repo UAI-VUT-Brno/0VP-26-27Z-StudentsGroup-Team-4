@@ -94,7 +94,12 @@ reference.
    code and stop.
 2. Read `SOUL.md` and, per its §2, `skills/issue-to-pr/rules/architecture.md`,
    `skills/issue-to-pr/rules/repo-conventions.md` and `.editorconfig`.
-3. Invoke `csharp-reviewer` (`agents/csharp-reviewer.md`) with `pullNumber`.
+3. Invoke `csharp-reviewer` (`agents/csharp-reviewer.md`) with `pullNumber`:
+   - In **Claude Code**, spawn the `csharp-reviewer` subagent.
+   - In **GitHub Copilot** (or any client where a subagent lacks shell / `gh`
+     access — see `SOUL.md` §5), do **not** spawn a subagent; read
+     `agents/csharp-reviewer.md` directly in the current session and execute
+     its §4 procedure yourself within its §2 allow-list.
    It fetches the PR, reviews it, and returns a structured result (`status:
    ok` or `status: failed`) — see that file §6 for the contract.
 4. On `status: ok`, the subagent has already posted the one review comment;
