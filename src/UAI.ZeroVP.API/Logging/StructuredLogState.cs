@@ -3,11 +3,11 @@
 namespace UAI.ZeroVP.API.Logging;
 
 /// <summary>
-/// Stav logovacího záznamu s hotovou zprávou a libovolnými pojmenovanými vlastnostmi.
+/// Log entry state carrying a preformatted message and arbitrary named properties.
 /// <para>
-/// Šablony zpráv (<c>"... {Name} ..."</c>) uloží do záznamu jen ty hodnoty, které ve zprávě
-/// opravdu jsou. Middleware potřebuje do záznamu přidat i hodnoty, které se do věty
-/// nevejdou (TraceId, Route, Result, Error) – k tomu slouží tato třída.
+/// Message templates (<c>"... {Name} ..."</c>) only attach values that appear in the text.
+/// Middleware needs to attach extra properties that do not fit into the sentence
+/// (TraceId, Route, Result, Error) - this type enables that.
 /// </para>
 /// </summary>
 internal sealed class StructuredLogState : IReadOnlyList<KeyValuePair<string, object?>>
@@ -19,14 +19,14 @@ internal sealed class StructuredLogState : IReadOnlyList<KeyValuePair<string, ob
         Message = message;
     }
 
-    /// <summary>Čitelná zpráva záznamu.</summary>
+    /// <summary>Human-readable entry message.</summary>
     public string Message { get; }
 
     public int Count => _items.Count;
 
     public KeyValuePair<string, object?> this[int index] => _items[index];
 
-    /// <summary>Přidá pojmenovanou vlastnost a vrátí tutéž instanci (fluent zápis).</summary>
+    /// <summary>Adds a named property and returns the same instance (fluent API).</summary>
     public StructuredLogState With(string name, object? value)
     {
         _items.Add(new KeyValuePair<string, object?>(name, value));

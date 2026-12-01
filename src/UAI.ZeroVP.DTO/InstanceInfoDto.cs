@@ -1,45 +1,45 @@
 ﻿namespace UAI.ZeroVP.DTO;
 
 /// <summary>
-/// Informace o běžící instanci API.
-/// Ve výuce Dockeru slouží k tomu, aby bylo vidět, která replika kontejneru
-/// požadavek obsloužila a že každá má vlastní (prázdnou) paměť.
+/// Information about a running API instance.
+/// In Docker lessons it helps identify which container replica handled a request
+/// and shows that each has its own (initially empty) memory when storage is not shared.
 /// </summary>
 public sealed record InstanceInfoDto
 {
-    /// <summary>Jméno stroje – v kontejneru odpovídá jeho hostname (zkrácené ID kontejneru).</summary>
+    /// <summary>Machine name - inside a container this corresponds to its hostname (shortened container ID).</summary>
     public required string MachineName { get; init; }
 
-    /// <summary>Název prostředí ASP.NET Core (Development / Production / ...).</summary>
+    /// <summary>ASP.NET Core environment name (Development / Production / ...).</summary>
     public required string Environment { get; init; }
 
-    /// <summary>Verze sestavení API.</summary>
+    /// <summary>API assembly version.</summary>
     public required string Version { get; init; }
 
-    /// <summary>Aktuální čas instance v UTC.</summary>
+    /// <summary>Current UTC time of the instance.</summary>
     public required DateTimeOffset UtcNow { get; init; }
 
-    /// <summary>Doba běhu procesu – po restartu kontejneru se vynuluje.</summary>
+    /// <summary>Process uptime - resets after a container restart.</summary>
     public required TimeSpan Uptime { get; init; }
 
-    /// <summary>Počet úkolů, které má tato instance právě v paměti.</summary>
+    /// <summary>Number of tasks currently held by this instance.</summary>
     public required int TodoCount { get; init; }
 
     /// <summary>
-    /// Identifikátor instance. Zadává se konfigurací (<c>Instance__Id</c>); jinak je odvozen
-    /// ze jména stroje a portu, např. <c>PC-5258</c>. Odlišuje souběžně běžící instance.
+    /// Instance identifier. Configured via <c>Instance__Id</c>; otherwise derived
+    /// from machine name and port, e.g. <c>PC-5258</c>. Distinguishes concurrent instances.
     /// </summary>
     public required string InstanceId { get; init; }
 
-    /// <summary>Adresy, na kterých instance naslouchá (např. <c>http://localhost:5258</c>).</summary>
+    /// <summary>Addresses on which the instance is listening (e.g. <c>http://localhost:5258</c>).</summary>
     public required IReadOnlyList<string> Urls { get; init; }
 
-    /// <summary>Port první adresy z <see cref="Urls"/>; <c>null</c>, pokud ho nelze určit.</summary>
+    /// <summary>Port of the first address in <see cref="Urls"/>; <c>null</c> if it cannot be determined.</summary>
     public int? Port { get; init; }
 
     /// <summary>
-    /// Úložiště, které instance používá (druh, sdílené, cesta k souboru; bez tajemství).
-    /// Instance s totožným <c>storage.location</c> a <c>storage.shared</c> = <c>true</c> vidí stejná data.
+    /// Storage backend used by the instance (type, shared flag, file path; no secrets).
+    /// Instances with identical <c>storage.location</c> and <c>storage.shared</c> = <c>true</c> see the same data.
     /// </summary>
     public StorageInfoDto? Storage { get; init; }
 }

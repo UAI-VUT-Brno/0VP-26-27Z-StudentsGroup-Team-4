@@ -13,7 +13,7 @@ using UAI.ZeroVP.DTO;
 namespace UAI.ZeroVP.Data.InMemory;
 
 /// <summary>
-/// Úložiště úkolů v operační paměti procesu s volitelnou persistencí do JSON souboru.
+/// Process-local in-memory task repository with optional JSON file persistence.
 /// </summary>
 public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
 {
@@ -23,9 +23,9 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     private readonly JsonPersistenceOptions _persistenceOptions;
     private readonly ILogger<InMemoryTodoRepository> _logger;
 
-    // Nastaví se, když soubor při startu nešel přečíst, nebo je poškozený a nepodařilo se ho
-    // zazálohovat: pak je soubor na disku jedinou kopií dat a SaveAsync ho nesmí přepsat
-    // (data by šla obnovit jen ručně z něj).
+    // Set when the file could not be read on startup, or is corrupted and could not be backed up:
+    // the file on disk is then the only copy of the data and SaveAsync must not overwrite it
+    // (recovery is only possible manually from that file).
     private volatile bool _saveSuspended;
 
     // Serializes SaveAsync: the early save on shutdown and the final one may overlap, and each save
@@ -35,7 +35,7 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     private static JsonSerializerOptions JsonOptions => TodoJson.Options;
 
     /// <summary>
-    /// Inicializuje instanci repozitáře.
+    /// Initializes a new instance of the repository.
     /// </summary>
     public InMemoryTodoRepository(
         InMemoryTodoOptions? options = null,
@@ -88,7 +88,7 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
         var stored = item.Clone();
         if (!_items.TryAdd(stored.Id, stored))
         {
-            throw new InvalidOperationException($"Úkol s identifikátorem {stored.Id} již existuje.");
+            throw new InvalidOperationException($"A task with id {stored.Id} already exists.");
         }
 
         return Task.FromResult(stored.Clone());
@@ -186,7 +186,7 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
 
         if (!_fileStorage.FileExists(path))
         {
-            // Ukázková data (SeedSampleData) už jsou v paměti z konstruktoru – hláška musí říct, kolik jich je.
+            // Sample data (SeedSampleData) is already in memory from the constructor - the log must report the count.
             if (_items.IsEmpty)
             {
                 _logger.LogInformation("Persistent task storage file '{FilePath}' was not found. Initializing with empty state.", path);
@@ -219,7 +219,7 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
 
             foreach (var task in loadedTasks ?? [])
             {
-                // Prázdná položka (null) v poli se přeskočí, ostatní úkoly ze souboru zůstanou.
+                // Skip null entries in the JSON array while keeping all valid tasks.
                 if (task is null)
                 {
                     skipped++;
@@ -241,7 +241,7 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
         }
         catch (JsonException ex)
         {
-            // Bez zálohy by uložení při ukončení přepsalo jediný (možná opravitelný) soubor s daty.
+            // Without a backup, saving on shutdown would overwrite the only (potentially recoverable) data file.
             var backup = BackupCorruptedFile(path);
 
             if (backup is not null)
@@ -265,9 +265,9 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
         }
         catch (Exception ex)
         {
-            // Soubor nejde přečíst (zamčený jiným procesem nebo antivirem, odepřený přístup),
-            // ale na disku je nejspíš v pořádku. Uložení při ukončení by ho přepsalo prázdným
-            // stavem, proto se ukládání zablokuje stejně jako u poškozeného souboru bez zálohy.
+            // The file cannot be read (locked by another process or antivirus, or access denied),
+            // but on disk it is likely intact. Saving on shutdown would overwrite it with an empty
+            // state, so saving is suspended just like for an unbacked-up corrupted file.
             _saveSuspended = true;
             _logger.LogError(
                 ex,
@@ -323,8 +323,8 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     /// <summary>Releases the <see cref="SemaphoreSlim"/> that serializes <see cref="SaveAsync"/>.</summary>
     public void Dispose() => _saveGate.Dispose();
 
-    // Zkopíruje poškozený soubor vedle originálu (stejný tvar názvu jako sdílený režim:
-    // <soubor>.corrupt-<UTC čas>). Vrátí cestu ke kopii, nebo null, když se kopie nepovedla.
+    // Copies the corrupted file next to the original (using the same naming pattern as shared mode:
+    // <file>.corrupt-<UTC timestamp>). Returns the backup path, or null if copying failed.
     private string? BackupCorruptedFile(string path)
     {
         var backup = string.Create(

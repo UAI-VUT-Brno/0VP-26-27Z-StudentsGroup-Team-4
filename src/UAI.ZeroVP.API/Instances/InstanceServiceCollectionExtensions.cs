@@ -2,13 +2,13 @@
 
 namespace UAI.ZeroVP.API.Instances;
 
-/// <summary>Registrace identity instance do DI.</summary>
+/// <summary>DI registration for the instance identity.</summary>
 public static class InstanceServiceCollectionExtensions
 {
     /// <summary>
-    /// Zaregistruje <see cref="InstanceIdentity"/> jako singleton. Identita se sestaví až při prvním
-    /// použití z hotové konfigurace, takže vidí i hodnoty přidané po <c>CreateBuilder</c>
-    /// (např. testovací hostitel). Opakované volání nic nezmění.
+    /// Registers <see cref="InstanceIdentity"/> as a singleton. The identity is built lazily on first
+    /// resolution from the final configuration, so overrides added after <c>CreateBuilder</c> (e.g. by
+    /// a test host) are visible. Repeated calls are no-ops.
     /// </summary>
     public static IServiceCollection AddInstanceIdentity(this IServiceCollection services)
     {

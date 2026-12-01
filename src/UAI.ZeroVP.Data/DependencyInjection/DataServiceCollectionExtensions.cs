@@ -7,13 +7,13 @@ using UAI.ZeroVP.Data.Persistence;
 namespace UAI.ZeroVP.Data.DependencyInjection;
 
 /// <summary>
-/// Registrace datové vrstvy do kontejneru služeb.
+/// Dependency injection registration for the data layer.
 /// </summary>
 public static class DataServiceCollectionExtensions
 {
     /// <summary>
-    /// Zaregistruje úložiště úkolů a podpůrné služby persistence jako singleton:
-    /// paměťové úložiště s JSON snapshotem, nebo při <c>JsonPersistence:Shared=true</c> sdílený JSON soubor.
+    /// Registers the task repository and supporting persistence services as singletons:
+    /// an in-memory repository with JSON snapshots, or a shared JSON file when <c>JsonPersistence:Shared=true</c>.
     /// </summary>
     public static IServiceCollection AddInMemoryTodoData(
         this IServiceCollection services,
@@ -22,8 +22,8 @@ public static class DataServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        // Nastavení se sestaví až při prvním použití z hotové konfigurace, takže vidí i hodnoty
-        // přidané po CreateBuilder (např. testovací hostitel).
+        // Options are built on first resolution from the final configuration so overrides added
+        // after CreateBuilder (e.g. by a test host) are visible.
         services.AddSingleton<InMemoryTodoOptions>(_ =>
         {
             var todoOptions = new InMemoryTodoOptions();
@@ -47,8 +47,8 @@ public static class DataServiceCollectionExtensions
         {
             var persistenceOptions = sp.GetRequiredService<JsonPersistenceOptions>();
 
-            // Sdílený režim: soubor je zdrojem pravdy pro víc instancí. Jinak platí původní
-            // paměťové úložiště s načtením při startu a uložením při ukončení.
+            // Shared mode: the file is the source of truth across instances. Otherwise use the
+            // in-memory store that loads at startup and saves on shutdown.
             if (persistenceOptions.Enabled && persistenceOptions.Shared)
             {
                 return new SharedJsonFileTodoRepository(

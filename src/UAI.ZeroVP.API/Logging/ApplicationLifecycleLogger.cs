@@ -5,11 +5,11 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 namespace UAI.ZeroVP.API.Logging;
 
 /// <summary>
-/// Zapisuje do logu start a zastavení aplikace (události 1000–1004).
+/// Logs application startup and shutdown events (event IDs 1000-1004).
 /// <para>
-/// <c>ApplicationStopping</c> a <c>ApplicationStopped</c> přijdou při Ctrl+C,
-/// signálu SIGTERM i <c>docker stop</c>. Při násilném ukončení (SIGKILL, pád procesu,
-/// <c>docker kill</c>) se nezapíše nic – aplikace o něm nemá šanci vědět.
+/// <c>ApplicationStopping</c> and <c>ApplicationStopped</c> fire on Ctrl+C,
+/// SIGTERM, and <c>docker stop</c>. On forceful termination (SIGKILL, process crash,
+/// <c>docker kill</c>) nothing can be logged - the application has no opportunity to observe it.
 /// </para>
 /// </summary>
 public sealed class ApplicationLifecycleLogger
@@ -19,7 +19,7 @@ public sealed class ApplicationLifecycleLogger
     private readonly IHostEnvironment _environment;
     private readonly IServer _server;
 
-    /// <summary>Vytvoří službu se závislostmi z DI kontejneru.</summary>
+    /// <summary>Creates the service with dependencies from the DI container.</summary>
     public ApplicationLifecycleLogger(
         ILogger<ApplicationLifecycleLogger> logger,
         IHostApplicationLifetime lifetime,
@@ -33,8 +33,8 @@ public sealed class ApplicationLifecycleLogger
     }
 
     /// <summary>
-    /// Zapíše událost <c>ApplicationStarting</c> a přihlásí se k odběru
-    /// ostatních událostí životního cyklu. Volá se jednou, těsně před startem serveru.
+    /// Logs the <c>ApplicationStarting</c> event and subscribes to the remaining lifecycle events.
+    /// Called once just before starting the server.
     /// </summary>
     public void LogStarting()
     {
@@ -44,16 +44,16 @@ public sealed class ApplicationLifecycleLogger
 
         var version = typeof(ApplicationLifecycleLogger).Assembly
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-            ?? "neznámá";
+            ?? "unknown";
 
         _logger.LogInformation(LogEvents.ApplicationStarting,
-            "Aplikace se spouští (prostředí {Environment}, verze {Version}).",
+            "Application is starting (environment {Environment}, version {Version}).",
             _environment.EnvironmentName, version);
     }
 
-    /// <summary>Zapíše událost <c>ApplicationFailed</c> – start nebo běh skončil chybou.</summary>
+    /// <summary>Logs the <c>ApplicationFailed</c> event - startup or execution failed with an error.</summary>
     public void LogFailed(Exception exception) =>
-        _logger.LogCritical(LogEvents.ApplicationFailed, exception, "Aplikace skončila neočekávanou chybou.");
+        _logger.LogCritical(LogEvents.ApplicationFailed, exception, "Application terminated with an unexpected error.");
 
     private void OnStarted()
     {
@@ -61,12 +61,12 @@ public sealed class ApplicationLifecycleLogger
         var urls = addresses is null ? string.Empty : string.Join(", ", addresses);
 
         _logger.LogInformation(LogEvents.ApplicationStarted,
-            "Aplikace byla spuštěna a naslouchá na {Urls}.", urls);
+            "Application started and is listening on {Urls}.", urls);
     }
 
     private void OnStopping() =>
-        _logger.LogInformation(LogEvents.ApplicationStopping, "Aplikace se zastavuje.");
+        _logger.LogInformation(LogEvents.ApplicationStopping, "Application is stopping.");
 
     private void OnStopped() =>
-        _logger.LogInformation(LogEvents.ApplicationStopped, "Aplikace byla zastavena.");
+        _logger.LogInformation(LogEvents.ApplicationStopped, "Application stopped.");
 }

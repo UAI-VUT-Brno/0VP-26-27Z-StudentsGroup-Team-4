@@ -31,9 +31,19 @@ Run all tests from the repository root:
 | McpServerIntegrationTests, McpDisabledByDefaultTests (`Category=Mcp`) | MCP server at `/mcp` | Real API process on a free local port with 120 tasks and the official MCP client over HTTP: lists the tools, calls `list_todos` (no filter, `isCompleted`, `userId`, both, unknown user) and `get_todo` (found, same as REST, unknown ID, invalid ID); `/mcp` answers 404 unless `Mcp:Enabled=true` |
 | LogFileNamingTests, JsonFileLoggerProviderInstanceTests | Log file naming per instance | File name with/without instance id, sanitizing, two providers in one folder write two files, retention never deletes another instance's files |
 | WeeklyTodosApiTests | `POST /api/todos/repeat` over HTTP | `WebApplicationFactory`; JSON binding and the standard 400 response for 15 invalid bodies, no task created |
+| UserIdFilterTests | `UserIdFilter.FromQuery` / `FromOptionalArgument` | Key absent, no request, present but empty, trimming, blank means no filter |
+| InMemoryTodoRepositoryUserTests | `userId` on the in-memory repository | Real repository; `AddAsync` persists `userId`, stores `null` when omitted |
+| TodosControllerUserTests | `userId` filter on `GetAll` | Controller as a normal class; returns only the matching user's tasks |
+| TodosOverdueApiTests | `GET /api/todos/overdue` over HTTP | `WebApplicationFactory`; filtering and ordering, `userId` (padded/empty/whitespace), `asOfUtc` validation (missing offset, empty, trailing newline, unescaped `+`), explicit offset accepted |
+| TodosUserFilterApiTests | `GET /api/todos?userId=...` over HTTP | `WebApplicationFactory`; "My Tasks" view end to end - query binding, filtering, combination with `isCompleted`, data isolation between users |
+| PhysicalFileStorageTests | `PhysicalFileStorage.WriteAllTextAsync` (0VP-T4-F12) | Replaces the target file atomically; an interrupted or concurrent save never leaves a partially written or temporary file |
+| TodoPersistenceUnitTests | `TodoPersistenceHostedService` and JSON (de)serialization | Fake file storage; load/save round-trip, missing/corrupted file (log, backup, recovery), null entries, seeding, shutdown save, concurrent saves are serialized |
+| TodoPersistenceIntegrationTests | File persistence end to end | Real file storage on a temp path; save and reload across instances, physically corrupted file does not crash the app and is backed up, file created on first save |
+| DockerComposeStaticConfigurationTests | `docker-compose.yml` static check (0VP-T4-F10) | Parses the file without Docker; fails unless the effective `Mcp__Enabled` of the `api` service is `false` |
+| DockerComposeMcpBehaviorTests | `docker-compose.yml` environment at runtime | Starts the real app with the `api` service's environment from the compose file; `/mcp` answers 404, REST API keeps working, negative control without `Mcp__Enabled` proves the test can fail |
 
-Tests follow the Arrange-Act-Assert pattern. They need no database, network or Docker.
-`Program.cs` (application startup) is not covered, because it would need integration tests.
+Tests follow the Arrange-Act-Assert pattern. They need no database, network or Docker (except `DockerComposeMcpBehaviorTests`/`DockerComposeStaticConfigurationTests`, which read `docker-compose.yml` but do not start Docker).
+`Program.cs` (application startup) is covered indirectly by every test that boots the app through `WebApplicationFactory<Program>` (e.g. `InstanceInfoApiTests`, `SharedStorageApiTests`, `WeeklyTodosApiTests`, `TodosOverdueApiTests`, `TodosUserFilterApiTests`) and directly by `InstanceStartupTests` and `MultiProcessInstanceTests`, which start the real Kestrel host.
 
 # Performance & Load Testing
 
@@ -47,8 +57,10 @@ All endpoints are covered:
 |---|---|
 | GET | `/api/info` |
 | GET | `/api/todos` |
+| GET | `/api/todos/overdue` |
 | GET | `/api/todos/{id}` |
 | POST | `/api/todos` |
+| POST | `/api/todos/repeat` |
 | PUT | `/api/todos/{id}` |
 | POST | `/api/todos/{id}/complete` |
 | DELETE | `/api/todos/{id}` |

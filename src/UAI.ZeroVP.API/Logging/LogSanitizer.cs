@@ -4,22 +4,23 @@ using System.Text;
 namespace UAI.ZeroVP.API.Logging;
 
 /// <summary>
-/// Úprava textu od uživatele (např. název úkolu) před vložením do zprávy logu.
+/// Sanitizes user-supplied text (such as task titles) before inserting it into a log message.
 /// <para>
-/// Konzolový (textový) log vypisuje zprávu tak, jak je. Znak nového řádku v hodnotě by tam
-/// založil nový, podvržený řádek logu (CWE-117, log forging). Řídicí znaky se proto nahradí
-/// viditelnou escape sekvencí: <c>\r</c>, <c>\n</c>, <c>\t</c>, ostatní jako <c>\uXXXX</c>.
-/// Souborový JSON log escapuje hodnoty sám; tahle úprava chrání textové výstupy.
+/// Plain-text console logs print messages verbatim. A newline character inside a value would
+/// forge a new log line (CWE-117, log forging). Control characters are therefore replaced with
+/// visible escape sequences: <c>\r</c>, <c>\n</c>, <c>\t</c>, and others as <c>\uXXXX</c>.
+/// The JSON file logger escapes values itself; this helper protects plain-text outputs.
 /// </para>
 /// <para>
-/// Upravuje se jen hodnota pro log – uložená data (úkol v úložišti, odpověď API) zůstávají beze změny.
+/// Only the logged copy is modified - stored data (the task in the repository and API responses)
+/// remains unchanged.
 /// </para>
 /// </summary>
 public static class LogSanitizer
 {
     /// <summary>
-    /// Vrátí hodnotu bez znaků, které by v textovém logu zalomily řádek nebo skryly text.
-    /// Hodnota bez takových znaků se vrátí beze změny (stejná instance).
+    /// Returns the value without characters that would break lines or obfuscate text in plain-text logs.
+    /// Values without such characters are returned unchanged (same string instance).
     /// </summary>
     public static string? ForLog(string? value)
     {
@@ -60,8 +61,8 @@ public static class LogSanitizer
         return builder.ToString();
     }
 
-    // Řídicí znaky (včetně U+0085 NEL) a Unicode oddělovače řádku a odstavce, které některé
-    // prohlížeče logů také zalomí.
+    // Control characters (including U+0085 NEL) and Unicode line/paragraph separators that some
+    // log viewers also treat as line breaks.
     private static bool NeedsEscaping(char character) =>
         char.IsControl(character) || character is '\x2028' or '\x2029';
 }

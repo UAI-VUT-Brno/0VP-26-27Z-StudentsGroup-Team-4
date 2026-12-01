@@ -4,8 +4,8 @@ using System.Text.Json.Serialization;
 namespace UAI.ZeroVP.Data.Persistence;
 
 /// <summary>
-/// Společné nastavení serializace úkolů do JSON. Používá ho snapshotová persistence
-/// i sdílený soubor, takže oba režimy čtou a zapisují stejný formát.
+/// Shared JSON serialization settings for tasks. Used by both snapshot persistence
+/// and the shared file repository so both modes read and write the same format.
 /// </summary>
 internal static class TodoJson
 {

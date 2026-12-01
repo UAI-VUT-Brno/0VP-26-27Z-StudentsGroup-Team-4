@@ -3,32 +3,32 @@
 namespace UAI.ZeroVP.DTO;
 
 /// <summary>
-/// Vstup pro vytvoření nového úkolu (HTTP POST /api/todos).
-/// Validační atributy vyhodnocuje ASP.NET Core automaticky díky <c>[ApiController]</c>.
+/// Input for creating a new task (HTTP POST /api/todos).
+/// Validation attributes are evaluated automatically by ASP.NET Core thanks to <c>[ApiController]</c>.
 /// </summary>
 public sealed record CreateTodoItemRequest
 {
     /// <summary>
-    /// Krátký název úkolu. Povinný, 1–200 znaků.
+    /// Short task title. Required, 1-200 characters.
     /// <para>
-    /// Záměrně bez klíčového slova <c>required</c>: to vynucuje už deserializace JSON,
-    /// takže úplně chybějící pole by skončilo chybou deserializace a hláška
-    /// z <c>[Required]</c> by se ke klientovi nikdy nedostala.
+    /// Intentionally without the <c>required</c> keyword: that is enforced during JSON deserialization,
+    /// so a completely missing field would fail deserialization and the message from
+    /// <c>[Required]</c> would never reach the client.
     /// </para>
     /// </summary>
-    [Required(AllowEmptyStrings = false, ErrorMessage = "Název úkolu je povinný.")]
-    [StringLength(200, MinimumLength = 1, ErrorMessage = "Název musí mít 1 až 200 znaků.")]
+    [Required(AllowEmptyStrings = false, ErrorMessage = "Task title is required.")]
+    [StringLength(200, MinimumLength = 1, ErrorMessage = "Title must be 1 to 200 characters long.")]
     public string Title { get; init; } = string.Empty;
 
-    /// <summary>Volitelný popis, maximálně 1000 znaků.</summary>
-    [StringLength(1000, ErrorMessage = "Popis smí mít nejvýše 1000 znaků.")]
+    /// <summary>Optional description, at most 1000 characters.</summary>
+    [StringLength(1000, ErrorMessage = "Description must be at most 1000 characters long.")]
     public string? Description { get; init; }
 
-    /// <summary>Priorita úkolu. Výchozí hodnota je <see cref="TodoPriority.Normal"/>.</summary>
-    [EnumDataType(typeof(TodoPriority), ErrorMessage = "Neplatná hodnota priority.")]
+    /// <summary>Task priority. The default is <see cref="TodoPriority.Normal"/>.</summary>
+    [EnumDataType(typeof(TodoPriority), ErrorMessage = "Invalid priority value.")]
     public TodoPriority Priority { get; init; } = TodoPriority.Normal;
 
-    /// <summary>Volitelný identifikátor uživatele (jméno, ID nebo e-mail), maximálně 200 znaků.</summary>
-    [StringLength(200, ErrorMessage = "Identifikátor uživatele smí mít nejvýše 200 znaků.")]
+    /// <summary>Optional identifier of the user (name, ID, or e-mail), at most 200 characters.</summary>
+    [StringLength(200, ErrorMessage = "User identifier must be at most 200 characters long.")]
     public string? UserId { get; init; }
 }

@@ -3,57 +3,57 @@
 namespace UAI.ZeroVP.Data.Abstractions;
 
 /// <summary>
-/// Kontrakt úložiště úkolů.
+/// Task repository contract.
 /// </summary>
 public interface ITodoRepository
 {
-    /// <summary>Vrátí všechny úkoly, volitelně filtrované podle stavu dokončení a uživatele.</summary>
+    /// <summary>Returns all tasks, optionally filtered by completion state and user.</summary>
     Task<IReadOnlyList<TodoItem>> GetAllAsync(bool? isCompleted = null, string? userId = null, CancellationToken cancellationToken = default);
 
-    /// <summary>Vrátí nedokončené úkoly s termínem před zadaným časem, volitelně filtrované podle uživatele.</summary>
+    /// <summary>Returns open tasks whose due date is before the specified time, optionally filtered by user.</summary>
     Task<IReadOnlyList<TodoItem>> GetOverdueAsync(DateTimeOffset asOfUtc, string? userId = null, CancellationToken cancellationToken = default);
 
-    /// <summary>Vrátí úkol podle identifikátoru, nebo <c>null</c> pokud neexistuje.</summary>
+    /// <summary>Returns a task by its identifier, or <c>null</c> if it does not exist.</summary>
     Task<TodoItem?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
 
-    /// <summary>Uloží nový úkol a vrátí jeho výslednou podobu včetně přiděleného <c>Id</c>.</summary>
+    /// <summary>Stores a new task and returns its resulting state including the assigned <c>Id</c>.</summary>
     Task<TodoItem> AddAsync(TodoItem item, CancellationToken cancellationToken = default);
 
-    /// <summary>Uloží dávku úkolů jako atomickou operaci.</summary>
+    /// <summary>Stores a batch of tasks as an atomic operation.</summary>
     Task<IReadOnlyList<TodoItem>> AddRangeAsync(IEnumerable<TodoItem> items, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Přepíše existující úkol, ale jen pokud se <paramref name="expectedVersion"/> shoduje
-    /// s verzí aktuálně uloženou v úložišti (optimistická souběžnost, <c>architecture.md</c> §4.1).
-    /// Volající posílá verzi, kterou naposledy přečetl - novou verzi si nevybírá, tu po úspěšné
-    /// změně přidělí repozitář (<c>expectedVersion + 1</c>). Kontrola verze a zápis proběhnou
-    /// jako jeden atomický krok, takže souběžná změna stejného úkolu mezi přečtením a zápisem
-    /// skončí jako <see cref="TodoUpdateResult.VersionConflict"/>, a ne jako tiché "last write
-    /// wins" přepsání (viz issue 0VP-T4-F13).
+    /// Overwrites an existing task, but only if <paramref name="expectedVersion"/> matches
+    /// the version currently stored in the repository (optimistic concurrency, <c>architecture.md</c> section 4.1).
+    /// The caller sends the version it last read - it never chooses the new version, which is
+    /// assigned by the repository after a successful write (<c>expectedVersion + 1</c>). The version
+    /// check and write execute as one atomic step, so a concurrent change between read and write
+    /// results in <see cref="TodoUpdateResult.VersionConflict"/> rather than a silent "last write
+    /// wins" overwrite (see issue 0VP-T4-F13).
     /// </summary>
     /// <param name="item">
-    /// Úkol v požadované výsledné podobě. Jeho <see cref="TodoItem.Version"/> se ignoruje -
-    /// mapovací vrstva ho sem nekopíruje, novou verzi přiděluje výhradně repozitář.
+    /// Task in the desired final state. Its <see cref="TodoItem.Version"/> is ignored -
+    /// the mapping layer does not copy it here; the new version is assigned exclusively by the repository.
     /// </param>
-    /// <param name="expectedVersion">Verze, kterou volající naposledy přečetl a od té doby neměnil.</param>
-    /// <param name="cancellationToken">Token pro zrušení operace.</param>
+    /// <param name="expectedVersion">Version last read by the caller and unchanged since.</param>
+    /// <param name="cancellationToken">Token that cancels the operation.</param>
     /// <returns>
-    /// <see cref="TodoUpdateResult.Updated"/> po úspěšném zápisu (verze uloženého záznamu je pak
-    /// <c>expectedVersion + 1</c>), <see cref="TodoUpdateResult.NotFound"/> pokud úkol s daným
-    /// <see cref="TodoItem.Id"/> neexistuje, nebo <see cref="TodoUpdateResult.VersionConflict"/>,
-    /// pokud se uložená verze liší od <paramref name="expectedVersion"/> (nic se nezměnilo).
+    /// <see cref="TodoUpdateResult.Updated"/> after a successful write (the stored record's version is then
+    /// <c>expectedVersion + 1</c>), <see cref="TodoUpdateResult.NotFound"/> if no task with the given
+    /// <see cref="TodoItem.Id"/> exists, or <see cref="TodoUpdateResult.VersionConflict"/> if the stored
+    /// version differs from <paramref name="expectedVersion"/> (nothing was changed).
     /// </returns>
     Task<TodoUpdateResult> UpdateAsync(TodoItem item, int expectedVersion, CancellationToken cancellationToken = default);
 
-    /// <summary>Smaže úkol. Vrací <c>false</c>, pokud záznam neexistuje.</summary>
+    /// <summary>Deletes a task. Returns <c>false</c> if the record does not exist.</summary>
     Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default);
 
-    /// <summary>Počet úkolů v úložišti.</summary>
+    /// <summary>Number of tasks in the repository.</summary>
     Task<int> CountAsync(CancellationToken cancellationToken = default);
 
-    /// <summary>Načte úkoly z persistentního JSON souboru.</summary>
+    /// <summary>Loads tasks from the persistent JSON file.</summary>
     Task LoadAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
-    /// <summary>Uloží úkoly do persistentního JSON souboru.</summary>
+    /// <summary>Saves tasks to the persistent JSON file.</summary>
     Task SaveAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 }

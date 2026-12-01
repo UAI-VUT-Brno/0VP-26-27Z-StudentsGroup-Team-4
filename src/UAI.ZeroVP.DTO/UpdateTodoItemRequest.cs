@@ -3,56 +3,55 @@
 namespace UAI.ZeroVP.DTO;
 
 /// <summary>
-/// Vstup pro úplnou aktualizaci úkolu (HTTP PUT /api/todos/{id}).
-/// Jde o "full update" – neposlané hodnoty se přepíší výchozími.
+/// Input for a full task update (HTTP PUT /api/todos/{id}).
+/// This is a full update - omitted optional values are overwritten with defaults.
 /// </summary>
 public sealed record UpdateTodoItemRequest
 {
     /// <summary>
-    /// Krátký název úkolu. Povinný, 1–200 znaků.
+    /// Short task title. Required, 1-200 characters.
     /// <para>
-    /// Bez klíčového slova <c>required</c> ze stejného důvodu jako
-    /// u <see cref="CreateTodoItemRequest.Title"/>.
+    /// Intentionally without the <c>required</c> keyword for the same reason as
+    /// <see cref="CreateTodoItemRequest.Title"/>.
     /// </para>
     /// </summary>
-    [Required(AllowEmptyStrings = false, ErrorMessage = "Název úkolu je povinný.")]
-    [StringLength(200, MinimumLength = 1, ErrorMessage = "Název musí mít 1 až 200 znaků.")]
+    [Required(AllowEmptyStrings = false, ErrorMessage = "Task title is required.")]
+    [StringLength(200, MinimumLength = 1, ErrorMessage = "Title must be 1 to 200 characters long.")]
     public string Title { get; init; } = string.Empty;
 
-    /// <summary>Volitelný popis, maximálně 1000 znaků.</summary>
-    [StringLength(1000, ErrorMessage = "Popis smí mít nejvýše 1000 znaků.")]
+    /// <summary>Optional description, at most 1000 characters.</summary>
+    [StringLength(1000, ErrorMessage = "Description must be at most 1000 characters long.")]
     public string? Description { get; init; }
 
-    /// <summary>Priorita úkolu.</summary>
-    [EnumDataType(typeof(TodoPriority), ErrorMessage = "Neplatná hodnota priority.")]
+    /// <summary>Task priority.</summary>
+    [EnumDataType(typeof(TodoPriority), ErrorMessage = "Invalid priority value.")]
     public TodoPriority Priority { get; init; } = TodoPriority.Normal;
 
-    /// <summary>Příznak dokončení úkolu.</summary>
+    /// <summary>Whether the task is completed.</summary>
     public bool IsCompleted { get; init; }
 
     /// <summary>
-    /// Volitelný identifikátor uživatele (jméno, ID nebo e-mail), maximálně 200 znaků.
+    /// Optional identifier of the user (name, ID, or e-mail), at most 200 characters.
     /// <para>
-    /// Jde o úplnou aktualizaci (viz souhrn typu výše): vynechání tohoto pole, nebo poslání
-    /// prázdné/jen mezerové hodnoty, úkol od uživatele odhlásí (<c>UserId</c> se nastaví na
-    /// <c>null</c>). Pro zachování stávajícího přiřazení je potřeba poslat jeho aktuální hodnotu
-    /// znovu.
+    /// This is a full update (see the type summary above): omitting this field or sending an
+    /// empty/whitespace-only value clears the assignment (<c>UserId</c> is set to <c>null</c>).
+    /// To preserve an existing assignment, send its current value again.
     /// </para>
     /// </summary>
-    [StringLength(200, ErrorMessage = "Identifikátor uživatele smí mít nejvýše 200 znaků.")]
+    [StringLength(200, ErrorMessage = "User identifier must be at most 200 characters long.")]
     public string? UserId { get; init; }
 
     /// <summary>
-    /// Verze úkolu, kterou klient naposledy přečetl (<see cref="TodoItemDto.Version"/>) a od té
-    /// doby neměnil. Slouží k optimistické souběžnosti: pokud se liší od verze aktuálně uložené,
-    /// API vrátí <c>409 Conflict</c> a nic se nezmění, místo aby tiše přepsalo změnu, kterou mezitím
-    /// udělal někdo jiný (0VP-T4-F13).
+    /// Task version last read by the client (<see cref="TodoItemDto.Version"/>) and unchanged since.
+    /// Used for optimistic concurrency: if it differs from the stored version, the API returns
+    /// <c>409 Conflict</c> and changes nothing instead of silently overwriting someone else's update
+    /// (0VP-T4-F13).
     /// <para>
-    /// Jako <c>int?</c>, aby šlo rozlišit úplně vynechané pole (chyba <c>400</c> z
-    /// <see cref="RequiredAttribute"/>) od neplatné hodnoty 0 nebo méně.
+    /// Typed as <c>int?</c> so an omitted field (reported as <c>400</c> by
+    /// <see cref="RequiredAttribute"/>) can be distinguished from an invalid value of 0 or less.
     /// </para>
     /// </summary>
-    [Required(ErrorMessage = "Verze úkolu (version) je povinná.")]
-    [Range(1, int.MaxValue, ErrorMessage = "Verze úkolu (version) musí být kladné číslo.")]
+    [Required(ErrorMessage = "Task version (version) is required.")]
+    [Range(1, int.MaxValue, ErrorMessage = "Task version (version) must be a positive number.")]
     public int? Version { get; init; }
 }

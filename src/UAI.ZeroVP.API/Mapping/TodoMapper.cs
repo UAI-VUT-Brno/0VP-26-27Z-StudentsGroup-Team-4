@@ -4,12 +4,12 @@ using UAI.ZeroVP.DTO;
 namespace UAI.ZeroVP.API.Mapping;
 
 /// <summary>
-/// Převody mezi entitou datové vrstvy a přenosovými objekty API.
-/// Mapování patří do API vrstvy – ta jediná zná obě strany.
+/// Conversions between data-layer entities and API DTOs.
+/// Mapping belongs in the API layer - it is the only layer aware of both sides.
 /// </summary>
 public static class TodoMapper
 {
-    /// <summary>Převede entitu na výstupní DTO (interní pole se zahodí).</summary>
+    /// <summary>Converts an entity to an output DTO (internal fields are omitted).</summary>
     public static TodoItemDto ToDto(this TodoItem entity) => new()
     {
         Id = entity.Id,
@@ -24,9 +24,9 @@ public static class TodoMapper
         Version = entity.Version
     };
 
-    /// <summary>Vytvoří novou entitu z požadavku na založení úkolu.</summary>
-    /// <param name="request">Data z těla požadavku.</param>
-    /// <param name="nowUtc">Aktuální čas – předává se zvenčí kvůli testovatelnosti.</param>
+    /// <summary>Creates a new entity from a task creation request.</summary>
+    /// <param name="request">Request body data.</param>
+    /// <param name="nowUtc">Current time - passed in from outside for testability.</param>
     public static TodoItem ToEntity(this CreateTodoItemRequest request, DateTimeOffset nowUtc) => new()
     {
         Id = Guid.NewGuid(),
@@ -89,10 +89,10 @@ public static class TodoMapper
     }
 
     /// <summary>
-    /// Promítne data z požadavku do existující entity.
-    /// Hlídá i přechod stavu dokončení, aby <c>CompletedAtUtc</c> odpovídal příznaku.
-    /// <c>DueAtUtc</c> se záměrně nemění: aktualizační požadavek ho neobsahuje,
-    /// takže úprava úkolu termín nikdy nesmaže.
+    /// Applies update request values onto an existing entity.
+    /// Keeps <c>CompletedAtUtc</c> synchronized with the completion flag.
+    /// <c>DueAtUtc</c> is intentionally preserved: the update request does not carry it,
+    /// so editing a task never clears its due date.
     /// </summary>
     public static void ApplyTo(this UpdateTodoItemRequest request, TodoItem entity, DateTimeOffset nowUtc)
     {
@@ -107,7 +107,7 @@ public static class TodoMapper
         entity.UpdatedAtUtc = nowUtc;
     }
 
-    /// <summary>Nastaví příznak dokončení a dopočítá čas dokončení.</summary>
+    /// <summary>Sets the completion flag and updates the completion timestamp accordingly.</summary>
     public static void SetCompletionState(this TodoItem entity, bool isCompleted, DateTimeOffset nowUtc)
     {
         if (isCompleted && !entity.IsCompleted)

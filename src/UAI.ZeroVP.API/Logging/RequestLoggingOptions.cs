@@ -1,15 +1,15 @@
 ﻿namespace UAI.ZeroVP.API.Logging;
 
-/// <summary>Nastavení logování HTTP požadavků (sekce <c>RequestLogging</c>).</summary>
+/// <summary>HTTP request logging options (section <c>RequestLogging</c>).</summary>
 public sealed class RequestLoggingOptions
 {
-    /// <summary>Název konfigurační sekce.</summary>
+    /// <summary>Configuration section name.</summary>
     public const string SectionName = "RequestLogging";
 
     /// <summary>
-    /// Cesty, jejichž požadavky se nelogují (porovnává se začátek cesty po segmentech).
-    /// Výchozí hodnota v <c>appsettings.json</c> vynechává <c>/health</c>, který volá
-    /// <c>HEALTHCHECK</c> v Dockeru každých pár sekund a log by zahltil.
+    /// Path prefixes excluded from request logging (matched by leading path segments).
+    /// The default in <c>appsettings.json</c> skips <c>/health</c>, which Docker's
+    /// <c>HEALTHCHECK</c> hits every few seconds and would otherwise flood the log.
     /// </summary>
     public List<string> ExcludedPaths { get; set; } = [];
 }

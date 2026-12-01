@@ -12,16 +12,16 @@ using UAI.ZeroVP.DTO;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// --- Identita instance ----------------------------------------------------
+// --- Instance identity ----------------------------------------------------
 
-// ID instance (Instance__Id) a adresa se čtou z konfigurace: port určuje ASPNETCORE_URLS / --urls,
-// takže vedle sebe může běžet víc instancí. Vystavuje je GET /api/info; popis v README.
+// Instance ID (Instance__Id) and address come from configuration: port is set via ASPNETCORE_URLS / --urls,
+// allowing multiple instances side by side. Exposed by GET /api/info; see README.
 builder.Services.AddInstanceIdentity();
 
-// --- Logování -------------------------------------------------------------
+// --- Logging --------------------------------------------------------------
 builder.AddApplicationLogging();
 
-// --- Služby ---------------------------------------------------------------
+// --- Services -------------------------------------------------------------
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
     {
@@ -36,7 +36,7 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 builder.Services.AddProblemDetails();
 builder.Services.AddSingleton(TimeProvider.System);
 
-// Datová vrstva: paměťové úložiště s JSON persistencí
+// Data layer: in-memory store with JSON persistence
 builder.Services.AddInMemoryTodoData(
     configureTodo: options =>
         builder.Configuration.GetSection(InMemoryTodoOptions.SectionName).Bind(options),
@@ -57,72 +57,82 @@ builder.Services.AddOpenApi(options =>
     {
         document.Info = new OpenApiInfo
         {
-            Title = "UAI.ZeroVP – ToDo API",
+            Title = "UAI.ZeroVP - ToDo API",
             Version = "v1",
-            Description = "Ukázkové API s persistencí do souboru JSON."
+            Description = "Sample ToDo API with JSON file persistence."
         };
 
         return Task.CompletedTask;
     });
 
-#pragma warning disable CS0618
     options.AddSchemaTransformer((schema, context, cancellationToken) =>
     {
         var type = context.JsonTypeInfo.Type;
 
         if (type == typeof(CreateTodoItemRequest))
         {
-            schema.Example = new JsonObject
+            schema.Examples = new List<JsonNode>
             {
-                ["title"] = "Napsat Dockerfile",
-                ["description"] = "Připravit Dockerfile pro ToDo API.",
-                ["priority"] = "High",
-                ["userId"] = "anna"
+                new JsonObject
+                {
+                    ["title"] = "Napsat Dockerfile",
+                    ["description"] = "Připravit Dockerfile pro ToDo API.",
+                    ["priority"] = "High",
+                    ["userId"] = "anna"
+                }
             };
         }
         else if (type == typeof(UpdateTodoItemRequest))
         {
-            schema.Example = new JsonObject
+            schema.Examples = new List<JsonNode>
             {
-                ["title"] = "Napsat Dockerfile",
-                ["description"] = "Připravit Dockerfile pro ToDo API.",
-                ["priority"] = "Normal",
-                ["isCompleted"] = false,
-                ["userId"] = "anna",
-                ["version"] = 1
+                new JsonObject
+                {
+                    ["title"] = "Napsat Dockerfile",
+                    ["description"] = "Připravit Dockerfile pro ToDo API.",
+                    ["priority"] = "Normal",
+                    ["isCompleted"] = false,
+                    ["userId"] = "anna",
+                    ["version"] = 1
+                }
             };
         }
         else if (type == typeof(CreateWeeklyTodoItemsRequest))
         {
-            schema.Example = new JsonObject
+            schema.Examples = new List<JsonNode>
             {
-                ["title"] = "Weekly status report",
-                ["description"] = "Send the status report to the team.",
-                ["priority"] = "Normal",
-                ["firstDueAtUtc"] = "2026-11-02T09:00:00+00:00",
-                ["repeatCount"] = 3
+                new JsonObject
+                {
+                    ["title"] = "Weekly status report",
+                    ["description"] = "Send the status report to the team.",
+                    ["priority"] = "Normal",
+                    ["firstDueAtUtc"] = "2026-11-02T09:00:00+00:00",
+                    ["repeatCount"] = 3
+                }
             };
         }
         else if (type == typeof(TodoItemDto))
         {
-            schema.Example = new JsonObject
+            schema.Examples = new List<JsonNode>
             {
-                ["id"] = "3fa85f64-5717-4562-b3fc-2c963f66afa6",
-                ["title"] = "Napsat Dockerfile",
-                ["description"] = "Připravit Dockerfile pro ToDo API.",
-                ["priority"] = "High",
-                ["isCompleted"] = false,
-                ["createdAtUtc"] = "2026-10-07T08:18:26+00:00",
-                ["completedAtUtc"] = null,
-                ["userId"] = "anna",
-                ["dueAtUtc"] = "2026-10-09T09:00:00+00:00",
-                ["version"] = 1
+                new JsonObject
+                {
+                    ["id"] = "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                    ["title"] = "Napsat Dockerfile",
+                    ["description"] = "Připravit Dockerfile pro ToDo API.",
+                    ["priority"] = "High",
+                    ["isCompleted"] = false,
+                    ["createdAtUtc"] = "2026-10-07T08:18:26+00:00",
+                    ["completedAtUtc"] = null,
+                    ["userId"] = "anna",
+                    ["dueAtUtc"] = "2026-10-09T09:00:00+00:00",
+                    ["version"] = 1
+                }
             };
         }
 
         return Task.CompletedTask;
     });
-#pragma warning restore CS0618
 });
 
 var app = builder.Build();
@@ -138,9 +148,9 @@ if (swaggerEnabled)
     app.MapOpenApi();
     app.UseSwaggerUI(options =>
     {
-        options.SwaggerEndpoint("/openapi/v1.json", "UAI.ZeroVP – ToDo API v1");
+        options.SwaggerEndpoint("/openapi/v1.json", "UAI.ZeroVP - ToDo API v1");
         options.RoutePrefix = "swagger";
-        options.DocumentTitle = "UAI.ZeroVP – ToDo API";
+        options.DocumentTitle = "UAI.ZeroVP - ToDo API";
     });
 }
 

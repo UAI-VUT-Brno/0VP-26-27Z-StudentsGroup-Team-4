@@ -5,17 +5,18 @@ using System.Text.RegularExpressions;
 namespace UAI.ZeroVP.API.Logging;
 
 /// <summary>
-/// Pravidla pro název logovacího souboru: <c>{prefix}-yyyyMMdd.log</c>, resp.
-/// <c>{prefix}-{instanceId}-yyyyMMdd.log</c>, když je zapnuté <see cref="FileLoggingOptions.IncludeInstanceId"/>.
-/// Díky ID instance v názvu nezapisuje několik souběžných instancí do téhož souboru.
+/// Rules for log file naming: <c>{prefix}-yyyyMMdd.log</c>, or
+/// <c>{prefix}-{instanceId}-yyyyMMdd.log</c> when <see cref="FileLoggingOptions.IncludeInstanceId"/> is enabled.
+/// Including the instance ID prevents concurrent instances from writing into the same file.
 /// </summary>
 public static class LogFileNaming
 {
     private const int MaxInstanceIdLength = 80;
 
     /// <summary>
-    /// Vrátí začátek názvu souboru. ID instance se přidá jen při <paramref name="includeInstanceId"/>
-    /// a neprázdném ID; jinak zůstává původní prefix (chování jedné instance se nemění).
+    /// Returns the file name prefix. The instance ID is appended only when
+    /// <paramref name="includeInstanceId"/> is <c>true</c> and <paramref name="instanceId"/> is non-empty;
+    /// otherwise the original prefix is preserved (single-instance behavior stays unchanged).
     /// </summary>
     public static string BuildPrefix(string prefix, string? instanceId, bool includeInstanceId)
     {
@@ -27,13 +28,14 @@ public static class LogFileNaming
         return $"{prefix}-{Sanitize(instanceId)}";
     }
 
-    /// <summary>Sestaví název souboru pro daný den (datum v UTC).</summary>
+    /// <summary>Builds the log file name for a given day (UTC date).</summary>
     public static string BuildFileName(string prefix, DateTimeOffset utcNow) =>
         $"{prefix}-{utcNow.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}.log";
 
     /// <summary>
-    /// Rozhodne, zda je soubor denním logem se zadaným prefixem. Na rozdíl od masky <c>{prefix}-*.log</c>
-    /// nezamění logy instance <c>api</c> za logy instance <c>api-2</c> – retence tak nemaže cizí soubory.
+    /// Determines whether a file name is a daily log with the specified prefix. Unlike a wildcard
+    /// like <c>{prefix}-*.log</c>, this will not confuse logs of instance <c>api</c> with
+    /// <c>api-2</c>, ensuring retention never deletes another instance's files.
     /// </summary>
     public static bool IsLogFileName(string fileName, string prefix) =>
         Regex.IsMatch(
@@ -43,8 +45,8 @@ public static class LogFileNaming
             TimeSpan.FromSeconds(1));
 
     /// <summary>
-    /// Nahradí znaky, které se nehodí do názvu souboru (lomítka, dvojtečky, mezery, diakritika...),
-    /// podtržítkem a zkrátí příliš dlouhé ID.
+    /// Replaces characters unsuitable for file names (slashes, colons, spaces, non-ASCII letters, ...)
+    /// with underscores and truncates overly long IDs.
     /// </summary>
     public static string Sanitize(string value)
     {

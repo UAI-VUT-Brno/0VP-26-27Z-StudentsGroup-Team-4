@@ -4,13 +4,13 @@ using UAI.ZeroVP.API.Instances;
 
 namespace UAI.ZeroVP.API.Logging;
 
-/// <summary>Registrace persistentního logování do aplikace – jediné místo, které volá <c>Program.cs</c>.</summary>
+/// <summary>Registers persistent application logging - the single entry point called by <c>Program.cs</c>.</summary>
 public static class ApplicationLoggingExtensions
 {
     /// <summary>
-    /// Zapne zápis logů do souboru (sekce <c>FileLogging</c>), logování požadavků
-    /// (sekce <c>RequestLogging</c>) a logování životního cyklu aplikace.
-    /// Konzolový log zůstává beze změny.
+    /// Enables file logging (section <c>FileLogging</c>), request logging
+    /// (section <c>RequestLogging</c>), and application lifecycle logging.
+    /// Console logging remains unchanged.
     /// </summary>
     public static WebApplicationBuilder AddApplicationLogging(this WebApplicationBuilder builder)
     {
@@ -19,16 +19,15 @@ public static class ApplicationLoggingExtensions
 
         builder.Services.AddSingleton<ApplicationLifecycleLogger>();
 
-        // ID instance je potřeba už při vzniku poskytovatele (název souboru).
+        // Instance ID is needed when creating the provider (for the log file name).
         builder.Services.AddInstanceIdentity();
 
         var contentRoot = builder.Environment.ContentRootPath;
 
-        // Registrace přes továrnu (ne hotovou instancí): kontejner pak poskytovatele
-        // při ukončení aplikace sám zavolá Dispose a ten vyprázdní frontu do souboru.
-        // Celé nastavení, včetně FileLogging:Enabled, se čte až tady z hotové konfigurace.
-        // Při čtení už během sestavování builderu by se neprojevilo přepsání přidané později
-        // (ConfigureAppConfiguration v testech nebo při hostování). ID instance určuje název souboru.
+        // Registered via factory (not a prebuilt instance) so the container calls Dispose on
+        // shutdown and flushes the queue to disk. All settings, including FileLogging:Enabled,
+        // are read here from the final configuration so overrides added later (such as
+        // ConfigureAppConfiguration in tests or hosting) take effect. Instance ID sets the file name.
         builder.Services.AddSingleton<ILoggerProvider>(serviceProvider =>
         {
             var options = new FileLoggingOptions();
@@ -49,8 +48,8 @@ public static class ApplicationLoggingExtensions
     }
 
     /// <summary>
-    /// Přidá do pipeline middleware, které loguje HTTP požadavky.
-    /// Musí následovat až za <c>UseExceptionHandler()</c>.
+    /// Adds the HTTP request logging middleware to the pipeline.
+    /// Must be registered after <c>UseExceptionHandler()</c>.
     /// </summary>
     public static IApplicationBuilder UseRequestLogging(this IApplicationBuilder app) =>
         app.UseMiddleware<RequestLoggingMiddleware>();

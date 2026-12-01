@@ -1,25 +1,25 @@
 ﻿namespace UAI.ZeroVP.Data.Persistence;
 
 /// <summary>
-/// Popis úložiště, které instance právě používá. Neobsahuje žádná tajemství
-/// (cesta k souboru, žádná hesla ani connection stringy); vystavuje ho <c>GET /api/info</c>.
+/// Description of the storage backend currently used by an instance. Contains no secrets
+/// (only the file path, no passwords or connection strings); exposed by <c>GET /api/info</c>.
 /// </summary>
-/// <param name="Type">Druh úložiště: <see cref="InMemory"/>, <see cref="JsonFile"/> nebo <see cref="SharedJsonFile"/>.</param>
-/// <param name="Persistent">Přežijí data restart procesu?</param>
-/// <param name="Shared">Sdílí úložiště více instancí současně?</param>
-/// <param name="Location">Úplná cesta k souboru, nebo <c>null</c> u čistě paměťového úložiště.</param>
+/// <param name="Type">Storage type: <see cref="InMemory"/>, <see cref="JsonFile"/>, or <see cref="SharedJsonFile"/>.</param>
+/// <param name="Persistent">Whether data survives a process restart.</param>
+/// <param name="Shared">Whether the storage is shared across multiple instances concurrently.</param>
+/// <param name="Location">Full path to the file, or <c>null</c> for in-memory-only storage.</param>
 public sealed record TodoStorageDescriptor(string Type, bool Persistent, bool Shared, string? Location)
 {
-    /// <summary>Jen v paměti procesu.</summary>
+    /// <summary>Process memory only.</summary>
     public const string InMemory = "InMemory";
 
-    /// <summary>JSON soubor načtený při startu a uložený při ukončení (jedna instance).</summary>
+    /// <summary>JSON file loaded on startup and saved on shutdown (single instance).</summary>
     public const string JsonFile = "JsonFile";
 
-    /// <summary>JSON soubor sdílený více instancemi, každá operace se zapisuje hned.</summary>
+    /// <summary>JSON file shared by multiple instances; every change is persisted immediately.</summary>
     public const string SharedJsonFile = "SharedJsonFile";
 
-    /// <summary>Odvodí popis z nastavení persistence.</summary>
+    /// <summary>Derives the descriptor from persistence options.</summary>
     public static TodoStorageDescriptor From(JsonPersistenceOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);

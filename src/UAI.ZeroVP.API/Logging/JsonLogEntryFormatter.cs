@@ -8,17 +8,17 @@ using Microsoft.Extensions.Logging;
 namespace UAI.ZeroVP.API.Logging;
 
 /// <summary>
-/// Převádí jeden logovací záznam na jeden řádek JSON (formát JSON Lines).
-/// Pevná pole jsou na nejvyšší úrovni, ostatní hodnoty ze zprávy jsou v objektu <c>properties</c>.
+/// Formats a single log entry as one JSON line (JSON Lines format).
+/// Fixed fields are at the top level; remaining message values are placed in <c>properties</c>.
 /// </summary>
 internal static class JsonLogEntryFormatter
 {
     private const string ResultSuccess = "Success";
     private const string ResultFailure = "Failure";
 
-    // UnsafeRelaxed: diakritika zůstane čitelná (č, ř, ž ...) místo \u010D.
-    // Výstup nikdy nevkládáme do HTML, takže to nevadí. Řídicí znaky (nové řádky)
-    // se i tak escapují, takže hodnota z požadavku nemůže "podvrhnout" další řádek logu.
+    // UnsafeRelaxed keeps non-ASCII characters readable instead of escaping them as \uXXXX.
+    // The output is never embedded in HTML, so this is safe. Control characters (newlines)
+    // are still escaped, preventing request values from forging extra log lines.
     private static readonly JsonWriterOptions WriterOptions = new()
     {
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
@@ -44,7 +44,7 @@ internal static class JsonLogEntryFormatter
                 switch (pair.Key)
                 {
                     case "{OriginalFormat}":
-                        break; // šablona zprávy – ve výstupu je už hotová zpráva
+                        break; // message template - the formatted message is already written
                     case "Result":
                         result = ToText(pair.Value);
                         break;
@@ -58,7 +58,7 @@ internal static class JsonLogEntryFormatter
             }
         }
 
-        // Výsledek, který událost neuvedla sama, se odvodí: výjimka nebo úroveň Error a výš = Failure.
+        // Derive result when not explicitly provided: exception or Error+ level = Failure.
         result ??= exception is not null || level >= LogLevel.Error ? ResultFailure : ResultSuccess;
         error ??= exception is null ? null : $"{exception.GetType().Name}: {exception.Message}";
 
@@ -69,10 +69,10 @@ internal static class JsonLogEntryFormatter
             writer.WriteString("timestamp", timestamp.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture));
             writer.WriteString("level", level.ToString());
             writer.WriteNumber("eventId", eventId.Id);
-            writer.WriteString("event", eventId.Name);   // null se zapíše jako JSON null
+            writer.WriteString("event", eventId.Name);   // null is written as JSON null
             writer.WriteString("result", result);
             writer.WriteString("message", message);
-            writer.WriteString("error", error);          // null se zapíše jako JSON null
+            writer.WriteString("error", error);          // null is written as JSON null
             writer.WriteString("category", category);
 
             if (properties is { Count: > 0 })
@@ -98,8 +98,8 @@ internal static class JsonLogEntryFormatter
         return Encoding.UTF8.GetString(buffer.WrittenSpan);
     }
 
-    // Convert.ToString(null, provider) vrací prázdný řetězec, ne null – a prázdná chyba
-    // by zakryla odvození chyby z výjimky i hodnotu null u úspěšných požadavků.
+    // Convert.ToString(null, provider) returns an empty string instead of null - and an empty
+    // error would mask both exception-derived errors and null on successful requests.
     private static string? ToText(object? value) =>
         value is null ? null : Convert.ToString(value, CultureInfo.InvariantCulture);
 
@@ -129,7 +129,7 @@ internal static class JsonLogEntryFormatter
                 writer.WriteNumberValue(number);
                 break;
             default:
-                // Guid, DateTime, výčty, ... – textová podoba nezávislá na jazyku systému.
+                // Guid, DateTime, enums, ... - culture-invariant string representation.
                 writer.WriteStringValue(Convert.ToString(value, CultureInfo.InvariantCulture));
                 break;
         }
