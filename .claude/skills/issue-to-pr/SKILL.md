@@ -1,5 +1,6 @@
 ---
 name: issue-to-pr
+disable-model-invocation: true
 description: >
   Orchestrates the end-to-end "issue to pull request" workflow for this repository.
   Triggered by the /issue-to-pr slash command. Parses and validates the GitHub issue
@@ -236,9 +237,12 @@ tool needs evolve.
 ## 8. Command registration
 
 This skill is kept in `skills/issue-to-pr/` as required by Issue 1. Claude
-Code, however, discovers project skills under `.claude/skills/<name>/SKILL.md`.
-`skills/` remains the **single source of truth**; `.claude/skills/issue-to-pr/`
-is a generated copy that must never be edited by hand.
+Code discovers project skills under `.claude/skills/<name>/SKILL.md`; GitHub
+Copilot's Agent Skills runtime (VS Code, Copilot CLI, the Copilot app)
+discovers the same command under `.github/skills/<name>/SKILL.md` (see
+`SOUL.md` §5). `skills/` remains the **single source of truth**; both
+`.claude/skills/issue-to-pr/` and `.github/skills/issue-to-pr/` are
+generated copies that must never be edited by hand.
 
 The copy is created and verified by the sync scripts in `scripts/`:
 
@@ -257,14 +261,16 @@ missing or out of date. Symlinks are deliberately not used, because they are
 unreliable on Windows unless Developer Mode / `core.symlinks` is guaranteed
 for the whole team.
 
-The generated `.claude/skills/issue-to-pr/` copy is committed, so the command
-works for everyone after `git pull`. The same sync scripts also register the
-subagents: every `skills/issue-to-pr/agents/*.md` is copied to
-`.claude/agents/`, where Claude Code discovers subagents. CI runs
-`bash scripts/sync-claude-skills.sh --check` (job `skills-sync-check`) and
-fails when `skills/` and `.claude/` drift apart. After any change under
-`skills/issue-to-pr/`, run the sync script and commit the result together
-with the source change.
+Both generated copies are committed, so the command works for everyone
+after `git pull`, from either tool. The same sync scripts also register the
+subagents for Claude Code: every `skills/issue-to-pr/agents/*.md` is copied
+to `.claude/agents/`, where Claude Code discovers subagents (Copilot's
+Agent Skills standard has no separate subagent concept; this orchestrator's
+own body tells the agent to read `agents/*.md` from the skill directory it
+just loaded). CI runs `bash scripts/sync-claude-skills.sh issue-to-pr
+--check` (job `skills-sync-check`) and fails when `skills/`, `.claude/` and
+`.github/skills/` drift apart. After any change under `skills/issue-to-pr/`,
+run the sync script and commit the result together with the source change.
 
 The `tools:` frontmatter of every subagent must list Claude Code tool names
 (`Read`, `Glob`, `Grep`, `Edit`, `Write`, `Bash`). Claude Code refuses to

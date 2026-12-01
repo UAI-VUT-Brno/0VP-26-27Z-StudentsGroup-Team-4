@@ -2,11 +2,11 @@
 .SYNOPSIS
   Copies skills/<name>/ to .claude/skills/<name>/ so Claude Code discovers the skill,
   registers the skill's subagents (skills/<name>/agents/*.md) under .claude/agents/,
-  and, when skills/<name>/copilot-prompt.md exists, copies it to
-  .github/prompts/<name>.prompt.md so GitHub Copilot's VS Code agent mode discovers
-  the same command as /<name>. The source of truth stays in skills/ - never edit any
-  of the generated copies by hand. See SOUL.md for why the Copilot copy is a thin
-  pointer file rather than a second copy of the procedure.
+  and copies skills/<name>/ to .github/skills/<name>/ so GitHub Copilot's Agent Skills
+  runtime (VS Code, Copilot CLI, the Copilot app) discovers the same skill as /<name>.
+  The source of truth stays in skills/ - never edit any of the generated copies by
+  hand. See SOUL.md: both copies are the same files, just at the root each tool's
+  Agent Skills implementation expects (open standard, agentskills.io).
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts/sync-claude-skills.ps1
 .EXAMPLE
@@ -22,11 +22,10 @@ param(
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $source = Join-Path $repoRoot (Join-Path 'skills' $Skill)
-$target = Join-Path $repoRoot (Join-Path '.claude/skills' $Skill)
+$claudeTarget = Join-Path $repoRoot (Join-Path '.claude/skills' $Skill)
+$copilotTarget = Join-Path $repoRoot (Join-Path '.github/skills' $Skill)
 $agentsSource = Join-Path $source 'agents'
 $agentsTarget = Join-Path $repoRoot '.claude/agents'
-$copilotPromptSource = Join-Path $source 'copilot-prompt.md'
-$copilotPromptTarget = Join-Path $repoRoot (Join-Path '.github/prompts' "$Skill.prompt.md")
 
 if (-not (Test-Path $source -PathType Container)) {
     throw "Source skill not found: $source"
@@ -60,10 +59,12 @@ function Get-AgentSourceFiles {
 if ($Check) {
     $ok = $true
 
-    # 1) The whole skill directory must match its generated copy.
-    if ((Get-TreeSignature $source) -ne (Get-TreeSignature $target)) {
-        Write-Host "Out of sync: $target" -ForegroundColor Red
-        $ok = $false
+    # 1) The whole skill directory must match each generated copy.
+    foreach ($target in @($claudeTarget, $copilotTarget)) {
+        if ((Get-TreeSignature $source) -ne (Get-TreeSignature $target)) {
+            Write-Host "Out of sync: $target" -ForegroundColor Red
+            $ok = $false
+        }
     }
 
     # 2) Every subagent must be registered under .claude/agents/ with identical content.
@@ -75,30 +76,27 @@ if ($Check) {
         }
     }
 
-    # 3) The Copilot prompt file, when the skill has one, must match its generated copy.
-    if (Test-Path $copilotPromptSource -PathType Leaf) {
-        if ((Get-FileSignature $copilotPromptSource) -ne (Get-FileSignature $copilotPromptTarget)) {
-            Write-Host "Out of sync: $copilotPromptTarget" -ForegroundColor Red
-            $ok = $false
-        }
-    }
-
     if (-not $ok) {
         Write-Host "Run: scripts/sync-claude-skills.ps1 -Skill $Skill" -ForegroundColor Red
         exit 1
     }
-    Write-Host "In sync: $target, $agentsTarget and $copilotPromptTarget"
+    Write-Host "In sync: $claudeTarget, $copilotTarget and $agentsTarget"
     exit 0
 }
 
-# Skill copy: recreated from scratch so files deleted in skills/ disappear too.
-if (Test-Path $target) { Remove-Item -Path $target -Recurse -Force }
-New-Item -ItemType Directory -Path $target -Force | Out-Null
-Copy-Item -Path (Join-Path $source '*') -Destination $target -Recurse -Force
-Write-Host "Synced $source -> $target"
+# Skill copies: recreated from scratch so files deleted in skills/ disappear too.
+foreach ($target in @($claudeTarget, $copilotTarget)) {
+    if (Test-Path $target) { Remove-Item -Path $target -Recurse -Force }
+    New-Item -ItemType Directory -Path $target -Force | Out-Null
+    Copy-Item -Path (Join-Path $source '*') -Destination $target -Recurse -Force
+    Write-Host "Synced $source -> $target"
+}
 
 # Subagent registration: .claude/agents/ is shared, so only the files that exist in
 # skills/<name>/agents/ are copied (other agents in that directory are left alone).
+# GitHub Copilot's Agent Skills standard has no separate subagent concept; the
+# orchestrator SKILL.md itself tells the agent to read agents/*.md from the skill
+# directory it just loaded, so no extra copy is needed for Copilot here.
 $agentFiles = Get-AgentSourceFiles
 if ($agentFiles.Count -gt 0) {
     New-Item -ItemType Directory -Path $agentsTarget -Force | Out-Null
@@ -106,11 +104,4 @@ if ($agentFiles.Count -gt 0) {
         Copy-Item -Path $file.FullName -Destination $agentsTarget -Force
         Write-Host "Registered agent: $(Join-Path $agentsTarget $file.Name)"
     }
-}
-
-# Copilot prompt registration: optional, only when the skill ships copilot-prompt.md.
-if (Test-Path $copilotPromptSource -PathType Leaf) {
-    New-Item -ItemType Directory -Path (Split-Path -Parent $copilotPromptTarget) -Force | Out-Null
-    Copy-Item -Path $copilotPromptSource -Destination $copilotPromptTarget -Force
-    Write-Host "Registered Copilot prompt: $copilotPromptTarget"
 }

@@ -15,8 +15,8 @@ tests/UAI.ZeroVP.Tests/        unit a integrační testy
 docs/                          dokumentace (architektura, logování, MCP, CI, benchmark)
 scripts/                       spuštění více instancí, bezpečnostní sken, synchronizace skillů
 SOUL.md                        identita a pravidla AI agentů (odkazuje na rules/, nic nekopíruje)
-skills/issue-to-pr/            AI agent /issue-to-pr (zdroj pravdy, kopie v .claude/ a .github/prompts/)
-skills/review-pr/              AI agent /review-pr – C# reviewer PR (zdroj pravdy, kopie v .claude/ a .github/prompts/)
+skills/issue-to-pr/            AI agent /issue-to-pr (zdroj pravdy, kopie v .claude/ a .github/skills/)
+skills/review-pr/              AI agent /review-pr – C# reviewer PR (zdroj pravdy, kopie v .claude/ a .github/skills/)
 nginx/                         konfigurace brány pro docker-compose
 Dockerfile, docker-compose.yml kontejnerizace
 ```

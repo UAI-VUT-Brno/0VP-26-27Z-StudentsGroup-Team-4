@@ -101,18 +101,24 @@ the build when a copy drifts from its source):
 
 | Tool | Discovers the command at | Generated from |
 |---|---|---|
-| Claude Code | `.claude/skills/<name>/SKILL.md`, subagents under `.claude/agents/` | `skills/<name>/` (whole directory), `skills/<name>/agents/*.md` |
-| GitHub Copilot (VS Code, agent mode) | `.github/prompts/<name>.prompt.md`, invoked as `/<name>` | `skills/<name>/copilot-prompt.md` |
+| Claude Code | `.claude/skills/<name>/SKILL.md`, subagents under `.claude/agents/` | `skills/<name>/` (whole directory, verbatim), `skills/<name>/agents/*.md` |
+| GitHub Copilot (VS Code, Copilot CLI, Copilot app — [Agent Skills](https://agentskills.io), an open, cross-agent standard) | `.github/skills/<name>/SKILL.md`, invoked as `/<name>` | `skills/<name>/` (whole directory, verbatim) |
 
-A Copilot prompt file is deliberately thin: it carries just enough
-front matter for VS Code to register the `/<name>` command and a short body
-instructing Copilot to read `SOUL.md` and the rest of `skills/<name>/` from
-the checked-out repository and follow it exactly. The procedure, tool
-allow-list and acceptance logic are never duplicated into the prompt file —
-they are read from `skills/<name>/` at invocation time, the same files
-Claude Code reads. This is why a new agentic skill in this repository works
-unmodified from either tool: both end up executing the same instructions and
-the same `gh`/`git`/`dotnet` commands, only the surrounding client differs.
-Running either tool's version of an agent requires the GitHub CLI (`gh`),
-authenticated locally, since neither the Claude Code nor the Copilot command
+Both generated copies are byte-for-byte the same files as `skills/<name>/`;
+only their root differs (`.claude/skills/` vs. `.github/skills/`), because
+that is the only thing that differs between the two tools' Agent Skills
+implementations. Nothing is adapted or rewritten per tool: the procedure,
+the tool allow-list and the acceptance logic in `SKILL.md` and
+`agents/*.md` are read as-is by whichever tool loads them, so a new agentic
+skill in this repository works unmodified from either tool. Every orchestrator
+`SKILL.md` in this repository sets `disable-model-invocation: true` in its
+front matter, so neither tool auto-selects it from unrelated conversation —
+it only runs when explicitly invoked as `/<name>`, because these skills take
+real actions (`git commit`, `gh pr comment`, ...) and must never fire on a
+guess. GitHub Copilot's Agent Skills standard has no separate subagent
+concept: an orchestrator's `SKILL.md` body itself tells the agent to read
+`agents/*.md` from the same skill directory it just loaded, the same file
+Claude Code's subagent mechanism reads, so no extra Copilot-specific copy of
+`agents/*.md` is needed. Running either tool's version of an agent requires
+the GitHub CLI (`gh`), authenticated locally, since neither tool's skill
 files assume any other GitHub access path.

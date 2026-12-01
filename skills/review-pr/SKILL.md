@@ -1,5 +1,6 @@
 ---
 name: review-pr
+disable-model-invocation: true
 description: >
   Reviews an already-open pull request in this repository for code quality,
   layering and test coverage, and posts exactly one structured review comment
@@ -34,7 +35,6 @@ those rules.
 ```text
 skills/review-pr/
 ├── SKILL.md                 # this file — orchestrator & routing logic
-├── copilot-prompt.md         # source for the generated .github/prompts/review-pr.prompt.md
 └── agents/
     └── csharp-reviewer.md    # the reviewer subagent: procedure, tool scope, report format
 ```
@@ -148,15 +148,17 @@ powershell -ExecutionPolicy Bypass -File scripts/sync-claude-skills.ps1 -Skill r
 powershell -ExecutionPolicy Bypass -File scripts/sync-claude-skills.ps1 -Skill review-pr -Check    # verify only
 ```
 
-This generates and verifies **both**:
+This generates and verifies **all three**:
 
 - `.claude/skills/review-pr/` (whole directory copy) and
   `.claude/agents/csharp-reviewer.md`, so Claude Code discovers `/review-pr`
   and its subagent after `git pull`;
-- `.github/prompts/review-pr.prompt.md`, generated from
-  `copilot-prompt.md`, so GitHub Copilot's VS Code agent mode discovers the
-  same command as `/review-pr` after `git pull`. See `SOUL.md` §5 for why
-  this file is a thin pointer rather than a second copy of the procedure.
+- `.github/skills/review-pr/` (whole directory copy, same content), so
+  GitHub Copilot's Agent Skills runtime (VS Code, Copilot CLI, the Copilot
+  app) discovers the same command as `/review-pr` after `git pull`. See
+  `SOUL.md` §5 for why this is a verbatim copy rather than an adapted file —
+  `.claude/skills/` and `.github/skills/` are just the two roots each tool's
+  Agent Skills implementation expects.
 
 CI job `skills-sync-check` (`.github/workflows/ci.yml`) runs the `--check`
 form for both `issue-to-pr` and `review-pr` and fails the build if any
