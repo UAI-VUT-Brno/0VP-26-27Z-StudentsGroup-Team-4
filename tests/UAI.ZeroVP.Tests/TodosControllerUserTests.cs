@@ -116,7 +116,7 @@ public class TodosControllerUserTests
     public async Task Update_WithUserId_ChangesUserId()
     {
         var item = await AddItemAsync("Old", "anna");
-        var request = new UpdateTodoItemRequest { Title = "Old", UserId = "petr" };
+        var request = new UpdateTodoItemRequest { Title = "Old", UserId = "petr", Version = item.Version };
 
         var result = await CreateController().Update(item.Id, request, CancellationToken.None);
 

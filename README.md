@@ -162,8 +162,8 @@ Port žádná část kódu nepředepisuje – určuje ho konfigurace (viz [Více
 | `GET` | `/api/todos/{id}` | Detail úkolu |
 | `POST` | `/api/todos` | Založení úkolu → `201 Created` + hlavička `Location` |
 | `POST` | `/api/todos/repeat` | Creates a weekly sequence of the same task (`repeatCount` + 1 tasks, seven days apart) → `201 Created` + list of tasks, see [docs/weekly-recurring-todos.md](docs/weekly-recurring-todos.md) |
-| `PUT` | `/api/todos/{id}` | Úplná aktualizace úkolu |
-| `POST` | `/api/todos/{id}/complete` | Označení úkolu za dokončený |
+| `PUT` | `/api/todos/{id}` | Úplná aktualizace úkolu; vyžaduje `version` (optimistická souběžnost, viz níže) → jinak `400`/`409` |
+| `POST` | `/api/todos/{id}/complete` | Označení úkolu za dokončený (optimistická souběžnost, viz níže) |
 | `DELETE` | `/api/todos/{id}` | Smazání úkolu → `204 No Content` |
 | `GET` | `/api/info` | Identita instance (`instanceId`, `urls`, `port`), použité úložiště (`storage`), hostname, prostředí, doba běhu, počet úkolů |
 | `GET` | `/health` | Kontrola zdraví – použije ji `healthcheck` v docker-compose.yml |
@@ -324,8 +324,9 @@ odpovědi s JSON schématem:
 | Kód | Význam | Schéma odpovědi | Kde |
 |---|---|---|---|
 | `200` / `201` / `204` | úspěch | `TodoItemDto`, seznam `TodoItemDto`, `InstanceInfoDto`, nebo bez těla u `204` | podle endpointu |
-| `400` | neplatný vstup (validace těla, špatná hodnota filtru `isCompleted`, nebo `asOfUtc` bez offsetu či v neplatném formátu) | `ValidationProblemDetails` | `POST`, `PUT`, `GET /api/todos`, `GET /api/todos/overdue`, `POST /api/todos/repeat` |
+| `400` | neplatný vstup (validace těla včetně chybějící/neplatné `version`, špatná hodnota filtru `isCompleted`, nebo `asOfUtc` bez offsetu či v neplatném formátu) | `ValidationProblemDetails` | `POST`, `PUT`, `GET /api/todos`, `GET /api/todos/overdue`, `POST /api/todos/repeat` |
 | `404` | úkol se zadaným `id` neexistuje | `ProblemDetails` | endpointy s `{id}` |
+| `409` | uložená verze úkolu (optimistická souběžnost, viz níže) se liší od verze v požadavku – úkol mezitím změnil někdo jiný | `ProblemDetails` | `PUT`, `POST /api/todos/{id}/complete` |
 | `500` | neočekávaná chyba serveru | `ProblemDetails` | všechny endpointy |
 
 Priorita úkolu se v požadavcích i odpovědích posílá jako řetězec
@@ -335,8 +336,21 @@ předvyplní v **Example Value** a při **Try it out**.
 Úkol může mít volitelný `userId` (libovolný řetězec do 200 znaků, např. jméno nebo e-mail).
 Zatím slouží jen jako štítek a neověřuje se; počítá se s ním pro pozdější přihlašování.
 Filtr `?userId=` porovnává hodnotu bez ohledu na velikost písmen; prázdná hodnota
-`?userId=` nevrátí žádný úkol. U `PUT` se vynechané `userId` ignoruje a u úkolu
-zůstane původní hodnota; změní se jen tehdy, když klient pošle novou.
+`?userId=` nevrátí žádný úkol. `PUT` je úplná aktualizace: vynechané nebo prázdné
+`userId` úkol od uživatele odhlásí (nastaví se na `null`). Pro zachování stávajícího
+přiřazení je potřeba v těle požadavku poslat jeho aktuální hodnotu znovu.
+
+#### Optimistická souběžnost (`version`)
+
+Každý úkol má číselnou `version`, kterou vrací `TodoItemDto` (nový úkol začíná na `1`
+a při každé úspěšné `PUT`/`complete` se zvýší o jedna). `PUT /api/todos/{id}` v těle
+požadavku vyžaduje pole `version` s hodnotou, kterou klient naposledy přečetl –
+chybějící nebo nekladná hodnota vrátí `400`. `POST /api/todos/{id}/complete` žádné
+tělo nemá, verzi si repozitář ověří sám vůči tomu, co právě přečetl. Pokud mezi
+přečtením a zápisem úkol změnil někdo jiný (soutěží dva souběžné `PUT`/`complete`
+požadavky na stejný úkol), API vrátí `409 Conflict` a nic nezmění – klient si má
+úkol znovu načíst a akci zopakovat s aktuální verzí. Tím se předchází tichému
+"last write wins" přepsání souběžné změny.
 
 Dokumentaci otevřete takto:
 

@@ -33,4 +33,11 @@ public sealed record TodoItemDto
 
     /// <summary>Due date and time (UTC), or <c>null</c> if the task has no due date.</summary>
     public DateTimeOffset? DueAtUtc { get; init; }
+
+    /// <summary>
+    /// Verze záznamu pro optimistickou souběžnost. Při <c>PUT</c> pošlete zpět tuto hodnotu
+    /// (viz <see cref="UpdateTodoItemRequest.Version"/>); pokud mezitím úkol změnil někdo
+    /// jiný, API vrátí <c>409 Conflict</c> místo tichého přepsání.
+    /// </summary>
+    public required int Version { get; init; }
 }

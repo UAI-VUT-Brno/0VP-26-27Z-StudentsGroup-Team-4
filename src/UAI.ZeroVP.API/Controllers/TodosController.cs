@@ -188,14 +188,22 @@ public sealed class TodosController : ControllerBase
         return StatusCode(StatusCodes.Status201Created, created.Select(item => item.ToDto()).ToList());
     }
 
-    /// <summary>Přepíše existující úkol novými hodnotami.</summary>
-    /// <response code="200">Aktualizovaný úkol.</response>
-    /// <response code="400">Vstupní data neprošla validací.</response>
+    /// <summary>
+    /// Přepíše existující úkol novými hodnotami.
+    /// Používá optimistickou souběžnost (<c>architecture.md</c> §4.1): <paramref name="request"/>
+    /// nese verzi, kterou klient naposledy přečetl (<see cref="UpdateTodoItemRequest.Version"/>).
+    /// Pokud úkol mezitím změnil někdo jiný, vrátí se <c>409 Conflict</c> a nic se nezmění -
+    /// místo tichého přepsání jeho změny ("last write wins", issue 0VP-T4-F13).
+    /// </summary>
+    /// <response code="200">Aktualizovaný úkol; <c>version</c> v odpovědi je o jedna vyšší než v požadavku.</response>
+    /// <response code="400">Vstupní data neprošla validací (včetně chybějící nebo neplatné <c>version</c>).</response>
     /// <response code="404">Úkol se zadaným identifikátorem neexistuje.</response>
+    /// <response code="409">Uložená verze úkolu se liší od verze v požadavku; úkol mezitím změnil někdo jiný.</response>
     [HttpPut("{id:guid}")]
     [ProducesResponseType(typeof(TodoItemDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<TodoItemDto>> Update(
         Guid id,
         [FromBody] UpdateTodoItemRequest request,
@@ -207,19 +215,45 @@ public sealed class TodosController : ControllerBase
             return NotFoundTodo(id);
         }
 
+        var expectedVersion = request.Version!.Value;
         request.ApplyTo(entity, _timeProvider.GetUtcNow());
 
-        return await _repository.UpdateAsync(entity, cancellationToken)
-            ? Ok(entity.ToDto())
-            : NotFoundTodo(id);
+        var result = await _repository.UpdateAsync(entity, expectedVersion, cancellationToken);
+
+        switch (result)
+        {
+            case TodoUpdateResult.Updated:
+                entity.Version = expectedVersion + 1;
+                return Ok(entity.ToDto());
+
+            case TodoUpdateResult.VersionConflict:
+                _logger.LogWarning(
+                    LogEvents.TodoUpdateConflict,
+                    "Konflikt verzí při aktualizaci úkolu {TodoId} (očekávaná verze {ExpectedVersion}).",
+                    id,
+                    expectedVersion);
+                return ConflictTodo(id);
+
+            default:
+                return NotFoundTodo(id);
+        }
     }
 
-    /// <summary>Označí úkol za dokončený.</summary>
-    /// <response code="200">Úkol po změně stavu.</response>
+    /// <summary>
+    /// Označí úkol za dokončený.
+    /// Nejdřív přečte aktuální verzi úkolu a tu pak pošle jako očekávanou do
+    /// <see cref="ITodoRepository.UpdateAsync(UAI.ZeroVP.Data.Entities.TodoItem, int, CancellationToken)"/>
+    /// (optimistická souběžnost, <c>architecture.md</c> §4.1). Souběžná změna stejného úkolu mezi
+    /// přečtením a zápisem (včetně souběžného <c>PUT</c>) tak skončí jako <c>409 Conflict</c>,
+    /// a ne jako tiché přepsání (issue 0VP-T4-F13).
+    /// </summary>
+    /// <response code="200">Úkol po změně stavu; <c>version</c> v odpovědi je o jedna vyšší než před voláním.</response>
     /// <response code="404">Úkol se zadaným identifikátorem neexistuje.</response>
+    /// <response code="409">Úkol mezitím změnil někdo jiný.</response>
     [HttpPost("{id:guid}/complete")]
     [ProducesResponseType(typeof(TodoItemDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<TodoItemDto>> Complete(Guid id, CancellationToken cancellationToken)
     {
         var entity = await _repository.GetByIdAsync(id, cancellationToken);
@@ -228,11 +262,28 @@ public sealed class TodosController : ControllerBase
             return NotFoundTodo(id);
         }
 
+        var expectedVersion = entity.Version;
         entity.SetCompletionState(isCompleted: true, _timeProvider.GetUtcNow());
 
-        return await _repository.UpdateAsync(entity, cancellationToken)
-            ? Ok(entity.ToDto())
-            : NotFoundTodo(id);
+        var result = await _repository.UpdateAsync(entity, expectedVersion, cancellationToken);
+
+        switch (result)
+        {
+            case TodoUpdateResult.Updated:
+                entity.Version = expectedVersion + 1;
+                return Ok(entity.ToDto());
+
+            case TodoUpdateResult.VersionConflict:
+                _logger.LogWarning(
+                    LogEvents.TodoUpdateConflict,
+                    "Konflikt verzí při dokončování úkolu {TodoId} (očekávaná verze {ExpectedVersion}).",
+                    id,
+                    expectedVersion);
+                return ConflictTodo(id);
+
+            default:
+                return NotFoundTodo(id);
+        }
     }
 
     /// <summary>Smaže úkol.</summary>
@@ -285,4 +336,10 @@ public sealed class TodosController : ControllerBase
         statusCode: StatusCodes.Status404NotFound,
         title: "Úkol nenalezen",
         detail: $"Úkol s identifikátorem {id} neexistuje.");
+
+    /// <summary>Jednotná odpověď 409 ve formátu ProblemDetails při konfliktu verzí (architecture.md §5.4).</summary>
+    private ObjectResult ConflictTodo(Guid id) => Problem(
+        statusCode: StatusCodes.Status409Conflict,
+        title: "Concurrent modification",
+        detail: $"Task '{id}' was changed by someone else. Reload it and retry with the current version.");
 }

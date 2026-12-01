@@ -40,7 +40,8 @@ public class TodosControllerUpdateTests
             Title = "  New  ",
             Description = "Details",
             Priority = TodoPriority.High,
-            IsCompleted = true
+            IsCompleted = true,
+            Version = item.Version
         };
 
         var result = await CreateController().Update(item.Id, request, CancellationToken.None);
@@ -52,6 +53,8 @@ public class TodosControllerUpdateTests
         Assert.Equal(TodoPriority.High, dto.Priority);
         Assert.True(dto.IsCompleted);
         Assert.NotNull(dto.CompletedAtUtc);
+        // The repository owns the increment (architecture.md §4.1): the response reflects it.
+        Assert.Equal(item.Version + 1, dto.Version);
     }
 
     [Fact]
@@ -59,17 +62,68 @@ public class TodosControllerUpdateTests
     {
         var item = await _repository.AddAsync(CreateItem("Old"));
 
-        await CreateController().Update(item.Id, new UpdateTodoItemRequest { Title = "New" }, CancellationToken.None);
+        await CreateController().Update(
+            item.Id,
+            new UpdateTodoItemRequest { Title = "New", Version = item.Version },
+            CancellationToken.None);
 
         var stored = await _repository.GetByIdAsync(item.Id);
         Assert.Equal("New", stored!.Title);
     }
 
     [Fact]
+    public async Task Update_StaleVersion_Returns409AndDoesNotChangeTheStoredTask()
+    {
+        var item = await _repository.AddAsync(CreateItem("Old"));
+        var request = new UpdateTodoItemRequest { Title = "New", Version = item.Version + 1 };
+
+        var result = await CreateController().Update(item.Id, request, CancellationToken.None);
+
+        var problem = Assert.IsType<ObjectResult>(result.Result);
+        Assert.Equal(409, problem.StatusCode);
+        var stored = await _repository.GetByIdAsync(item.Id);
+        Assert.Equal("Old", stored!.Title);
+    }
+
+    [Fact]
+    public async Task Update_WhenAnotherRequestCompletesTheSameTaskInBetween_Returns409InsteadOfSilentlyOverwriting()
+    {
+        // Regression test for 0VP-T4-F13: Update used to do GetByIdAsync -> mutate -> UpdateAsync
+        // as two separate repository calls, so a PUT racing a POST /complete on the same task could
+        // read before the other wrote and then silently discard its change on write
+        // ("last write wins"). The gate deterministically reproduces exactly that window: Update
+        // reads the task, Complete then runs to completion on the same (still version-1) task, and
+        // only then is Update allowed to write - with optimistic concurrency (architecture.md §4.1)
+        // its now-stale expected version must make that write a 409, not a silent overwrite of
+        // Complete's change.
+        var item = await _repository.AddAsync(CreateItem("Race"));
+        var gate = new ReadGateRepository(_repository);
+        var slowController = CreateController(gate);
+        var updateRequest = new UpdateTodoItemRequest { Title = "Race", Description = "from update", Version = item.Version };
+
+        var slowUpdate = slowController.Update(item.Id, updateRequest, CancellationToken.None);
+        await gate.WaitUntilReadStartedAsync();
+
+        var completeResult = await CreateController().Complete(item.Id, CancellationToken.None);
+        Assert.IsType<OkObjectResult>(completeResult.Result);
+
+        gate.ReleaseRead();
+        var updateResult = await slowUpdate;
+
+        var problem = Assert.IsType<ObjectResult>(updateResult.Result);
+        Assert.Equal(409, problem.StatusCode);
+
+        // Complete's change survives untouched; Update's never got applied.
+        var stored = await _repository.GetByIdAsync(item.Id);
+        Assert.True(stored!.IsCompleted);
+        Assert.Equal("Race", stored.Title);
+    }
+
+    [Fact]
     public async Task Update_UnknownId_Returns404()
     {
         var result = await CreateController().Update(
-            Guid.NewGuid(), new UpdateTodoItemRequest { Title = "A" }, CancellationToken.None);
+            Guid.NewGuid(), new UpdateTodoItemRequest { Title = "A", Version = 1 }, CancellationToken.None);
 
         var problem = Assert.IsType<ObjectResult>(result.Result);
         Assert.Equal(404, problem.StatusCode);
@@ -81,7 +135,8 @@ public class TodosControllerUpdateTests
         var item = CreateItem("Vanishing");
         var controller = CreateController(new VanishingRepository(item));
 
-        var result = await controller.Update(item.Id, new UpdateTodoItemRequest { Title = "A" }, CancellationToken.None);
+        var result = await controller.Update(
+            item.Id, new UpdateTodoItemRequest { Title = "A", Version = item.Version }, CancellationToken.None);
 
         var problem = Assert.IsType<ObjectResult>(result.Result);
         Assert.Equal(404, problem.StatusCode);
@@ -94,6 +149,34 @@ public class TodosControllerUpdateTests
 
         var problem = Assert.IsType<ObjectResult>(result.Result);
         Assert.Equal(404, problem.StatusCode);
+    }
+
+    [Fact]
+    public async Task Complete_WhenAnotherRequestCompletesTheSameTaskInBetween_Returns409()
+    {
+        // Same deterministic race as the test above, but both sides are POST /complete (no request
+        // body to carry a version explicitly - per architecture.md §4.1 point 6, Complete reads the
+        // current version itself). The second call to actually write must see a stale expected
+        // version and get 409, not silently "complete" again on top of what the first already did.
+        var item = await _repository.AddAsync(CreateItem("Old"));
+        var gate = new ReadGateRepository(_repository);
+        var slowController = CreateController(gate);
+
+        var slowComplete = slowController.Complete(item.Id, CancellationToken.None);
+        await gate.WaitUntilReadStartedAsync();
+
+        var fastResult = await CreateController().Complete(item.Id, CancellationToken.None);
+        Assert.IsType<OkObjectResult>(fastResult.Result);
+
+        gate.ReleaseRead();
+        var slowResult = await slowComplete;
+
+        var problem = Assert.IsType<ObjectResult>(slowResult.Result);
+        Assert.Equal(409, problem.StatusCode);
+
+        var stored = await _repository.GetByIdAsync(item.Id);
+        Assert.Equal(item.Version + 1, stored!.Version);
+        Assert.True(stored.IsCompleted);
     }
 
     [Theory]
@@ -110,6 +193,55 @@ public class TodosControllerUpdateTests
         var ok = Assert.IsType<OkObjectResult>(result.Result);
         var list = Assert.IsAssignableFrom<IReadOnlyList<TodoItemDto>>(ok.Value);
         Assert.Equal(expectedCount, list.Count);
+    }
+
+    /// <summary>
+    /// Obal nad skutečným repozitářem, který pozastaví <see cref="GetByIdAsync"/> hned po přečtení -
+    /// dokud test nezavolá <see cref="ReleaseRead"/> - aby šlo deterministicky (bez spoléhání na
+    /// náhodné časování vláken) reprodukovat přesně to okno mezi čtením a zápisem, kde dřív mohlo
+    /// dojít k tichému přepsání souběžné změny (0VP-T4-F13).
+    /// </summary>
+    private sealed class ReadGateRepository : ITodoRepository
+    {
+        private readonly ITodoRepository _inner;
+        private readonly TaskCompletionSource _readStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _releaseRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public ReadGateRepository(ITodoRepository inner) => _inner = inner;
+
+        public Task WaitUntilReadStartedAsync() => _readStarted.Task;
+
+        public void ReleaseRead() => _releaseRead.TrySetResult();
+
+        public async Task<TodoItem?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+        {
+            var result = await _inner.GetByIdAsync(id, cancellationToken);
+            _readStarted.TrySetResult();
+            await _releaseRead.Task;
+
+            return result;
+        }
+
+        public Task<IReadOnlyList<TodoItem>> GetAllAsync(bool? isCompleted = null, string? userId = null, CancellationToken cancellationToken = default) =>
+            _inner.GetAllAsync(isCompleted, userId, cancellationToken);
+
+        public Task<IReadOnlyList<TodoItem>> GetOverdueAsync(DateTimeOffset asOfUtc, string? userId = null, CancellationToken cancellationToken = default) =>
+            _inner.GetOverdueAsync(asOfUtc, userId, cancellationToken);
+
+        public Task<TodoItem> AddAsync(TodoItem item, CancellationToken cancellationToken = default) =>
+            _inner.AddAsync(item, cancellationToken);
+
+        public Task<IReadOnlyList<TodoItem>> AddRangeAsync(IEnumerable<TodoItem> items, CancellationToken cancellationToken = default) =>
+            _inner.AddRangeAsync(items, cancellationToken);
+
+        public Task<TodoUpdateResult> UpdateAsync(TodoItem item, int expectedVersion, CancellationToken cancellationToken = default) =>
+            _inner.UpdateAsync(item, expectedVersion, cancellationToken);
+
+        public Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default) =>
+            _inner.DeleteAsync(id, cancellationToken);
+
+        public Task<int> CountAsync(CancellationToken cancellationToken = default) =>
+            _inner.CountAsync(cancellationToken);
     }
 
     /// <summary>Repozitar, ktery ukol najde, ale ulozeni selze (jako by ho mezitim nekdo smazal).</summary>
@@ -134,8 +266,8 @@ public class TodosControllerUpdateTests
         public Task<IReadOnlyList<TodoItem>> AddRangeAsync(IEnumerable<TodoItem> items, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<TodoItem>>(items.ToList());
 
-        public Task<bool> UpdateAsync(TodoItem item, CancellationToken cancellationToken = default) =>
-            Task.FromResult(false);
+        public Task<TodoUpdateResult> UpdateAsync(TodoItem item, int expectedVersion, CancellationToken cancellationToken = default) =>
+            Task.FromResult(TodoUpdateResult.NotFound);
 
         public Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default) =>
             Task.FromResult(false);

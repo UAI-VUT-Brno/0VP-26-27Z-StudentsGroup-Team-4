@@ -42,6 +42,14 @@ public sealed class TodoItem
     public string? UserId { get; set; }
 
     /// <summary>
+    /// Verze záznamu pro optimistickou souběžnost (<c>architecture.md</c> §4.1). Nový úkol
+    /// začíná na verzi 1; o její zvýšení se stará výhradně repozitář při úspěšném
+    /// <c>UpdateAsync</c>, nikdy mapovací vrstva ani volající. Starší záznam uložený bez
+    /// tohoto pole se při načtení ze souboru čte jako verze 1 (výchozí hodnota níže).
+    /// </summary>
+    public int Version { get; set; } = 1;
+
+    /// <summary>
     /// Vytvoří hlubokou kopii entity. In-memory repozitář ji používá proto,
     /// aby volající nemohl omylem změnit uložený stav mimo repozitář
     /// (u databázového úložiště tuto roli plní mapování na řádky tabulky).
@@ -57,6 +65,7 @@ public sealed class TodoItem
         CompletedAtUtc = CompletedAtUtc,
         DueAtUtc = DueAtUtc,
         UpdatedAtUtc = UpdatedAtUtc,
-        UserId = UserId
+        UserId = UserId,
+        Version = Version
     };
 }

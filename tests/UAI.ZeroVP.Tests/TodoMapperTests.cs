@@ -93,24 +93,26 @@ public class TodoMapperTests
     }
 
     [Fact]
-    public void ApplyTo_MissingUserId_KeepsUserId()
+    public void ApplyTo_MissingUserId_ClearsUserId()
     {
+        // PUT is a full update: an omitted UserId unassigns the task instead of keeping the
+        // old value (0VP-T4-F13).
         var entity = new TodoItem { Id = Guid.NewGuid(), Title = "A", CreatedAtUtc = Now, UserId = "anna" };
         var request = new UpdateTodoItemRequest { Title = "A" };
 
         request.ApplyTo(entity, Now);
 
-        Assert.Equal("anna", entity.UserId);
+        Assert.Null(entity.UserId);
     }
 
     [Fact]
-    public void ApplyTo_BlankUserId_KeepsUserId()
+    public void ApplyTo_BlankUserId_ClearsUserId()
     {
         var entity = new TodoItem { Id = Guid.NewGuid(), Title = "A", CreatedAtUtc = Now, UserId = "anna" };
         var request = new UpdateTodoItemRequest { Title = "A", UserId = "   " };
 
         request.ApplyTo(entity, Now);
 
-        Assert.Equal("anna", entity.UserId);
+        Assert.Null(entity.UserId);
     }
 }

@@ -142,22 +142,36 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     }
 
     /// <inheritdoc />
-    public Task<bool> UpdateAsync(TodoItem item, CancellationToken cancellationToken = default)
+    public Task<TodoUpdateResult> UpdateAsync(TodoItem item, int expectedVersion, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(item);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var replacement = item.Clone();
-
-        while (_items.TryGetValue(item.Id, out var existing))
+        while (true)
         {
+            if (!_items.TryGetValue(item.Id, out var existing))
+            {
+                return Task.FromResult(TodoUpdateResult.NotFound);
+            }
+
+            if (existing.Version != expectedVersion)
+            {
+                return Task.FromResult(TodoUpdateResult.VersionConflict);
+            }
+
+            var replacement = item.Clone();
+            replacement.Version = expectedVersion + 1;
+
+            // Compare-and-swap against the exact instance just read: if it still matches what is
+            // stored, the version check above is still valid and the write lands atomically. If
+            // another writer replaced it in between, TryUpdate fails and the loop re-checks the
+            // version against the now-current value instead of silently overwriting it
+            // ("last write wins", see issue 0VP-T4-F13).
             if (_items.TryUpdate(item.Id, replacement, existing))
             {
-                return Task.FromResult(true);
+                return Task.FromResult(TodoUpdateResult.Updated);
             }
         }
-
-        return Task.FromResult(false);
     }
 
     /// <inheritdoc />
