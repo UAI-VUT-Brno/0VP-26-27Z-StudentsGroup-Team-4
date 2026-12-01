@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.Data.InMemory;
+using UAI.ZeroVP.Data.Querying;
 
 namespace UAI.ZeroVP.Data.Persistence;
 
@@ -59,36 +60,13 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
     /// <inheritdoc />
     public Task<IReadOnlyList<TodoItem>> GetAllAsync(bool? isCompleted = null, string? userId = null, CancellationToken cancellationToken = default) =>
         ExecuteAsync<IReadOnlyList<TodoItem>>(
-            items =>
-            {
-                var result = items.Values
-                    .Where(item => isCompleted is null || item.IsCompleted == isCompleted)
-                    .Where(item => userId is null || string.Equals(item.UserId, userId, StringComparison.OrdinalIgnoreCase))
-                    .OrderByDescending(item => item.Priority)
-                    .ThenBy(item => item.CreatedAtUtc)
-                    .ThenBy(item => item.DueAtUtc)
-                    .Select(item => item.Clone())
-                    .ToList();
-
-                return (result, false);
-            },
+            items => (items.Values.QueryAll(isCompleted, userId), false),
             cancellationToken);
 
     /// <inheritdoc />
     public Task<IReadOnlyList<TodoItem>> GetOverdueAsync(DateTimeOffset asOfUtc, string? userId = null, CancellationToken cancellationToken = default) =>
         ExecuteAsync<IReadOnlyList<TodoItem>>(
-            items =>
-            {
-                var result = items.Values
-                    .Where(item => !item.IsCompleted && item.DueAtUtc is { } dueAtUtc && dueAtUtc < asOfUtc)
-                    .Where(item => userId is null || string.Equals(item.UserId, userId, StringComparison.OrdinalIgnoreCase))
-                    .OrderBy(item => item.DueAtUtc)
-                    .ThenByDescending(item => item.Priority)
-                    .Select(item => item.Clone())
-                    .ToList();
-
-                return (result, false);
-            },
+            items => (items.Values.QueryOverdue(asOfUtc, userId), false),
             cancellationToken);
 
     /// <inheritdoc />

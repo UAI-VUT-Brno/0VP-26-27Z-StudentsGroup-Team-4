@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.Data.Persistence;
+using UAI.ZeroVP.Data.Querying;
 using UAI.ZeroVP.DTO;
 
 namespace UAI.ZeroVP.Data.InMemory;
@@ -59,16 +60,7 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        IReadOnlyList<TodoItem> result = _items.Values
-            .Where(item => isCompleted is null || item.IsCompleted == isCompleted)
-            .Where(item => userId is null || string.Equals(item.UserId, userId, StringComparison.OrdinalIgnoreCase))
-            .OrderByDescending(item => item.Priority)
-            .ThenBy(item => item.CreatedAtUtc)
-            .ThenBy(item => item.DueAtUtc)
-            .Select(item => item.Clone())
-            .ToList();
-
-        return Task.FromResult(result);
+        return Task.FromResult(_items.Values.QueryAll(isCompleted, userId));
     }
 
     /// <inheritdoc />
@@ -76,15 +68,7 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        IReadOnlyList<TodoItem> result = _items.Values
-            .Where(item => !item.IsCompleted && item.DueAtUtc is { } dueAtUtc && dueAtUtc < asOfUtc)
-            .Where(item => userId is null || string.Equals(item.UserId, userId, StringComparison.OrdinalIgnoreCase))
-            .OrderBy(item => item.DueAtUtc)
-            .ThenByDescending(item => item.Priority)
-            .Select(item => item.Clone())
-            .ToList();
-
-        return Task.FromResult(result);
+        return Task.FromResult(_items.Values.QueryOverdue(asOfUtc, userId));
     }
 
     /// <inheritdoc />

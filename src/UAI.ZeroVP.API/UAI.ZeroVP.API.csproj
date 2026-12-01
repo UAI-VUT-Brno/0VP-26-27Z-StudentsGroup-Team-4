@@ -15,6 +15,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="UAI.ZeroVP.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\UAI.ZeroVP.DTO\UAI.ZeroVP.DTO.csproj" />
     <ProjectReference Include="..\UAI.ZeroVP.Data\UAI.ZeroVP.Data.csproj" />
   </ItemGroup>

@@ -25,6 +25,9 @@ store and the REST API is unchanged.
   clients with the MCP `readOnlyHint` annotation.
 - `list_todos` filters are optional and can be combined. An omitted filter is not applied. `userId` is
   case-insensitive, like in `GET /api/todos?userId=...`. A filter that matches nothing returns `[]`.
+- `list_todos` treats an empty or whitespace-only `userId` as **not provided** (tasks of all users), because
+  MCP clients often send `""` for an unset optional parameter. This differs from REST, where an explicitly
+  empty `?userId=` matches nothing. Both go through `UserIdFilter` (`src/UAI.ZeroVP.API/Filtering`).
 - Tasks have the same JSON shape as in the REST API (`TodoItemDto`: camelCase names, `priority` as a string).
 
 Example result of `get_todo`:
