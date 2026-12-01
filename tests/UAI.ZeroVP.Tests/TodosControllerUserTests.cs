@@ -1,12 +1,11 @@
 ﻿using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.Infrastructure;
-using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.Extensions.Logging.Abstractions;
 using UAI.ZeroVP.API.Controllers;
 using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.Data.InMemory;
 using UAI.ZeroVP.DTO;
+using UAI.ZeroVP.Tests.Helpers;
 
 namespace UAI.ZeroVP.Tests;
 
@@ -139,32 +138,5 @@ public class TodosControllerUserTests
 
         var stored = await _repository.GetByIdAsync(item.Id);
         Assert.Equal("anna", stored!.UserId);
-    }
-
-    /// <summary>Kontroler ji normálně dostává z DI; v testu žádné DI není, tak ji dodáme sami.</summary>
-    private sealed class TestProblemDetailsFactory : ProblemDetailsFactory
-    {
-        public override ProblemDetails CreateProblemDetails(
-            HttpContext httpContext, int? statusCode = null, string? title = null,
-            string? type = null, string? detail = null, string? instance = null) => new()
-            {
-                Status = statusCode ?? 500,
-                Title = title,
-                Type = type,
-                Detail = detail,
-                Instance = instance
-            };
-
-        public override ValidationProblemDetails CreateValidationProblemDetails(
-            HttpContext httpContext, ModelStateDictionary modelStateDictionary,
-            int? statusCode = null, string? title = null, string? type = null,
-            string? detail = null, string? instance = null) => new(modelStateDictionary)
-            {
-                Status = statusCode ?? 400,
-                Title = title,
-                Type = type,
-                Detail = detail,
-                Instance = instance
-            };
     }
 }

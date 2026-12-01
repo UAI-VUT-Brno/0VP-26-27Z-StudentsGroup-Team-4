@@ -242,6 +242,22 @@ public sealed class McpServerIntegrationTests : IClassFixture<McpServerFixture>
         Assert.All(items, item => Assert.Equal("anna", item.GetProperty("userId").GetString()));
     }
 
+    [Theory(Timeout = TestTimeoutMilliseconds)]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData("   ")]
+    public async Task ListTodos_BlankUserId_IsTreatedAsNotProvided_AndReturnsAllTasks(string blankUserId)
+    {
+        await using var client = await ConnectAsync();
+        var expected = _fixture.Tasks.Select(task => task.Id).Order().ToList();
+
+        using var document = await ListTodosAsync(client, userId: blankUserId);
+        var items = document.RootElement.EnumerateArray().ToList();
+
+        Assert.NotEmpty(expected);
+        Assert.Equal(expected, items.Select(item => item.GetProperty("id").GetGuid()).Order());
+    }
+
     [Fact(Timeout = TestTimeoutMilliseconds)]
     public async Task ListTodos_FilteredByUserAndCompletion_CombinesBothFilters()
     {

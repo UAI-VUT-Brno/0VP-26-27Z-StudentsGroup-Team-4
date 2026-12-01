@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;
+using UAI.ZeroVP.API.Filtering;
 using UAI.ZeroVP.API.Mapping;
 using UAI.ZeroVP.Data.Abstractions;
 
@@ -40,22 +41,22 @@ public sealed class TodoMcpTools
 
     /// <summary>Lists tasks, optionally filtered by completion status and owner.</summary>
     /// <param name="isCompleted"><c>true</c> = completed tasks only, <c>false</c> = open tasks only, omitted = both.</param>
-    /// <param name="userId">Owner of the tasks (case-insensitive); omitted = tasks of all users.</param>
+    /// <param name="userId">Owner of the tasks (case-insensitive); omitted, empty or whitespace-only = tasks of all users.</param>
     /// <param name="cancellationToken">Token that cancels the operation.</param>
     /// <returns>A JSON array of tasks, ordered by priority (high first) and then by creation time.</returns>
     [McpServerTool(Name = "list_todos", ReadOnly = true, OpenWorld = false)]
     [Description("Lists to-do tasks as a JSON array, ordered by priority (high first) and then by creation time. " +
                  "Both filters are optional and can be combined; a filter that is omitted is not applied. " +
+                 "An empty or whitespace-only userId counts as omitted (tasks of all users). " +
                  "Returns an empty array when no task matches.")]
     public async Task<string> ListTodosAsync(
         [Description("true = only completed tasks, false = only open (not completed) tasks. Omit to get both.")]
         bool? isCompleted = null,
-        [Description("Return only the tasks owned by this user ID (case-insensitive), for example 'anna'. Omit to get the tasks of all users.")]
+        [Description("Return only the tasks owned by this user ID (case-insensitive), for example 'anna'. Omit it, or pass an empty string, to get the tasks of all users.")]
         string? userId = null,
         CancellationToken cancellationToken = default)
     {
-        // Trim so a padded value such as "  anna  " still matches the stored (already-trimmed) user ID.
-        var items = await _repository.GetAllAsync(isCompleted, userId?.Trim(), cancellationToken);
+        var items = await _repository.GetAllAsync(isCompleted, UserIdFilter.FromOptionalArgument(userId), cancellationToken);
 
         return JsonSerializer.Serialize(items.Select(item => item.ToDto()).ToList(), JsonOptions);
     }
