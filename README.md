@@ -167,7 +167,7 @@ Port žádná část kódu nepředepisuje – určuje ho konfigurace (viz [Více
 | `POST` | `/api/todos` | Založení úkolu → `201 Created` + hlavička `Location` |
 | `POST` | `/api/todos/repeat` | Creates a weekly sequence of the same task (`repeatCount` + 1 tasks, seven days apart) → `201 Created` + list of tasks, see [docs/weekly-recurring-todos.md](docs/weekly-recurring-todos.md) |
 | `PUT` | `/api/todos/{id}` | Úplná aktualizace úkolu; vyžaduje `version` (optimistická souběžnost, viz níže) → jinak `400`/`409` |
-| `POST` | `/api/todos/{id}/complete` | Označení úkolu za dokončený (optimistická souběžnost, viz níže) |
+| `POST` | `/api/todos/{id}/complete` | Označení otevřeného úkolu za dokončený; již dokončený úkol se vrátí beze změny (optimistická souběžnost, viz níže) |
 | `DELETE` | `/api/todos/{id}` | Smazání úkolu → `204 No Content` |
 | `GET` | `/api/info` | Identita instance (`instanceId`, `urls`, `port`), použité úložiště (`storage`), hostname, prostředí, doba běhu, počet úkolů |
 | `GET` | `/health` | Kontrola zdraví – použije ji `healthcheck` v docker-compose.yml |
@@ -347,7 +347,8 @@ přiřazení je potřeba v těle požadavku poslat jeho aktuální hodnotu znovu
 #### Optimistická souběžnost (`version`)
 
 Každý úkol má číselnou `version`, kterou vrací `TodoItemDto` (nový úkol začíná na `1`
-a při každé úspěšné `PUT`/`complete` se zvýší o jedna). `PUT /api/todos/{id}` v těle
+a při každé úspěšné `PUT` nebo dokončení otevřeného úkolu se zvýší o jedna; opakované
+dokončení již dokončeného úkolu jeho verzi ani stav nezmění). `PUT /api/todos/{id}` v těle
 požadavku vyžaduje pole `version` s hodnotou, kterou klient naposledy přečetl –
 chybějící nebo nekladná hodnota vrátí `400`. `POST /api/todos/{id}/complete` žádné
 tělo nemá, verzi si repozitář ověří sám vůči tomu, co právě přečetl. Pokud mezi
