@@ -287,6 +287,49 @@ public sealed class TodosController : ControllerBase
         }
     }
 
+    /// <summary>
+    /// Reopens a completed task and clears its completion timestamp.
+    /// Uses optimistic concurrency by passing the version just read to the repository.
+    /// </summary>
+    /// <response code="200">The task was reopened; its version is incremented and its completion timestamp is cleared.</response>
+    /// <response code="404">No task with the given identifier exists.</response>
+    /// <response code="409">Another caller modified the task in the meantime.</response>
+    [HttpPost("{id:guid}/reopen")]
+    [ProducesResponseType(typeof(TodoItemDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<TodoItemDto>> Reopen(Guid id, CancellationToken cancellationToken)
+    {
+        var entity = await _repository.GetByIdAsync(id, cancellationToken);
+        if (entity is null)
+        {
+            return NotFoundTodo(id);
+        }
+
+        var expectedVersion = entity.Version;
+        entity.SetCompletionState(isCompleted: false, _timeProvider.GetUtcNow());
+
+        var result = await _repository.UpdateAsync(entity, expectedVersion, cancellationToken);
+
+        switch (result)
+        {
+            case TodoUpdateResult.Updated:
+                entity.Version = expectedVersion + 1;
+                return Ok(entity.ToDto());
+
+            case TodoUpdateResult.VersionConflict:
+                _logger.LogWarning(
+                    LogEvents.TodoUpdateConflict,
+                    "Version conflict when reopening task {TodoId} (expected version {ExpectedVersion}).",
+                    id,
+                    expectedVersion);
+                return ConflictTodo(id);
+
+            default:
+                return NotFoundTodo(id);
+        }
+    }
+
     /// <summary>Deletes a task.</summary>
     /// <response code="204">The task was deleted.</response>
     /// <response code="404">No task with the given identifier exists.</response>
