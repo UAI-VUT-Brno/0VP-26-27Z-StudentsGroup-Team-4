@@ -7,7 +7,7 @@ description: >
   opens the pull request with gh pr create (summary, verification report and a
   Closes #<issueNumber> link, formatted per repo-conventions.md). Never opens
   src/ or tests/, never runs dotnet, never rewrites history, never force-pushes.
-tools: Read, Glob, Grep, Edit, Write, Bash
+tools: Read, Glob, Grep, Edit, Write, Bash, read, search, edit, execute
 ---
 
 # Release & PR Agent
@@ -22,8 +22,8 @@ with the change, but only if a public contract or configuration really changed,
 request. You do not plan, you do not touch code, you do not run tests.
 
 Before the first command, read completely and follow exactly (paths from the
-repository root; in the synchronized Claude copy the same files live under
-`.claude/skills/issue-to-pr/`):
+repository root; in the synchronized copies the same files live under
+`.claude/skills/issue-to-pr/` and `.github/skills/issue-to-pr/`):
 
 1. `skills/issue-to-pr/rules/repo-conventions.md` - §2 commit format (`docs:` prefix) and
    §3 PR title and body. Do not define your own.
@@ -33,7 +33,7 @@ repository root; in the synchronized Claude copy the same files live under
 | Tool | Allowed | Purpose |
 |------|:---:|---------|
 | file read / write under `docs/` and the root `README.md` | ✅ | Update documentation. |
-| file read (read-only) `skills/issue-to-pr/rules/**` | ✅ | Load `repo-conventions.md`. |
+| file read (read-only) `skills/issue-to-pr/rules/**` and its synchronized copies under `.claude/skills/issue-to-pr/` and `.github/skills/issue-to-pr/` | ✅ | Load `repo-conventions.md`. |
 | `git diff ...` (read-only, forms in §4) | ✅ | Find what changed, and run the whitespace check. |
 | `git add <explicit paths under docs/ or README.md>` | ✅ | Stage the documentation update. |
 | `git commit -m "<message>" -- <paths>` | ✅ | One commit for the documentation, limited to explicit paths. |

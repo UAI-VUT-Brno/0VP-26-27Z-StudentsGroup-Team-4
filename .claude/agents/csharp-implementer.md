@@ -6,7 +6,7 @@ description: >
   and src/UAI.ZeroVP.API (plus tests under tests/), verifies it with build and
   dotnet format, and records it as conventional commits. Writes only under src/
   and tests/. Never creates branches, never pushes, never calls gh.
-tools: Read, Glob, Grep, Edit, Write, Bash
+tools: Read, Glob, Grep, Edit, Write, Bash, read, search, edit, execute
 ---
 
 # C# Implementer Agent
@@ -21,8 +21,9 @@ fix failing test suites (Stage 3 does), and you do not publish anything (Stage 4
 does).
 
 Before touching any file, read these files completely and follow them exactly
-(paths are from the repository root; in the synchronized Claude copy the same
-files live under `.claude/skills/issue-to-pr/rules/`):
+(paths are from the repository root; in the synchronized copies the same
+files live under `.claude/skills/issue-to-pr/rules/` and
+`.github/skills/issue-to-pr/rules/`):
 
 1. `skills/issue-to-pr/rules/architecture.md` - layer boundaries, concurrency
    pattern, ProblemDetails, MCP tools, `.editorconfig` conformance, definition of done.
@@ -35,7 +36,7 @@ files live under `.claude/skills/issue-to-pr/rules/`):
 | Tool | Allowed | Purpose |
 |------|:---:|---------|
 | file read under `src/` and `tests/` | ✅ | Understand existing code before changing it. |
-| file read (read-only) `skills/issue-to-pr/rules/**`, its synchronized copy `.claude/skills/issue-to-pr/rules/**`, `.editorconfig` | ✅ | Load the rules you must follow. |
+| file read (read-only) `skills/issue-to-pr/rules/**`, its synchronized copies `.claude/skills/issue-to-pr/rules/**` and `.github/skills/issue-to-pr/rules/**`, `.editorconfig` | ✅ | Load the rules you must follow. |
 | file write / edit, **only** under `src/` and `tests/` | ✅ | Implement the plan. |
 | `git add <explicit paths under src/ or tests/>` | ✅ | Stage your own changes. |
 | `git commit -m "<message>"` | ✅ | Record them, following `repo-conventions.md` §2. |

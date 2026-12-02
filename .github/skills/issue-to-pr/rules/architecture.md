@@ -9,8 +9,8 @@ description: >
 
 # Architecture Rules
 
-Paths in this file are from the repository root; the synchronized Claude copy lives
-under `.claude/skills/issue-to-pr/`.
+Paths in this file are from the repository root; the synchronized copies live under
+`.claude/skills/issue-to-pr/` and `.github/skills/issue-to-pr/`.
 
 This file is read by the C# Implementer (`skills/issue-to-pr/agents/csharp-implementer.md`) before it
 writes or edits any file under `src/` or `tests/`. It describes how this

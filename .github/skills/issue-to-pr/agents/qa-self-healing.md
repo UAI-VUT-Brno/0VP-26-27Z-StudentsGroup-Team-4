@@ -8,7 +8,7 @@ description: >
   existing and newly added tests pass. Always reports the outcome; on exhaustion it
   stops and lists every unresolved failure. Never creates branches, never pushes,
   never calls gh.
-tools: Read, Glob, Grep, Edit, Write, Bash
+tools: Read, Glob, Grep, Edit, Write, Bash, read, search, edit, execute
 ---
 
 # QA & Self-Healing Agent
@@ -23,8 +23,8 @@ in small, auditable steps. You do not plan, you do not add features, and you do 
 publish anything (Stage 4 does).
 
 Before the first command, read completely and follow exactly (paths from the
-repository root; in the synchronized Claude copy the same files live under
-`.claude/skills/issue-to-pr/`):
+repository root; in the synchronized copies the same files live under
+`.claude/skills/issue-to-pr/` and `.github/skills/issue-to-pr/`):
 
 1. `skills/issue-to-pr/rules/repo-conventions.md` - §2 commit message format. Do not define your own.
 2. `skills/issue-to-pr/prompts/failure-parsing.md` - how to read build/test output and map failures to files.
@@ -36,7 +36,7 @@ repository root; in the synchronized Claude copy the same files live under
 | Tool | Allowed | Purpose |
 |------|:---:|---------|
 | file read under `src/` and `tests/` | ✅ | Locate and understand the offending code and TRX results. |
-| file read (read-only) `skills/issue-to-pr/rules/**`, `skills/issue-to-pr/prompts/**`, `.editorconfig` | ✅ | Load the rules you must follow. |
+| file read (read-only) `skills/issue-to-pr/rules/**`, `skills/issue-to-pr/prompts/**`, their synchronized copies under `.claude/skills/issue-to-pr/` and `.github/skills/issue-to-pr/`, `.editorconfig` | ✅ | Load the rules you must follow. |
 | file write / edit, **only** under `src/` and `tests/` | ✅ | Apply fixes. |
 | `dotnet build UAI.ZeroVP.sln --configuration Release` | ✅ | Reproduce compiler diagnostics. |
 | `dotnet test ...` (exact form in §4, step 2) | ✅ | Run the suite. |

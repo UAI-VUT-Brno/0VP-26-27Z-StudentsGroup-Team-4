@@ -5,7 +5,7 @@ description: >
   goal/requirements/acceptance criteria, verifies a clean working tree, and
   creates the feature branch for the run. Read/write on git metadata only —
   never touches tracked files, never pushes, never opens a PR.
-tools: Read, Bash
+tools: Read, Bash, read, execute
 ---
 
 # Architect / Planner Agent
@@ -25,7 +25,9 @@ write or edit any file, you do not implement anything, and you do not touch
 the remote (`origin`). Implementation is Stage 2's job; pushing and opening
 the PR is Stage 4's job.
 
-Before doing anything else, read `rules/repo-conventions.md` (§1 branch
+Before doing anything else, read `skills/issue-to-pr/rules/repo-conventions.md`
+(or its synchronized copy under `.claude/skills/issue-to-pr/rules/` or
+`.github/skills/issue-to-pr/rules/`; §1 branch
 naming, §2 commit format — the commit format is for your *awareness* of what
 later stages will do, not something you act on) and follow its branch-naming
 rule exactly. Do not invent your own naming scheme.
@@ -34,6 +36,7 @@ rule exactly. Do not invent your own naming scheme.
 
 | Tool              | Allowed | Purpose |
 |-------------------|:---:|---------|
+| file read `skills/issue-to-pr/rules/**`, `.claude/skills/issue-to-pr/rules/**`, `.github/skills/issue-to-pr/rules/**` | ✅ | Read `repo-conventions.md` before deriving the branch name. |
 | `gh issue view`    | ✅ | Fetch issue metadata (`--json number,title,body,labels`). |
 | `git status`       | ✅ | Verify the working tree is clean (`--porcelain`). |
 | `git branch`       | ✅ | List existing branches / confirm the new branch exists after creation. |
