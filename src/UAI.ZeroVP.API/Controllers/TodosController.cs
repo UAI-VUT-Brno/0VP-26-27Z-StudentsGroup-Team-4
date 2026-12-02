@@ -239,16 +239,17 @@ public sealed class TodosController : ControllerBase
     }
 
     /// <summary>
-    /// Marks a task as completed.
-    /// Reads the current task version first and passes it as the expected version to
+    /// Marks an open task as completed. If the task is already completed, returns its current state
+    /// without changing its version or timestamps. For an open task, reads the current task version
+    /// first and passes it as the expected version to
     /// <see cref="ITodoRepository.UpdateAsync(UAI.ZeroVP.Data.Entities.TodoItem, int, CancellationToken)"/>
-    /// (optimistic concurrency, <c>architecture.md</c> section 4.1). A concurrent change to the same task
-    /// between the read and write (including a concurrent <c>PUT</c>) therefore results in <c>409 Conflict</c>
-    /// rather than a silent overwrite (issue 0VP-T4-F13).
+    /// (optimistic concurrency, <c>architecture.md</c> section 4.1). A concurrent change to that task
+    /// between the read and write (including a concurrent <c>PUT</c>) therefore results in
+    /// <c>409 Conflict</c> rather than a silent overwrite (issue 0VP-T4-F13).
     /// </summary>
-    /// <response code="200">Updated task; <c>version</c> in the response is one higher than before the call.</response>
+    /// <response code="200">The task, completed if it was open; an already-completed task is returned unchanged.</response>
     /// <response code="404">No task with the given identifier exists.</response>
-    /// <response code="409">Another caller modified the task in the meantime.</response>
+    /// <response code="409">Another caller modified the open task in the meantime.</response>
     [HttpPost("{id:guid}/complete")]
     [ProducesResponseType(typeof(TodoItemDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
@@ -259,6 +260,11 @@ public sealed class TodosController : ControllerBase
         if (entity is null)
         {
             return NotFoundTodo(id);
+        }
+
+        if (entity.IsCompleted)
+        {
+            return Ok(entity.ToDto());
         }
 
         var expectedVersion = entity.Version;
