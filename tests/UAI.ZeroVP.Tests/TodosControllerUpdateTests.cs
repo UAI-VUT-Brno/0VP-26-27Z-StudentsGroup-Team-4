@@ -177,6 +177,62 @@ public class TodosControllerUpdateTests
         Assert.True(stored.IsCompleted);
     }
 
+    [Fact]
+    public async Task Reopen_CompletedTask_ClearsCompletionTimestampAndIncrementsVersion()
+    {
+        var item = await _repository.AddAsync(CreateItem("Done", isCompleted: true));
+
+        var result = await CreateController().Reopen(item.Id, CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result.Result);
+        var dto = Assert.IsType<TodoItemDto>(ok.Value);
+        Assert.False(dto.IsCompleted);
+        Assert.Null(dto.CompletedAtUtc);
+        Assert.Equal(item.Version + 1, dto.Version);
+
+        var stored = await _repository.GetByIdAsync(item.Id);
+        Assert.False(stored!.IsCompleted);
+        Assert.Null(stored.CompletedAtUtc);
+        Assert.Equal(item.Version + 1, stored.Version);
+    }
+
+    [Fact]
+    public async Task Reopen_UnknownId_Returns404ProblemDetails()
+    {
+        var result = await CreateController().Reopen(Guid.NewGuid(), CancellationToken.None);
+
+        var problemResult = Assert.IsType<ObjectResult>(result.Result);
+        Assert.Equal(404, problemResult.StatusCode);
+        var problem = Assert.IsType<ProblemDetails>(problemResult.Value);
+        Assert.Equal("Task not found", problem.Title);
+    }
+
+    [Fact]
+    public async Task Reopen_WhenAnotherRequestChangesTheTaskInBetween_Returns409ProblemDetails()
+    {
+        var item = await _repository.AddAsync(CreateItem("Done", isCompleted: true));
+        var gate = new ReadGateRepository(_repository);
+        var slowController = CreateController(gate);
+
+        var slowReopen = slowController.Reopen(item.Id, CancellationToken.None);
+        await gate.WaitUntilReadStartedAsync();
+
+        var competingResult = await CreateController().Complete(item.Id, CancellationToken.None);
+        Assert.IsType<OkObjectResult>(competingResult.Result);
+
+        gate.ReleaseRead();
+        var reopenResult = await slowReopen;
+
+        var problemResult = Assert.IsType<ObjectResult>(reopenResult.Result);
+        Assert.Equal(409, problemResult.StatusCode);
+        var problem = Assert.IsType<ProblemDetails>(problemResult.Value);
+        Assert.Equal("Concurrent modification", problem.Title);
+
+        var stored = await _repository.GetByIdAsync(item.Id);
+        Assert.True(stored!.IsCompleted);
+        Assert.Equal(item.Version + 1, stored.Version);
+    }
+
     [Theory]
     [InlineData(true, 1)]
     [InlineData(false, 2)]
