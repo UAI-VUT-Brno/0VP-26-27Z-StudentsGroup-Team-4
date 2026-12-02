@@ -137,6 +137,18 @@ specialized for a single, read-mostly stage:
    If `gh` is not authenticated, stop with `ERR_TOOL_UNAVAILABLE` rather than
    attempting a workaround.
 
+For an unattended Claude Code run, these limits are enforced for the whole
+session by `.claude/review-pr.settings.json`:
+
+    claude --settings .claude/review-pr.settings.json -p "/review-pr #<n>"
+
+This mirrors `.claude/issue-to-pr.settings.json` (the command passes
+`gh pr comment <pullNumber> --body-file - <<'EOF'` so no temporary file
+needs `Write`). Like `.claude/issue-to-pr.settings.json`, it lives directly
+under `.claude/` rather than `.claude/skills/review-pr/` so interactive
+sessions are not restricted and `scripts/sync-claude-skills.*` checks stay
+unaffected.
+
 ## 8. Command registration
 
 This skill lives in `skills/review-pr/` as the single source of truth. Two
