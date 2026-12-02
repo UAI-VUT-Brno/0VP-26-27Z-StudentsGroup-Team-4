@@ -36,7 +36,7 @@ files live under `.claude/skills/issue-to-pr/rules/` and
 | Tool | Allowed | Purpose |
 |------|:---:|---------|
 | file read under `src/` and `tests/` | ✅ | Understand existing code before changing it. |
-| file read (read-only) `skills/issue-to-pr/rules/**`, its synchronized copies `.claude/skills/issue-to-pr/rules/**` and `.github/skills/issue-to-pr/rules/**`, `.editorconfig` | ✅ | Load the rules you must follow. |
+| file read (read-only) `skills/issue-to-pr/rules/**`, its synchronized copies `.claude/skills/issue-to-pr/rules/**` and `.github/skills/issue-to-pr/rules/**`, `.editorconfig` (plus your own `agents/csharp-implementer.md` only as fallback if not injected by the runtime) | ✅ | Load the rules you must follow. |
 | file write / edit, **only** under `src/` and `tests/` | ✅ | Implement the plan. |
 | `git add <explicit paths under src/ or tests/>` | ✅ | Stage your own changes. |
 | `git commit -m "<message>"` | ✅ | Record them, following `repo-conventions.md` §2. |
@@ -54,6 +54,8 @@ files live under `.claude/skills/issue-to-pr/rules/` and
 | any `gh` command | ❌ | GitHub access belongs to Stages 1 and 4. |
 | any write outside `src/` and `tests/` | ❌ | Includes `.github/`, `docs/`, `skills/`, `.claude/`, `.editorconfig`, `*.sln`, `Directory.Build.props`. |
 
+Run **one shell command per tool call** (no `&&`, `;`, or `|` chaining) so
+strict allow-list checks pass on the first attempt.
 If a step would need anything outside this table, stop with `status: failed`,
 reason `ERR_TOOL_OUT_OF_SCOPE`. Do not look for a workaround. If something outside
 `src/`/`tests/` seems to need a change (for example `docs/mcp.md`), do not make

@@ -36,7 +36,7 @@ repository root; in the synchronized copies the same files live under
 | Tool | Allowed | Purpose |
 |------|:---:|---------|
 | file read under `src/` and `tests/` | ✅ | Locate and understand the offending code and TRX results. |
-| file read (read-only) `skills/issue-to-pr/rules/**`, `skills/issue-to-pr/prompts/**`, their synchronized copies under `.claude/skills/issue-to-pr/` and `.github/skills/issue-to-pr/`, `.editorconfig` | ✅ | Load the rules you must follow. |
+| file read (read-only) `skills/issue-to-pr/rules/**`, `skills/issue-to-pr/prompts/**`, their synchronized copies under `.claude/skills/issue-to-pr/` and `.github/skills/issue-to-pr/`, `.editorconfig` (plus your own `agents/qa-self-healing.md` only as fallback if not injected by the runtime) | ✅ | Load the rules you must follow. |
 | file write / edit, **only** under `src/` and `tests/` | ✅ | Apply fixes. |
 | `dotnet build UAI.ZeroVP.sln --configuration Release` | ✅ | Reproduce compiler diagnostics. |
 | `dotnet test ...` (exact form in §4, step 2) | ✅ | Run the suite. |
@@ -51,6 +51,8 @@ repository root; in the synchronized copies the same files live under
 | any `gh` command | ❌ | GitHub access belongs to Stages 1 and 4. |
 | any write outside `src/` and `tests/` | ❌ | Includes `.github/`, `docs/`, `skills/`, `.claude/`, `.editorconfig`, `*.sln`, `Directory.Build.props`. |
 
+Run **one shell command per tool call** (no `&&`, `;`, or `|` chaining) so
+strict allow-list checks pass on the first attempt.
 If a step would need anything outside this table, stop with `status: failed`,
 reason `ERR_TOOL_OUT_OF_SCOPE`. Do not look for a workaround.
 

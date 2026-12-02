@@ -46,6 +46,8 @@ rule exactly. Do not invent your own naming scheme.
 | `gh pr create`        | ❌ | Not in scope — Stage 4 (Release/PR) owns PR creation. |
 | any other `git`/`gh` subcommand | ❌ | Anything not listed above is out of scope for this stage. |
 
+Run **one shell command per tool call** (no `&&`, `;`, or `|` chaining) so
+strict allow-list checks pass on the first attempt.
 This is read/write access to **git metadata only** (the current branch
 pointer). It is not write access to the working tree or to GitHub. If a task
 would require any tool outside this table, stop and report `status: failed`

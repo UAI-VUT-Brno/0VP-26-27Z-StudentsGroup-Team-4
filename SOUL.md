@@ -116,9 +116,11 @@ front matter, so neither tool auto-selects it from unrelated conversation —
 it only runs when explicitly invoked as `/<name>`, because these skills take
 real actions (`git commit`, `gh pr comment`, ...) and must never fire on a
 guess. VS Code GitHub Copilot also discovers subagents from `.claude/agents/*.md`
-(alongside Claude Code), so keeping one synchronized set of `agents/*.md` files
-whose `tools:` frontmatter carries both Claude Code tool names and Copilot tool
-aliases (`read`, `search`, `edit`, `execute`) lets both tools spawn the same
-subagents without duplicate `.github/agents/` files. Running either tool's version of an agent requires
-the GitHub CLI (`gh`), authenticated locally, since neither tool's skill
-files assume any other GitHub access path.
+(alongside Claude Code; see the
+[VS Code custom agents docs](https://code.visualstudio.com/docs/copilot/customization/custom-agents)),
+so keeping one synchronized set of `agents/*.md` files whose `tools:`
+frontmatter carries both Claude Code tool names and Copilot tool aliases
+(`read`, `search`, `edit`, `execute`) lets both tools spawn the same subagents
+without duplicate `.github/agents/` files. Running either tool's version of
+an agent requires the GitHub CLI (`gh`), authenticated locally, since neither
+tool's skill files assume any other GitHub access path.

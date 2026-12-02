@@ -156,12 +156,16 @@ into other prompts; it only makes sure the subagent reads them before acting. Wh
 fragments a stage needs is owned by that stage's file under `agents/`.
 
 When spawning a subagent (via `Agent` in Claude Code or `runSubagent` in VS Code
-Copilot), **do not** tell Stage 2, 3, or 4 to open `agents/*.md` files — the
-runtime already loads that subagent's prompt from `.claude/agents/<name>.md`,
-and those stages restrict file reads outside `src/`/`tests/` (or `docs/`/`README.md`)
-to `rules/`, `prompts/`, and `.editorconfig`. Also instruct each subagent to run
-one shell command per tool call (no `&&`, `;`, or `|` chaining) so strict
-allow-list checks pass on the first attempt.
+Copilot), invoke the named subagent (`architect-planner`, `csharp-implementer`,
+`qa-self-healing`, or `release-pr`), whose prompt is loaded from
+`.claude/agents/<name>.md`. **Do not** instruct Stages 1–4 to open another
+stage's `agents/*.md` file; only if the runtime did not inject the stage's own
+subagent instructions automatically, fall back to reading that stage's own
+`agents/<name>.md` (under `skills/issue-to-pr/agents/` or
+`.github/skills/issue-to-pr/agents/`) before acting, or stop with
+`ERR_STAGE_FAILED` rather than running without a role contract. Also instruct
+all four stages (Stages 1–4) to run one shell command per tool call (no `&&`,
+`;`, or `|` chaining) so strict allow-list checks pass on the first attempt.
 
 Handoff contract between stages (minimum, refined per-subagent in Issues
 2–5): each subagent receives the `issueNumber`, the repository context, and

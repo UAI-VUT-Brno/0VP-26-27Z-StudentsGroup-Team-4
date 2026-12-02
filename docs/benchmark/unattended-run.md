@@ -17,7 +17,7 @@ during the run invalidates it.
 | 3 | The skill and its subagents are discoverable by Claude Code and VS Code Copilot | `bash scripts/sync-claude-skills.sh --check` (or `scripts/sync-claude-skills.ps1 -Check`) exits `0` (verifies `.claude/skills/`, `.github/skills/`, and `.claude/agents/`) |
 | 4 | The generated copies do not make the tree dirty | The copies under `.claude/` and `.github/skills/` are committed; after the check of row 3, `git status --porcelain` is still empty |
 | 5 | The subagents can be launched | Their `tools:` frontmatter includes both Claude Code tool names (`Read, Bash`, ...) and VS Code Copilot aliases (`read, search, edit, execute`) |
-| 6 | Permissions are pre-approved | **Claude Code:** pass `--settings .claude/issue-to-pr.settings.json` (in `-p` mode anything not allowed is denied, never prompted). **VS Code Copilot:** use Agent mode with tool/terminal auto-approval enabled (e.g., Autopilot / Allow-all or `chat.tools.global.autoApprove`); VS Code does not read `.claude/issue-to-pr.settings.json`, so prompt-level §2 allow-lists act as the boundary |
+| 6 | Permissions are pre-approved | **Claude Code:** pass `--settings .claude/issue-to-pr.settings.json` (in `-p` mode anything not allowed is denied, never prompted). **VS Code Copilot:** use Agent mode with tool/terminal auto-approval enabled (e.g., Autopilot / Allow-all or `chat.tools.global.autoApprove`). VS Code does **not** enforce `.claude/issue-to-pr.settings.json`'s deny-list (`git push --force`, `gh pr merge`, `git reset`, `Edit(.github/**)`, etc.) — only prompt-level §2 allow-lists remain, so run unattended VS Code sessions only on throwaway/demo issues and keep `main` protected with GitHub branch protection |
 | 7 | GitHub access works non-interactively | `gh auth status` succeeds; the token can push branches and open PRs |
 | 8 | The target issue is open and structured | Goal, requirements and acceptance criteria sections; not a closed issue (closed issues trigger a confirmation prompt) |
 | 9 | The target branch name is free | `git branch --list feat/t3-<n>-*` is empty locally and on `origin` |
@@ -31,6 +31,8 @@ Stage 1 treats untracked files in the working tree as `ERR_DIRTY_WORKING_TREE`.
 
 ### Option A — Claude Code (CLI `-p` mode)
 
+Verify the flag names with `claude --help` for the installed version.
+
 ```powershell
 $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
 $outDir = Join-Path $env:TEMP "unattended-run-$stamp"
@@ -42,6 +44,9 @@ claude --settings .claude/issue-to-pr.settings.json -p "/issue-to-pr #<n>" `
 Get-Date -Format "o" | Set-Content "$outDir/finished-at.txt"
 ```
 
+After the run, redact any secrets (`gitleaks`) and copy `$outDir` into
+`docs/benchmark/transcripts/unattended-run-$stamp/`.
+
 ### Option B — GitHub Copilot in VS Code (Agent mode)
 
 1. Run the pre-flight checklist (§1), confirm `gh auth status`, and verify in
@@ -50,7 +55,10 @@ Get-Date -Format "o" | Set-Content "$outDir/finished-at.txt"
    changes).
 2. Enable unattended permissions for the run (either switch permissions to
    Autopilot / Allow all for the session, or configure VS Code workspace/user
-   auto-approve settings for file edits and terminal commands).
+   auto-approve settings for file edits and terminal commands). Because this
+   disables interactive tool prompts and VS Code does not enforce the
+   `.claude/issue-to-pr.settings.json` deny-list, only use unattended VS Code
+   runs on throwaway/demo issues and keep `main` protected via branch protection.
 3. Initialize a temp folder outside the repo and record `started-at.txt`:
 
    ```powershell
