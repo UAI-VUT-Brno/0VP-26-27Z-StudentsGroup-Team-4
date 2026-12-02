@@ -30,6 +30,8 @@
       "Bash(git rebase:*)",
       "Bash(git stash:*)",
       "Bash(git revert:*)",
+      "Bash(git diff --output:*)",
+      "Bash(git diff --output *)",
       "Bash(gh pr review:*)",
       "Bash(gh pr merge:*)",
       "Bash(gh pr close:*)",
