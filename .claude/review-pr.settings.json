@@ -1,0 +1,46 @@
+{
+  "$comment": "Permission allow-list for an unattended /review-pr run. Pass it explicitly with: claude --settings .claude/review-pr.settings.json -p \"/review-pr #<n>\". Mirrors skills/review-pr/agents/csharp-reviewer.md section 2; deliberately not .claude/settings.json, so interactive sessions are not restricted.",
+  "includeCoAuthoredBy": false,
+  "attribution": {
+    "commit": "",
+    "pr": ""
+  },
+  "permissions": {
+    "allow": [
+      "Agent",
+      "Read",
+      "Glob",
+      "Grep",
+      "Bash(gh pr view:*)",
+      "Bash(gh pr diff:*)",
+      "Bash(gh pr comment:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)",
+      "Bash(git diff:*)"
+    ],
+    "deny": [
+      "Edit",
+      "Write",
+      "Bash(git add:*)",
+      "Bash(git commit:*)",
+      "Bash(git push:*)",
+      "Bash(git checkout:*)",
+      "Bash(git switch:*)",
+      "Bash(git reset:*)",
+      "Bash(git rebase:*)",
+      "Bash(git stash:*)",
+      "Bash(git revert:*)",
+      "Bash(git diff --output:*)",
+      "Bash(git diff --output *)",
+      "Bash(gh pr review:*)",
+      "Bash(gh pr merge:*)",
+      "Bash(gh pr close:*)",
+      "Bash(gh pr edit:*)",
+      "Bash(gh pr create:*)",
+      "Bash(gh issue:*)",
+      "Bash(gh api:*)",
+      "Bash(gh repo:*)",
+      "Bash(dotnet:*)"
+    ]
+  }
+}

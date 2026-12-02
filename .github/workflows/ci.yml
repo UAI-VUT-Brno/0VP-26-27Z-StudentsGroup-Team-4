@@ -65,9 +65,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Verify .claude/ copy is in sync with skills/
+      - name: Verify .claude/ and Copilot prompt copies are in sync with skills/
         shell: bash
-        run: bash scripts/sync-claude-skills.sh --check
+        run: |
+          bash scripts/sync-claude-skills.sh issue-to-pr --check
+          bash scripts/sync-claude-skills.sh review-pr --check
 
   security-scan:
     runs-on: ubuntu-latest

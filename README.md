@@ -14,7 +14,9 @@ src/                           zdrojový kód aplikace
 tests/UAI.ZeroVP.Tests/        unit a integrační testy
 docs/                          dokumentace (architektura, logování, MCP, CI, benchmark)
 scripts/                       spuštění více instancí, bezpečnostní sken, synchronizace skillů
-skills/issue-to-pr/            AI agent /issue-to-pr (zdroj pravdy, kopie v .claude/)
+SOUL.md                        identita a pravidla AI agentů (odkazuje na rules/, nic nekopíruje)
+skills/issue-to-pr/            AI agent /issue-to-pr (zdroj pravdy, kopie v .claude/ a .github/skills/)
+skills/review-pr/              AI agent /review-pr – C# reviewer PR (zdroj pravdy, kopie v .claude/ a .github/skills/)
 nginx/                         konfigurace brány pro docker-compose
 Dockerfile, docker-compose.yml kontejnerizace
 ```
@@ -50,6 +52,8 @@ Závislosti tvoří jednosměrný řetěz **DTO → Data → API**. Kontroler zn
 | Týdenní opakované úkoly | [docs/weekly-recurring-todos.md](docs/weekly-recurring-todos.md) |
 | CI pipeline a bezpečnostní sken | [docs/ci-pipeline.md](docs/ci-pipeline.md), [Bezpečnostní skenování](#bezpečnostní-skenování) |
 | AI agent `/issue-to-pr` | [skills/issue-to-pr/SKILL.md](skills/issue-to-pr/SKILL.md), [docs/benchmark/](docs/benchmark/) |
+| Identita a pravidla AI agentů | [SOUL.md](SOUL.md) |
+| AI agent `/review-pr` (C# reviewer) | [skills/review-pr/SKILL.md](skills/review-pr/SKILL.md), [skills/review-pr/agents/csharp-reviewer.md](skills/review-pr/agents/csharp-reviewer.md) |
 
 ## Úložiště dat
 
