@@ -51,11 +51,20 @@ Get-Date -Format "o" | Set-Content "$outDir/finished-at.txt"
 2. Enable unattended permissions for the run (either switch permissions to
    Autopilot / Allow all for the session, or configure VS Code workspace/user
    auto-approve settings for file edits and terminal commands).
-3. Record `started-at.txt` in a temp folder outside the repo, then submit
-   `/issue-to-pr #<n>` and wait without intervening until Stage 4 reports the PR URL.
-4. Capture `finished-at.txt`, export the chat session via Command Palette
-   **`Chat: Export Chat...`** to `$outDir/transcript.json`, and copy the folder
-   into `docs/benchmark/transcripts/`.
+3. Initialize a temp folder outside the repo and record `started-at.txt`:
+
+   ```powershell
+   $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+   $outDir = Join-Path $env:TEMP "unattended-run-$stamp"
+   New-Item -ItemType Directory -Path $outDir | Out-Null
+   Get-Date -Format "o" | Set-Content "$outDir/started-at.txt"
+   ```
+
+4. Submit `/issue-to-pr #<n>` in VS Code Chat and wait without intervening until
+   Stage 4 reports the PR URL.
+5. Capture `finished-at.txt` (`Get-Date -Format "o" | Set-Content "$outDir/finished-at.txt"`),
+   export the chat session via Command Palette **`Chat: Export Chat...`** to
+   `"$outDir/transcript.json"`, and copy `$outDir` into `docs/benchmark/transcripts/`.
 
 Alternatives if export is unavailable: record the terminal session with
 `Start-Transcript`, or a screen recording of the whole run (keep the clock
