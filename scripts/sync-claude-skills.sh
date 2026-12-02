@@ -72,11 +72,10 @@ for target in "$CLAUDE_TARGET" "$COPILOT_TARGET"; do
   echo "Synced $SOURCE -> $target"
 done
 
-# Subagent registration: .claude/agents/ is shared, so only the files that exist in
-# skills/<name>/agents/ are copied (other agents in that directory are left alone).
-# GitHub Copilot's Agent Skills standard has no separate subagent concept; the
-# orchestrator SKILL.md itself tells the agent to read agents/*.md from the skill
-# directory it just loaded, so no extra copy is needed for Copilot here.
+# Subagent registration: .claude/agents/ is shared by both Claude Code and VS Code
+# GitHub Copilot, so only the files that exist in skills/<name>/agents/ are copied
+# here (other agents in that directory are left alone, and no separate
+# .github/agents/ copy is created).
 if [[ -d "$AGENTS_SOURCE" ]]; then
   mkdir -p "$AGENTS_TARGET"
   for file in "$AGENTS_SOURCE"/*.md; do

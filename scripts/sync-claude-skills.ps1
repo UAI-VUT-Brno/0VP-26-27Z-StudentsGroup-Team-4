@@ -92,11 +92,10 @@ foreach ($target in @($claudeTarget, $copilotTarget)) {
     Write-Host "Synced $source -> $target"
 }
 
-# Subagent registration: .claude/agents/ is shared, so only the files that exist in
-# skills/<name>/agents/ are copied (other agents in that directory are left alone).
-# GitHub Copilot's Agent Skills standard has no separate subagent concept; the
-# orchestrator SKILL.md itself tells the agent to read agents/*.md from the skill
-# directory it just loaded, so no extra copy is needed for Copilot here.
+# Subagent registration: .claude/agents/ is shared by both Claude Code and VS Code
+# GitHub Copilot, so only the files that exist in skills/<name>/agents/ are copied
+# here (other agents in that directory are left alone, and no separate
+# .github/agents/ copy is created).
 $agentFiles = Get-AgentSourceFiles
 if ($agentFiles.Count -gt 0) {
     New-Item -ItemType Directory -Path $agentsTarget -Force | Out-Null

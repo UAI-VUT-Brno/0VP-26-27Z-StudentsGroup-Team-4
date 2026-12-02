@@ -155,6 +155,18 @@ The orchestrator does not load these files itself and does not copy their conten
 into other prompts; it only makes sure the subagent reads them before acting. Which
 fragments a stage needs is owned by that stage's file under `agents/`.
 
+When spawning a subagent (via `Agent` in Claude Code or `runSubagent` in VS Code
+Copilot), invoke the named subagent (`architect-planner`, `csharp-implementer`,
+`qa-self-healing`, or `release-pr`), whose prompt is loaded from
+`.claude/agents/<name>.md`. **Do not** instruct Stages 1–4 to open another
+stage's `agents/*.md` file; only if the runtime did not inject the stage's own
+subagent instructions automatically, fall back to reading that stage's own
+`agents/<name>.md` (under `skills/issue-to-pr/agents/` or
+`.github/skills/issue-to-pr/agents/`) before acting, or stop with
+`ERR_STAGE_FAILED` rather than running without a role contract. Also instruct
+all four stages (Stages 1–4) to run one shell command per tool call (no `&&`,
+`;`, or `|` chaining) so strict allow-list checks pass on the first attempt.
+
 Handoff contract between stages (minimum, refined per-subagent in Issues
 2–5): each subagent receives the `issueNumber`, the repository context, and
 the previous stage's structured output; it returns a structured result plus
@@ -164,7 +176,9 @@ attempt the next stage automatically.
 
 Stage 4 is the exception to "previous stage's output only": it needs the plan
 (Stage 1), the commits (Stage 2) and the verification result (Stage 3), so the
-orchestrator passes it the results of Stages 1-3 together with `issueWasClosed`
+orchestrator passes it the full structured results of Stages 1-3 (including
+`stage1.branchName`, `stage2.commits`, `stage2.checks`, `stage3.attemptsUsed`,
+`stage3.maxAttempts`, and `stage3.finalRun`) together with `issueWasClosed`
 (from §4 step 8). See `agents/release-pr.md` §3.
 
 ```text
@@ -262,25 +276,29 @@ unreliable on Windows unless Developer Mode / `core.symlinks` is guaranteed
 for the whole team.
 
 Both generated copies are committed, so the command works for everyone
-after `git pull`, from either tool. The same sync scripts also register the
-subagents for Claude Code: every `skills/issue-to-pr/agents/*.md` is copied
-to `.claude/agents/`, where Claude Code discovers subagents (Copilot's
-Agent Skills standard has no separate subagent concept; this orchestrator's
-own body tells the agent to read `agents/*.md` from the skill directory it
-just loaded). CI runs `bash scripts/sync-claude-skills.sh issue-to-pr
+after `git pull`, from either tool. The same sync scripts also copy every
+`skills/issue-to-pr/agents/*.md` file to `.claude/agents/`, which both Claude
+Code and GitHub Copilot in VS Code discover for subagent invocation (using a
+single subagent directory avoids duplicate agent names across `.claude/agents/`
+and `.github/agents/`). CI runs `bash scripts/sync-claude-skills.sh issue-to-pr
 --check` (job `skills-sync-check`) and fails when `skills/`, `.claude/` and
 `.github/skills/` drift apart. After any change under `skills/issue-to-pr/`,
 run the sync script and commit the result together with the source change.
 
-The `tools:` frontmatter of every subagent must list Claude Code tool names
-(`Read`, `Glob`, `Grep`, `Edit`, `Write`, `Bash`). Claude Code refuses to
-spawn an agent whose list resolves to no known tool. The command-level limits
-of each stage stay in that agent's §2 table, and the frontmatter cannot narrow
-`Bash` to single commands. For an unattended run they are enforced for the
-whole session by `.claude/issue-to-pr.settings.json`
-(`claude --settings .claude/issue-to-pr.settings.json -p "/issue-to-pr #<n>"`).
-That file is the union of the per-stage allow-lists plus a deny list. It is
-not `.claude/settings.json`, so it does not restrict interactive sessions.
+The `tools:` frontmatter of every subagent lists **both** Claude Code tool
+names (`Read`, `Glob`, `Grep`, `Edit`, `Write`, `Bash`) and VS Code Copilot
+tool aliases (`read`, `search`, `edit`, `execute`). Claude Code requires known
+Claude tool names (otherwise it spawns the agent with zero tools), and VS Code
+Copilot uses `read`/`search`/`edit`/`execute` when running subagents via
+`runSubagent`. The command-level limits of each stage stay in that agent's §2
+table, and the frontmatter cannot narrow `Bash`/`execute` to single commands.
+For an unattended run in Claude Code they are enforced by
+`.claude/issue-to-pr.settings.json`
+(`claude --settings .claude/issue-to-pr.settings.json -p "/issue-to-pr #<n>"`),
+which is not `.claude/settings.json` so it does not restrict interactive
+sessions. For unattended runs in VS Code GitHub Copilot (Agent mode), configure
+tool/terminal auto-approval as documented in
+`docs/benchmark/unattended-run.md` §1–2.
 
 End-to-end verification of the four-stage routing is recorded in
 `docs/issue-to-pr-e2e-verification.md`.

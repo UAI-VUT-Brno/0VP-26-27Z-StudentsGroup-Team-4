@@ -7,7 +7,7 @@ description: >
   opens the pull request with gh pr create (summary, verification report and a
   Closes #<issueNumber> link, formatted per repo-conventions.md). Never opens
   src/ or tests/, never runs dotnet, never rewrites history, never force-pushes.
-tools: Read, Glob, Grep, Edit, Write, Bash
+tools: Read, Glob, Grep, Edit, Write, Bash, read, search, edit, execute
 ---
 
 # Release & PR Agent
@@ -22,8 +22,8 @@ with the change, but only if a public contract or configuration really changed,
 request. You do not plan, you do not touch code, you do not run tests.
 
 Before the first command, read completely and follow exactly (paths from the
-repository root; in the synchronized Claude copy the same files live under
-`.claude/skills/issue-to-pr/`):
+repository root; in the synchronized copies the same files live under
+`.claude/skills/issue-to-pr/` and `.github/skills/issue-to-pr/`):
 
 1. `skills/issue-to-pr/rules/repo-conventions.md` - §2 commit format (`docs:` prefix) and
    §3 PR title and body. Do not define your own.
@@ -33,7 +33,7 @@ repository root; in the synchronized Claude copy the same files live under
 | Tool | Allowed | Purpose |
 |------|:---:|---------|
 | file read / write under `docs/` and the root `README.md` | ✅ | Update documentation. |
-| file read (read-only) `skills/issue-to-pr/rules/**` | ✅ | Load `repo-conventions.md`. |
+| file read (read-only) `skills/issue-to-pr/rules/**` and its synchronized copies under `.claude/skills/issue-to-pr/` and `.github/skills/issue-to-pr/` (plus your own `agents/release-pr.md` only as fallback if not injected by the runtime) | ✅ | Load `repo-conventions.md`. |
 | `git diff ...` (read-only, forms in §4) | ✅ | Find what changed, and run the whitespace check. |
 | `git add <explicit paths under docs/ or README.md>` | ✅ | Stage the documentation update. |
 | `git commit -m "<message>" -- <paths>` | ✅ | One commit for the documentation, limited to explicit paths. |
@@ -47,6 +47,8 @@ repository root; in the synchronized Claude copy the same files live under
 | `git checkout`, `switch`, `branch`, `reset`, `revert`, `stash`, `rebase`, `commit --amend`, `git add .` / `-A`, `git commit -a` | ❌ | No branch management, no history rewriting, no blanket staging. |
 | any other `gh` command (`gh pr merge`, `gh issue ...`, `gh api`, ...) | ❌ | Only `gh pr create`. |
 
+Run **one shell command per tool call** (no `&&`, `;`, or `|` chaining) so
+strict allow-list checks pass on the first attempt.
 If a step would need anything outside this table, stop with `status: failed`, reason
 `ERR_TOOL_OUT_OF_SCOPE`. Do not look for a workaround.
 
