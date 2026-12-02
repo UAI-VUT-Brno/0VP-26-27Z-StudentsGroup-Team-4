@@ -150,6 +150,33 @@ public class TodosControllerUpdateTests
     }
 
     [Fact]
+    public async Task Complete_AlreadyCompletedTask_ReturnsUnchangedTaskWithoutAttemptingUpdate()
+    {
+        var completedAtUtc = DateTimeOffset.Parse("2026-01-02T03:04:05Z");
+        var updatedAtUtc = DateTimeOffset.Parse("2026-01-03T04:05:06Z");
+        var item = CreateItem("Already done", isCompleted: true);
+        item.CompletedAtUtc = completedAtUtc;
+        item.UpdatedAtUtc = updatedAtUtc;
+        item.Version = 7;
+        var storedItem = await _repository.AddAsync(item);
+        var conflictRepository = new ConflictOnUpdateRepository(_repository);
+
+        var result = await CreateController(conflictRepository).Complete(storedItem.Id, CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result.Result);
+        var dto = Assert.IsType<TodoItemDto>(ok.Value);
+        Assert.True(dto.IsCompleted);
+        Assert.Equal(completedAtUtc, dto.CompletedAtUtc);
+        Assert.Equal(storedItem.Version, dto.Version);
+        Assert.Equal(0, conflictRepository.UpdateCallCount);
+
+        var persisted = await _repository.GetByIdAsync(storedItem.Id);
+        Assert.Equal(completedAtUtc, persisted!.CompletedAtUtc);
+        Assert.Equal(updatedAtUtc, persisted.UpdatedAtUtc);
+        Assert.Equal(storedItem.Version, persisted.Version);
+    }
+
+    [Fact]
     public async Task Complete_WhenAnotherRequestCompletesTheSameTaskInBetween_Returns409()
     {
         // Same deterministic race as the test above, but both sides are POST /complete (no request
@@ -175,6 +202,46 @@ public class TodosControllerUpdateTests
         var stored = await _repository.GetByIdAsync(item.Id);
         Assert.Equal(item.Version + 1, stored!.Version);
         Assert.True(stored.IsCompleted);
+    }
+
+    /// <summary>
+    /// A repository wrapper that reports a version conflict if the controller attempts an update.
+    /// </summary>
+    private sealed class ConflictOnUpdateRepository : ITodoRepository
+    {
+        private readonly ITodoRepository _inner;
+
+        public ConflictOnUpdateRepository(ITodoRepository inner) => _inner = inner;
+
+        public int UpdateCallCount { get; private set; }
+
+        public Task<IReadOnlyList<TodoItem>> GetAllAsync(bool? isCompleted = null, string? userId = null, CancellationToken cancellationToken = default) =>
+            _inner.GetAllAsync(isCompleted, userId, cancellationToken);
+
+        public Task<IReadOnlyList<TodoItem>> GetOverdueAsync(DateTimeOffset asOfUtc, string? userId = null, CancellationToken cancellationToken = default) =>
+            _inner.GetOverdueAsync(asOfUtc, userId, cancellationToken);
+
+        public Task<TodoItem?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+            _inner.GetByIdAsync(id, cancellationToken);
+
+        public Task<TodoItem> AddAsync(TodoItem item, CancellationToken cancellationToken = default) =>
+            _inner.AddAsync(item, cancellationToken);
+
+        public Task<IReadOnlyList<TodoItem>> AddRangeAsync(IEnumerable<TodoItem> items, CancellationToken cancellationToken = default) =>
+            _inner.AddRangeAsync(items, cancellationToken);
+
+        public Task<TodoUpdateResult> UpdateAsync(TodoItem item, int expectedVersion, CancellationToken cancellationToken = default)
+        {
+            UpdateCallCount++;
+
+            return Task.FromResult(TodoUpdateResult.VersionConflict);
+        }
+
+        public Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default) =>
+            _inner.DeleteAsync(id, cancellationToken);
+
+        public Task<int> CountAsync(CancellationToken cancellationToken = default) =>
+            _inner.CountAsync(cancellationToken);
     }
 
     [Theory]
