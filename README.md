@@ -168,6 +168,7 @@ Port žádná část kódu nepředepisuje – určuje ho konfigurace (viz [Více
 | `POST` | `/api/todos/repeat` | Creates a weekly sequence of the same task (`repeatCount` + 1 tasks, seven days apart) → `201 Created` + list of tasks, see [docs/weekly-recurring-todos.md](docs/weekly-recurring-todos.md) |
 | `PUT` | `/api/todos/{id}` | Úplná aktualizace úkolu; vyžaduje `version` (optimistická souběžnost, viz níže) → jinak `400`/`409` |
 | `POST` | `/api/todos/{id}/complete` | Označení úkolu za dokončený (optimistická souběžnost, viz níže) |
+| `POST` | `/api/todos/{id}/reopen` | Opětovné otevření dokončeného úkolu (optimistická souběžnost) → `200`/`404`/`409` |
 | `DELETE` | `/api/todos/{id}` | Smazání úkolu → `204 No Content` |
 | `GET` | `/api/info` | Identita instance (`instanceId`, `urls`, `port`), použité úložiště (`storage`), hostname, prostředí, doba běhu, počet úkolů |
 | `GET` | `/health` | Kontrola zdraví – použije ji `healthcheck` v docker-compose.yml |
