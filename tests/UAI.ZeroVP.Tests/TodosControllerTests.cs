@@ -162,6 +162,7 @@ public class TodosControllerTests
         var dto = Assert.IsType<TodoItemDto>(ok.Value);
         Assert.True(dto.IsCompleted);
         Assert.NotNull(dto.CompletedAtUtc);
+        Assert.Equal(item.Version + 1, dto.Version);
     }
 
     [Fact]
