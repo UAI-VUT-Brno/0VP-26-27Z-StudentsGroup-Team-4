@@ -52,6 +52,7 @@ Závislosti tvoří jednosměrný řetěz **DTO → Data → API**. Kontroler zn
 | Týdenní opakované úkoly | [docs/weekly-recurring-todos.md](docs/weekly-recurring-todos.md) |
 | CI pipeline a bezpečnostní sken | [docs/ci-pipeline.md](docs/ci-pipeline.md), [Bezpečnostní skenování](#bezpečnostní-skenování) |
 | AI agent `/issue-to-pr` | [skills/issue-to-pr/SKILL.md](skills/issue-to-pr/SKILL.md), [docs/benchmark/](docs/benchmark/) |
+| Vyhodnocení `/issue-to-pr` (report a demo běhy) | [docs/issue-to-pr.md](docs/issue-to-pr.md) |
 | Identita a pravidla AI agentů | [SOUL.md](SOUL.md) |
 | AI agent `/review-pr` (C# reviewer) | [skills/review-pr/SKILL.md](skills/review-pr/SKILL.md), [skills/review-pr/agents/csharp-reviewer.md](skills/review-pr/agents/csharp-reviewer.md) |
 
