@@ -267,8 +267,15 @@ output; do not retry with other flags.
 
 ### Step 7 - Open the pull request
 
-The body is passed on stdin, because you may not write a temporary file outside `docs/`
-and `README.md`. Bash:
+Pass the body inline or on stdin without writing a temporary file outside docs/ and README.md.
+
+- **Windows PowerShell (or when /bin/bash is unavailable - never invoke ash, /bin/bash, or wsl):** pass the body as a single-quoted string (avoid ' apostrophes in the prose) so there is no <<'EOF' heredoc and no | shell pipe:
+
+```powershell
+gh pr create --repo UAI-VUT-Brno/0VP-26-27Z-StudentsGroup-Team-4 --base main --head <branchName> --title "<title>" --body '<body from Step 5>'
+```
+
+- **Bash (Linux / macOS / CI - only when Bash is already the active shell):**
 
 ```bash
 gh pr create --repo UAI-VUT-Brno/0VP-26-27Z-StudentsGroup-Team-4 \
@@ -278,15 +285,7 @@ gh pr create --repo UAI-VUT-Brno/0VP-26-27Z-StudentsGroup-Team-4 \
 EOF
 ```
 
-**Agents (required, including on Windows via Git Bash):** always use the `gh pr create ... --body-file - <<'EOF'`
-Bash heredoc form above. It starts directly with `gh pr create` (matching the
-`Bash(gh pr create:*)` allow-list), uses no `|` pipe (obeying `repo-conventions.md` §4),
-and preserves UTF-8 without BOM across platforms.
-
-*(Manual human PowerShell note only - never for automated agent tool calls: if a human
-runs `gh pr create` manually from Windows PowerShell outside the agent pipeline, set
-`$OutputEncoding = [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)`
-first so non-ASCII characters do not corrupt into `?`.)*
+Both forms start directly with gh pr create (matching Bash(gh pr create:*)) and use no | pipe.
 
 No `--fill`, `--web`, labels, reviewers or assignees. The command prints the pull request
 URL; capture it. Any failure (including "a pull request for this branch already exists")
