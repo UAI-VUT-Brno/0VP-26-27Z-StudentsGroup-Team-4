@@ -267,9 +267,9 @@ output; do not retry with other flags.
 
 ### Step 7 - Open the pull request
 
-Pass the body inline or on stdin without writing a temporary file outside docs/ and README.md.
+Pass the body inline or on stdin without writing a temporary file outside `docs/` and `README.md`.
 
-- **Windows PowerShell (or when /bin/bash is unavailable - never invoke ash, /bin/bash, or wsl):** pass the body as a single-quoted string (avoid ' apostrophes in the prose) so there is no <<'EOF' heredoc and no | shell pipe:
+- **Windows PowerShell (or when `/bin/bash` is unavailable - never invoke `bash`, `/bin/bash`, or `wsl`):** pass the body as a single-quoted string (avoid `'` apostrophes in the prose) so there is no `<<'EOF'` heredoc and no `|` shell pipe:
 
 ```powershell
 gh pr create --repo UAI-VUT-Brno/0VP-26-27Z-StudentsGroup-Team-4 --base main --head <branchName> --title "<title>" --body '<body from Step 5>'
@@ -285,7 +285,7 @@ gh pr create --repo UAI-VUT-Brno/0VP-26-27Z-StudentsGroup-Team-4 \
 EOF
 ```
 
-Both forms start directly with gh pr create (matching Bash(gh pr create:*)) and use no | pipe.
+Both forms start directly with `gh pr create` (matching `Bash(gh pr create:*)`) and use no `|` pipe.
 
 No `--fill`, `--web`, labels, reviewers or assignees. The command prints the pull request
 URL; capture it. Any failure (including "a pull request for this branch already exists")

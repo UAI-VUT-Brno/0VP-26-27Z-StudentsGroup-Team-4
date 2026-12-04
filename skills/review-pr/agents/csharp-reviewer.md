@@ -114,7 +114,7 @@ range when the diff makes one identifiable.
 Build the structured report (format in §5), then post it as **one** PR
 comment.
 
-- **Windows PowerShell (or when /bin/bash is unavailable — never invoke ash, /bin/bash, or wsl):** pass the report inline using a single-quoted string so there is no <<'EOF' heredoc, no | shell pipe, and no temp file (avoid ' apostrophes in the report prose):
+- **Windows PowerShell (or when `/bin/bash` is unavailable — never invoke `bash`, `/bin/bash`, or `wsl`):** pass the report inline using a single-quoted string so there is no `<<'EOF'` heredoc, no `|` shell pipe, and no temp file (avoid `'` apostrophes in the report prose):
 
 ```powershell
 gh pr comment <pullNumber> --body '<rendered-report>'
@@ -128,7 +128,7 @@ gh pr comment <pullNumber> --body-file - <<'EOF'
 EOF
 ```
 
-Never write a temporary file (which .claude/review-pr.settings.json forbids via Write), never edit or delete a previous comment, and never open a GitHub review (gh pr review). Both forms start with gh pr comment (matching Bash(gh pr comment:*)).
+Never write a temporary file (which `.claude/review-pr.settings.json` forbids via `Write`), never edit or delete a previous comment, and never open a GitHub review (`gh pr review`). Both forms start with `gh pr comment` (matching `Bash(gh pr comment:*)`).
 The report is plain Markdown so it renders as a normal PR comment.
 
 ## 5. Report format
