@@ -213,7 +213,10 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
             cancellationToken);
 
     /// <summary>No-op: shared mode persists every change immediately.</summary>
-    public Task SaveAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+    public Task SaveAsync(CancellationToken cancellationToken = default) =>
+        cancellationToken.IsCancellationRequested
+            ? Task.FromCanceled(cancellationToken)
+            : Task.CompletedTask;
 
     /// <summary>Releases the <see cref="SemaphoreSlim"/> used to serialize operations within the process.</summary>
     public void Dispose() => _gate.Dispose();
