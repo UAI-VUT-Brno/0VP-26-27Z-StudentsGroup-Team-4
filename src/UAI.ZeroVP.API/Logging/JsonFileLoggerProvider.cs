@@ -181,19 +181,23 @@ public sealed class JsonFileLoggerProvider : ILoggerProvider, IAsyncDisposable
         {
             while (true)
             {
-                while (_queue.Reader.TryRead(out var queuedLine))
-                {
-                    pending.Add(queuedLine);
-                }
-
                 if (pending.Count == 0)
                 {
-                    if (!await _queue.Reader.WaitToReadAsync().ConfigureAwait(false))
+                    var maxBatch = Math.Max(1, _options.QueueCapacity);
+                    while (pending.Count < maxBatch && _queue.Reader.TryRead(out var queuedLine))
                     {
-                        break;
+                        pending.Add(queuedLine);
                     }
 
-                    continue;
+                    if (pending.Count == 0)
+                    {
+                        if (!await _queue.Reader.WaitToReadAsync().ConfigureAwait(false))
+                        {
+                            break;
+                        }
+
+                        continue;
+                    }
                 }
 
                 try
