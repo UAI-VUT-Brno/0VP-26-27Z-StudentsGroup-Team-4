@@ -122,11 +122,17 @@ internal static class JsonLogEntryFormatter
             case long number:
                 writer.WriteNumberValue(number);
                 break;
+            case float number when float.IsFinite(number):
+                writer.WriteNumberValue(number);
+                break;
             case double number when double.IsFinite(number):
                 writer.WriteNumberValue(number);
                 break;
             case decimal number:
                 writer.WriteNumberValue(number);
+                break;
+            case DateTimeOffset dateTimeOffset:
+                writer.WriteStringValue(dateTimeOffset.ToString("O", CultureInfo.InvariantCulture));
                 break;
             default:
                 // Guid, DateTime, enums, ... - culture-invariant string representation.

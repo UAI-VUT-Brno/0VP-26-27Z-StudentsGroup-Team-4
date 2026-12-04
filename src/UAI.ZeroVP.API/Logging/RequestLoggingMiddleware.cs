@@ -108,6 +108,11 @@ public sealed class RequestLoggingMiddleware
         string? error,
         Exception? exception)
     {
+        if (!_logger.IsEnabled(level))
+        {
+            return;
+        }
+
         var durationMs = Math.Round(_timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds, 1);
         var method = context.Request.Method;
         // ASP.NET Core decodes %0D%0A in the path into literal CR LF; without sanitization the
@@ -118,18 +123,18 @@ public sealed class RequestLoggingMiddleware
         var message = string.Create(CultureInfo.InvariantCulture,
             $"HTTP {method} {path} -> {statusCode} in {durationMs:0.0} ms");
 
-        var state = new StructuredLogState(message)
-            .With("Result", result)
-            .With("Error", error)
-            .With("Method", method)
-            .With("Path", path)
-            .With("Route", route)
-            .With("StatusCode", statusCode)
-            .With("DurationMs", durationMs)
-            .With("TraceId", context.TraceIdentifier);
+        KeyValuePair<string, object?>[] state =
+        [
+            new("Result", result),
+            new("Error", error),
+            new("Method", method),
+            new("Path", path),
+            new("Route", route),
+            new("StatusCode", statusCode),
+            new("DurationMs", durationMs),
+            new("TraceId", context.TraceIdentifier)
+        ];
 
-        _logger.Log(level, eventId, state, exception, FormatMessage);
+        _logger.Log(level, eventId, state, exception, (_, _) => message);
     }
-
-    private static string FormatMessage(StructuredLogState state, Exception? exception) => state.Message;
 }

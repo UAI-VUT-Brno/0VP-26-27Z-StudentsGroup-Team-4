@@ -24,15 +24,26 @@ public static class LogSanitizer
     /// </summary>
     public static string? ForLog(string? value)
     {
-        if (string.IsNullOrEmpty(value) || !value.Any(NeedsEscaping))
+        if (string.IsNullOrEmpty(value))
         {
             return value;
         }
 
-        var builder = new StringBuilder(value.Length + 16);
-
-        foreach (var character in value)
+        StringBuilder? builder = null;
+        for (var index = 0; index < value.Length; index++)
         {
+            var character = value[index];
+            if (builder is null && !NeedsEscaping(character))
+            {
+                continue;
+            }
+
+            if (builder is null)
+            {
+                builder = new StringBuilder(value.Length + 16);
+                builder.Append(value, 0, index);
+            }
+
             switch (character)
             {
                 case '\r':
@@ -58,7 +69,7 @@ public static class LogSanitizer
             }
         }
 
-        return builder.ToString();
+        return builder?.ToString() ?? value;
     }
 
     // Control characters (including U+0085 NEL) and Unicode line/paragraph separators that some
