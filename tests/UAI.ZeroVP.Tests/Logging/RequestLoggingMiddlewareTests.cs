@@ -154,6 +154,21 @@ public sealed class RequestLoggingMiddlewareTests
     }
 
     [Fact]
+    public async Task DisabledLogLevel_DoesNotWriteRequestLog()
+    {
+        var logger = new DisabledLogger<RequestLoggingMiddleware>();
+        var middleware = new RequestLoggingMiddleware(
+            _ => Task.CompletedTask,
+            logger,
+            Options.Create(new RequestLoggingOptions()),
+            TimeProvider.System);
+
+        await middleware.InvokeAsync(CreateContext("GET", "/api/todos"));
+
+        Assert.False(logger.LogWasCalled);
+    }
+
+    [Fact]
     public async Task QueryString_IsNeverWrittenToTheLog()
     {
         using var harness = new LogHarness();
@@ -205,5 +220,24 @@ public sealed class RequestLoggingMiddlewareTests
         context.Request.QueryString = new QueryString(query);
 
         return context;
+    }
+
+    private sealed class DisabledLogger<T> : ILogger<T>
+    {
+        public bool LogWasCalled { get; private set; }
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => false;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            LogWasCalled = true;
+        }
     }
 }

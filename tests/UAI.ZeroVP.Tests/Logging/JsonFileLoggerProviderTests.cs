@@ -146,6 +146,27 @@ public sealed class JsonFileLoggerProviderTests
     }
 
     [Fact]
+    public async Task DisposeAsync_FlushesAllQueuedEntries()
+    {
+        using var temp = new TempDir();
+        var provider = new JsonFileLoggerProvider(
+            new FileLoggingOptions { Directory = temp.FullPath },
+            temp.FullPath);
+        var logger = provider.CreateLogger("Test.AsyncDispose");
+
+        for (var index = 0; index < 100; index++)
+        {
+            logger.LogInformation("entry {Index}", index);
+        }
+
+        await provider.DisposeAsync();
+
+        var entries = LogFiles.ReadEntries(temp.FullPath);
+        Assert.Equal(100, entries.Count);
+        Assert.Equal(Enumerable.Range(0, 100), entries.Select(entry => entry.Props().GetProperty("Index").GetInt32()));
+    }
+
+    [Fact]
     public void ParallelWriters_ProduceOnlyValidIntactLines()
     {
         using var harness = new LogHarness();
@@ -216,5 +237,58 @@ public sealed class JsonFileLoggerProviderTests
         });
 
         Assert.Null(exception);
+    }
+
+    [Fact]
+    public async Task WriterOpenFailure_RetainsDequeuedEntriesUntilRetrySucceeds()
+    {
+        using var temp = new TempDir();
+        var blocker = Path.Combine(temp.FullPath, "blocker");
+        File.WriteAllText(blocker, "file blocking the log directory");
+        var clock = new RetryObservingTimeProvider(DateTimeOffset.UtcNow);
+        var provider = new JsonFileLoggerProvider(
+            new FileLoggingOptions { Directory = Path.Combine(blocker, "logs") },
+            temp.FullPath,
+            clock);
+        var logger = provider.CreateLogger("Test.OpenRetry");
+
+        logger.LogInformation("retained {Index}", 1);
+        logger.LogInformation("retained {Index}", 2);
+
+        await clock.SecondWriterAttempt.WaitAsync(TimeSpan.FromSeconds(5));
+        File.Delete(blocker);
+        Directory.CreateDirectory(blocker);
+        clock.ReleaseSecondWriterAttempt();
+        await provider.DisposeAsync();
+
+        var entries = LogFiles.ReadEntries(Path.Combine(blocker, "logs"));
+        Assert.Equal(new[] { 1, 2 }, entries.Select(entry => entry.Props().GetProperty("Index").GetInt32()));
+    }
+
+    private sealed class RetryObservingTimeProvider : TimeProvider
+    {
+        private readonly DateTimeOffset _now;
+        private readonly int _testThreadId = Environment.CurrentManagedThreadId;
+        private readonly TaskCompletionSource<bool> _secondWriterAttempt = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly ManualResetEventSlim _releaseSecondWriterAttempt = new(initialState: false);
+        private int _writerAttempts;
+
+        public RetryObservingTimeProvider(DateTimeOffset now) => _now = now;
+
+        public Task SecondWriterAttempt => _secondWriterAttempt.Task;
+
+        public void ReleaseSecondWriterAttempt() => _releaseSecondWriterAttempt.Set();
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            if (Environment.CurrentManagedThreadId != _testThreadId &&
+                Interlocked.Increment(ref _writerAttempts) == 2)
+            {
+                _secondWriterAttempt.TrySetResult(true);
+                _releaseSecondWriterAttempt.Wait();
+            }
+
+            return _now;
+        }
     }
 }
