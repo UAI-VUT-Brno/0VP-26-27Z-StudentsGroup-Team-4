@@ -301,6 +301,30 @@ public class TodoPersistenceUnitTests
         Assert.Contains(logger.Logs, l => l.Level == LogLevel.Information && l.Message.Contains("was not found"));
     }
 
+    [Fact]
+    public async Task LoadAsync_WhenCancelled_PreservesExistingRepositoryState()
+    {
+        const string path = "data/cancelled-load.json";
+        var storage = new FakeFileStorage();
+        storage.Files[path] = "[]";
+        var repository = CreateRepository(storage, path, new TestLogger<InMemoryTodoRepository>());
+        var existing = await repository.AddAsync(new TodoItem
+        {
+            Id = Guid.NewGuid(),
+            Title = "Keep this task",
+            CreatedAtUtc = DateTimeOffset.UtcNow
+        });
+        using var cancellationSource = new CancellationTokenSource();
+        cancellationSource.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => repository.LoadAsync(cancellationSource.Token));
+
+        var stored = Assert.Single(await repository.GetAllAsync());
+        Assert.Equal(existing.Id, stored.Id);
+        await repository.SaveAsync();
+        Assert.Equal(1, storage.WriteCount);
+    }
+
     // --- 0VP-T4-F11: corrupted file, null entries, missing-file log ---------------------
 
     private const string CorruptedContent = "{ corrupted invalid json content [[[";
@@ -435,7 +459,7 @@ public class TodoPersistenceUnitTests
     }
 
     [Fact]
-    public async Task Shutdown_StoppingAsync_ShouldTriggerEarlySaveWithAllCurrentTasks()
+    public async Task Shutdown_StopAsync_ShouldSaveAllCurrentTasks()
     {
         var fakeStorage = new FakeFileStorage();
         var persistenceOptions = new JsonPersistenceOptions { Enabled = true, FilePath = "test/shutdown_stopping.json" };
@@ -458,7 +482,7 @@ public class TodoPersistenceUnitTests
         await repository.AddAsync(task1);
         await repository.AddAsync(task2);
 
-        await hostedService.StoppingAsync(CancellationToken.None);
+        await hostedService.StopAsync(CancellationToken.None);
 
         Assert.Equal(1, fakeStorage.WriteCount);
         Assert.Equal(persistenceOptions.FilePath, fakeStorage.LastWrittenPath);
@@ -495,7 +519,7 @@ public class TodoPersistenceUnitTests
     }
 
     [Fact]
-    public async Task RealHost_StopAsync_RunsTheEarlyAndTheFinalSave()
+    public async Task RealHost_StopAsync_RunsOneFinalSave()
     {
         var storage = new FakeFileStorage();
         var repository = new InMemoryTodoRepository(
@@ -517,10 +541,91 @@ public class TodoPersistenceUnitTests
         await repository.AddAsync(new TodoItem { Id = Guid.NewGuid(), Title = "Saved on shutdown", CreatedAtUtc = DateTimeOffset.UtcNow });
         await host.StopAsync();
 
-        // StoppingAsync (early) and StopAsync (final): both awaited by the host, no blocking callback.
-        Assert.Equal(2, storage.WriteCount);
+        // The final flush runs once, after the host has drained in-flight requests.
+        Assert.Equal(1, storage.WriteCount);
         var saved = JsonSerializer.Deserialize<List<TodoItem>>(storage.LastWrittenContent!, JsonOptions)!;
         Assert.Single(saved, task => task.Title == "Saved on shutdown");
+    }
+
+    [Fact]
+    public async Task StopAsync_WhenHostTokenIsCancelled_StillFlushesPersistence()
+    {
+        var storage = new FakeFileStorage();
+        var repository = new InMemoryTodoRepository(
+            new InMemoryTodoOptions { SeedSampleData = false },
+            TimeProvider.System,
+            storage,
+            new JsonPersistenceOptions { Enabled = true, FilePath = "test/cancelled_stop.json" },
+            new TestLogger<InMemoryTodoRepository>());
+        var hostedService = new TodoPersistenceHostedService(repository, new TestLogger<TodoPersistenceHostedService>());
+        await repository.AddAsync(new TodoItem
+        {
+            Id = Guid.NewGuid(),
+            Title = "Persist during shutdown",
+            CreatedAtUtc = DateTimeOffset.UtcNow
+        });
+        using var cancellationSource = new CancellationTokenSource();
+        cancellationSource.Cancel();
+
+        await hostedService.StopAsync(cancellationSource.Token);
+
+        Assert.Equal(1, storage.WriteCount);
+    }
+
+    [Fact]
+    public async Task StartingAsync_WhenCancelled_PropagatesCancellation()
+    {
+        var service = new TodoPersistenceHostedService(
+            new InMemoryTodoRepository(new InMemoryTodoOptions { SeedSampleData = false }),
+            new TestLogger<TodoPersistenceHostedService>());
+        using var cancellationSource = new CancellationTokenSource();
+        cancellationSource.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.StartingAsync(cancellationSource.Token));
+    }
+
+    [Fact]
+    public async Task StartedAsync_WhenCancelled_PropagatesCancellation()
+    {
+        var service = new TodoPersistenceHostedService(
+            new InMemoryTodoRepository(new InMemoryTodoOptions { SeedSampleData = false }),
+            new TestLogger<TodoPersistenceHostedService>());
+        using var cancellationSource = new CancellationTokenSource();
+        cancellationSource.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.StartedAsync(cancellationSource.Token));
+    }
+
+    [Fact]
+    public async Task StoppedAsync_WhenCancelled_PropagatesCancellation()
+    {
+        var service = new TodoPersistenceHostedService(
+            new InMemoryTodoRepository(new InMemoryTodoOptions { SeedSampleData = false }),
+            new TestLogger<TodoPersistenceHostedService>());
+        using var cancellationSource = new CancellationTokenSource();
+        cancellationSource.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.StoppedAsync(cancellationSource.Token));
+    }
+
+    [Fact]
+    public async Task InMemorySaveAsync_WhenCancelled_PropagatesCancellationWithoutLoggingFailure()
+    {
+        var storage = new FakeFileStorage();
+        var logger = new TestLogger<InMemoryTodoRepository>();
+        var repository = new InMemoryTodoRepository(
+            new InMemoryTodoOptions { SeedSampleData = false },
+            TimeProvider.System,
+            storage,
+            new JsonPersistenceOptions { Enabled = true, FilePath = "test/cancelled_save.json" },
+            logger);
+        using var cancellationSource = new CancellationTokenSource();
+        cancellationSource.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => repository.SaveAsync(cancellationSource.Token));
+
+        Assert.Equal(0, storage.WriteCount);
+        Assert.DoesNotContain(logger.Logs, log => log.Level == LogLevel.Error && log.Message.Contains("Failed to save"));
     }
 
     [Fact]
