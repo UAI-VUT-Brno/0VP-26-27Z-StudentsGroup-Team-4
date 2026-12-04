@@ -291,4 +291,116 @@ public sealed class JsonFileLoggerProviderTests
             return _now;
         }
     }
+
+    [Fact]
+    public async Task DisposeAsync_CompletesWithinShutdownTimeout_WhenDirectoryIsUnwritable()
+    {
+        using var temp = new TempDir();
+        var blocker = Path.Combine(temp.FullPath, "blocker");
+        File.WriteAllText(blocker, "blocking-file");
+        var options = new FileLoggingOptions { Directory = Path.Combine(blocker, "logs") };
+
+        await using var provider = new JsonFileLoggerProvider(options, temp.FullPath);
+        provider.CreateLogger("T").LogInformation("cannot write");
+
+        await provider.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task FlushFailure_RetainsPendingEntries_AndWritesThemOnRetry()
+    {
+        using var temp = new TempDir();
+        var options = new FileLoggingOptions { Directory = temp.FullPath };
+        var attempts = 0;
+
+        var provider = new JsonFileLoggerProvider(
+            options,
+            temp.FullPath,
+            timeProvider: null,
+            instanceId: null,
+            writerFactory: path =>
+            {
+                if (Interlocked.Increment(ref attempts) == 1)
+                {
+                    return new StreamWriter(new FailingFlushStream(), new System.Text.UTF8Encoding(false))
+                    {
+                        NewLine = "\n"
+                    };
+                }
+
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                var stream = new FileStream(
+                    path,
+                    FileMode.Append,
+                    FileAccess.Write,
+                    FileShare.ReadWrite,
+                    bufferSize: 4096,
+                    FileOptions.Asynchronous);
+
+                return new StreamWriter(stream, new System.Text.UTF8Encoding(false))
+                {
+                    NewLine = "\n"
+                };
+            });
+
+        var logger = provider.CreateLogger("T");
+        logger.LogInformation("first");
+        logger.LogInformation("second");
+
+        await provider.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.True(attempts >= 2);
+        var entries = LogFiles.ReadEntries(temp.FullPath);
+        Assert.Equal(2, entries.Count);
+        Assert.Equal("first", entries[0].GetProperty("message").GetString());
+        Assert.Equal("second", entries[1].GetProperty("message").GetString());
+    }
+
+    [Fact]
+    public async Task WriteLoop_DoesNotSwallowOperationCanceledException()
+    {
+        using var temp = new TempDir();
+        var options = new FileLoggingOptions { Directory = temp.FullPath };
+        var provider = new JsonFileLoggerProvider(
+            options,
+            temp.FullPath,
+            timeProvider: null,
+            instanceId: null,
+            writerFactory: _ => throw new OperationCanceledException("Simulated cancellation."));
+
+        provider.CreateLogger("T").LogInformation("canceled");
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            async () => await provider.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    private sealed class FailingFlushStream : Stream
+    {
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => 0;
+        public override long Position { get => 0; set => throw new NotSupportedException(); }
+
+        public override void Flush() => throw new IOException("Simulated flush failure.");
+
+        public override Task FlushAsync(CancellationToken cancellationToken) =>
+            Task.FromException(new IOException("Simulated flush failure."));
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+        }
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) =>
+            ValueTask.CompletedTask;
+
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+    }
 }
