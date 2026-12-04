@@ -374,6 +374,60 @@ public sealed class JsonFileLoggerProviderTests
             async () => await provider.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)));
     }
 
+    [Fact]
+    public async Task PersistentWriteFailure_KeepsBacklogBoundedAndContinuesDropping()
+    {
+        using var temp = new TempDir();
+        using var firstAttemptStarted = new ManualResetEventSlim(false);
+        using var secondAttemptStarted = new ManualResetEventSlim(false);
+        var attempts = 0;
+
+        var options = new FileLoggingOptions
+        {
+            Directory = temp.FullPath,
+            QueueCapacity = 2
+        };
+
+        var provider = new JsonFileLoggerProvider(
+            options,
+            temp.FullPath,
+            timeProvider: null,
+            instanceId: null,
+            writerFactory: _ =>
+            {
+                var current = Interlocked.Increment(ref attempts);
+                if (current == 1)
+                {
+                    firstAttemptStarted.Set();
+                }
+                else if (current == 2)
+                {
+                    secondAttemptStarted.Set();
+                }
+
+                throw new IOException("Simulated persistent disk failure.");
+            });
+
+        var logger = provider.CreateLogger("T");
+        logger.LogInformation("seed");
+        Assert.True(firstAttemptStarted.Wait(TimeSpan.FromSeconds(5)));
+
+        for (var i = 0; i < 5; i++)
+        {
+            logger.LogInformation("burst-1-{Index}", i);
+        }
+
+        Assert.True(secondAttemptStarted.Wait(TimeSpan.FromSeconds(5)));
+
+        for (var i = 0; i < 5; i++)
+        {
+            logger.LogInformation("burst-2-{Index}", i);
+        }
+
+        Assert.True(provider.DroppedCount >= 8);
+        await provider.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
     private sealed class FailingFlushStream : Stream
     {
         public override bool CanRead => false;
