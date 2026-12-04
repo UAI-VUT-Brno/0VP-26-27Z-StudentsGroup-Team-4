@@ -99,6 +99,9 @@ Každý řádek obsahuje tato pole (pořadí je pevné):
 | `properties` | object | Doplňující údaje události (liší se podle události). Pole chybí, pokud nejsou žádné. |
 | `exception` | string | Úplná výjimka včetně zásobníku volání. Pole je jen u záznamů s výjimkou. |
 
+V `properties` se konečné hodnoty typu `float` zapisují jako JSON čísla a hodnoty
+`DateTimeOffset` jako řetězce ISO 8601 v round-trip formátu (`O`).
+
 **Jak se určuje `result`:** událost ho uvede sama (požadavky: `Success` pro stavové kódy pod 400,
 jinak `Failure`). Pokud ne, odvodí se – při výjimce nebo úrovni `Error` a vyšší je `Failure`,
 jinak `Success`.
