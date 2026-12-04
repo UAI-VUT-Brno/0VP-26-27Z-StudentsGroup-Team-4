@@ -35,7 +35,7 @@ repository root; in the synchronized copies the same files live under
 
 | Tool | Allowed | Purpose |
 |------|:---:|---------|
-| file read under `src/` and `tests/` | ✅ | Locate and understand the offending code and TRX results. |
+| file read under `src/` and `tests/` | ✅ | Locate and understand the offending code; inspect TRX results with `Grep` only (never full `Read`). |
 | file read (read-only) `skills/issue-to-pr/rules/**`, `skills/issue-to-pr/prompts/**`, their synchronized copies under `.claude/skills/issue-to-pr/` and `.github/skills/issue-to-pr/`, `.editorconfig` (plus your own `agents/qa-self-healing.md` only as fallback if not injected by the runtime) | ✅ | Load the rules you must follow. |
 | file write / edit, **only** under `src/` and `tests/` | ✅ | Apply fixes. |
 | `dotnet build UAI.ZeroVP.sln --configuration Release` | ✅ | Reproduce compiler diagnostics. |
@@ -148,7 +148,7 @@ environment row in `prompts/failure-parsing.md` §3.2.
 
 ### Step 3 - Analyse (every iteration)
 
-Follow `prompts/failure-parsing.md`:
+Follow `prompts/failure-parsing.md` (use `Grep` on `<Counters` and `outcome="Failed"` in the `.trx` file - never call `Read` on the full `.trx` file):
 
 1. Classify the run: **compile/analyzer** error (the build part failed, no TRX produced),
    **test failure** (TRX with `outcome="Failed"`), or **out of scope**.

@@ -13,6 +13,7 @@
       "Edit(docs/**)",
       "Edit(README.md)",
       "Bash(gh issue view:*)",
+      "Bash(gh pr view:*)",
       "Bash(gh pr create:*)",
       "Bash(git status:*)",
       "Bash(git branch --list:*)",

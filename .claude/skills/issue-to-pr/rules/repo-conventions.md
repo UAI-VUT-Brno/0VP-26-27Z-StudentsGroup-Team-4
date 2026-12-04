@@ -75,7 +75,20 @@ explain *why*, not *what* — the diff already shows what changed.
      test names, manual checks).
   4. Any relevant notes on scope limits, follow-ups, or known limitations.
 
-## 4. Who must follow this file
+## 4. Attribution, shell commands, and merge workflow
+
+- **No `Co-authored-by:` commit trailers:** Do not append `Co-authored-by:` trailers
+  to commits or PR bodies in Claude Code (`.claude/issue-to-pr.settings.json` sets
+  `includeCoAuthoredBy: false`) or Copilot runs. AI involvement is tracked via
+  branch naming (`feat/t3-...`), PR notes, and `docs/issue-to-pr.md`.
+- **One shell command per tool call:** Subagents must never chain commands with `;`,
+  `&&`, or `|` in Bash/execute tool calls so strict allow-list checks succeed on the
+  first attempt.
+- **PR merge strategy:** Subagents never merge PRs. Human reviewers verify CI and
+  `/review-pr` comments on GitHub and merge to `main` via PR without bypassing branch
+  protection.
+
+## 5. Who must follow this file
 
 Every subagent under `skills/issue-to-pr/agents/` (Architect/Planner,
 C# Implementer, QA/Self-Healing, Release/PR) reads this file before creating

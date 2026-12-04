@@ -83,6 +83,11 @@ tests/UAI.ZeroVP.Tests/ xUnit tests                         (references API)
   `DependencyInjection/DataServiceCollectionExtensions.cs`.
 - Time is never read from `DateTime.UtcNow`; the caller passes `nowUtc` or the
   type depends on `TimeProvider`.
+- **Genuine async I/O & cancellation:** Inside `*Async` methods, never call
+  synchronous disk I/O or block on `.Wait()` / `.Result` (open streams with
+  `FileOptions.Asynchronous`, use async stream/file APIs and `IAsyncDisposable`).
+  Never swallow `OperationCanceledException` in a blanket `catch (Exception)` block;
+  catch and rethrow `OperationCanceledException` explicitly.
 
 ### 4.1 Optimistic concurrency (version checks and increments)
 
@@ -152,6 +157,10 @@ Whenever an issue asks for protection against lost updates, use this pattern.
   `typeof(ProblemDetails)` (`ValidationProblemDetails` for `400`).
 - Log through `LogEvents` constants (`Logging/LogEvents.cs`); add a new event id
   there instead of inlining numbers.
+- **Model binding over `Request?.Query`:** Never read `Request?.Query` directly inside
+  controller actions (it breaks unit tests without `HttpContext` and hides OpenAPI
+  schemas). Bind parameters via `[FromQuery]` or a dedicated `IModelBinder` and
+  report invalid inputs via `ModelState` / `ValidationProblemDetails`.
 
 ### 5.2 Route and verb conventions
 
@@ -227,6 +236,10 @@ In addition, new code matches the existing code base: file-scoped namespaces,
 per file named after the type, braces on every block, `_camelCase` private fields,
 `PascalCase` for types and members, `Async` suffix on async methods, `sealed` by
 default, and XML documentation on public members.
+All production code, XML docs, comments, OpenAPI examples, `.http` descriptions,
+sample/seed data, and test comments under `src/` and `tests/` MUST be written in
+English (only explicit UTF-8 / diacritics escaping tests such as `LogSanitizerTests`
+and `TitleLogInjectionTests` may retain non-ASCII test strings with an English comment).
 
 Anything not spelled out here is decided by `.editorconfig`; when it is silent,
 copy the style of the neighbouring file. Do not edit `.editorconfig` itself.
