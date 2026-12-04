@@ -40,7 +40,7 @@ public sealed class AsOfUtcModelBinderTests
         Assert.Equal(
             new DateTimeOffset(2026, 11, 18, 10, 0, 0, TimeSpan.Zero),
             Assert.IsType<DateTimeOffset>(bindingContext.Result.Model));
-        Assert.True(bindingContext.ModelState.IsValid);
+        Assert.Empty(bindingContext.ModelState["asOfUtc"]!.Errors);
     }
 
     [Theory]
