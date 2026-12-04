@@ -3,7 +3,8 @@
 namespace UAI.ZeroVP.Data.Entities;
 
 /// <summary>
-/// Task entity as stored by the data layer.
+/// Task entity as stored by the data layer. This is a plain C# object, not an ORM entity,
+/// and is not intended for ORM proxying; it remains sealed by design.
 /// Unlike <see cref="TodoItemDto"/>, it also includes internal fields such as <see cref="UpdatedAtUtc"/>,
 /// which are never exposed outside the API.
 /// </summary>

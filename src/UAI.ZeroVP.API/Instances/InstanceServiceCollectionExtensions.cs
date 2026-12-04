@@ -12,8 +12,13 @@ public static class InstanceServiceCollectionExtensions
     /// </summary>
     public static IServiceCollection AddInstanceIdentity(this IServiceCollection services)
     {
+        services.TryAddSingleton<TimeProvider>(TimeProvider.System);
         services.TryAddSingleton(serviceProvider =>
-            InstanceIdentity.FromConfiguration(serviceProvider.GetRequiredService<IConfiguration>()));
+            InstanceIdentity.FromConfiguration(
+                serviceProvider.GetRequiredService<IConfiguration>(),
+                timeProvider: serviceProvider.GetRequiredService<TimeProvider>()));
+        services.TryAddSingleton<IInstanceIdentity>(serviceProvider =>
+            serviceProvider.GetRequiredService<InstanceIdentity>());
 
         return services;
     }

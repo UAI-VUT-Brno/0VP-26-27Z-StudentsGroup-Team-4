@@ -18,6 +18,8 @@ public static class ApplicationLoggingExtensions
             builder.Configuration.GetSection(RequestLoggingOptions.SectionName));
 
         builder.Services.AddSingleton<ApplicationLifecycleLogger>();
+        builder.Services.AddSingleton<IApplicationLifecycleLogger>(serviceProvider =>
+            serviceProvider.GetRequiredService<ApplicationLifecycleLogger>());
 
         // Instance ID is needed when creating the provider (for the log file name).
         builder.Services.AddInstanceIdentity();

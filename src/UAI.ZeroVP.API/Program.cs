@@ -161,7 +161,7 @@ app.MapTodoMcpServer();
 app.MapGet("/", () => Results.Redirect(swaggerEnabled ? "/swagger" : "/api/todos"))
    .ExcludeFromDescription();
 
-var lifecycle = app.Services.GetRequiredService<ApplicationLifecycleLogger>();
+var lifecycle = app.Services.GetRequiredService<IApplicationLifecycleLogger>();
 lifecycle.LogStarting();
 
 var exitCode = 0;

@@ -12,7 +12,7 @@ namespace UAI.ZeroVP.API.Logging;
 /// <c>docker kill</c>) nothing can be logged - the application has no opportunity to observe it.
 /// </para>
 /// </summary>
-public sealed class ApplicationLifecycleLogger
+public sealed class ApplicationLifecycleLogger : IApplicationLifecycleLogger
 {
     private readonly ILogger<ApplicationLifecycleLogger> _logger;
     private readonly IHostApplicationLifetime _lifetime;

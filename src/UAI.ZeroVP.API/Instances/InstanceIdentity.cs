@@ -15,7 +15,7 @@ namespace UAI.ZeroVP.API.Instances;
 /// without configuration, Kestrel's default port 5000 applies.
 /// </para>
 /// </summary>
-public sealed class InstanceIdentity
+public sealed class InstanceIdentity : IInstanceIdentity
 {
     /// <summary>Configuration section name.</summary>
     public const string SectionName = "Instance";
@@ -31,13 +31,15 @@ public sealed class InstanceIdentity
     /// <summary>Creates an identity from resolved values (in tests and <see cref="FromConfiguration"/>).</summary>
     /// <param name="id">Instance identifier; must not be empty.</param>
     /// <param name="configuredUrls">Configured URLs - used until the server reports its actual listening addresses.</param>
-    public InstanceIdentity(string id, IReadOnlyList<string> configuredUrls)
+    /// <param name="timeProvider">Provider used to capture the monotonic startup timestamp; defaults to the system provider.</param>
+    public InstanceIdentity(string id, IReadOnlyList<string> configuredUrls, TimeProvider? timeProvider = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentNullException.ThrowIfNull(configuredUrls);
 
         Id = id;
         ConfiguredUrls = configuredUrls;
+        StartupTimestamp = (timeProvider ?? TimeProvider.System).GetTimestamp();
     }
 
     /// <summary>Instance identifier (configured, or derived from machine name and port).</summary>
@@ -46,14 +48,19 @@ public sealed class InstanceIdentity
     /// <summary>Addresses the instance is configured to listen on.</summary>
     public IReadOnlyList<string> ConfiguredUrls { get; }
 
+    /// <summary>Monotonic timestamp captured when this instance identity was created.</summary>
+    public long StartupTimestamp { get; }
+
     /// <summary>Builds the instance identity from application configuration.</summary>
     /// <param name="configuration">Configuration (appsettings, environment variables, command-line arguments).</param>
     /// <param name="machineName">Machine name; defaults to <see cref="Environment.MachineName"/>.</param>
     /// <param name="processId">Process ID used when the port cannot be determined (e.g. port 0); defaults to the current process.</param>
+    /// <param name="timeProvider">Provider used to capture the monotonic startup timestamp; defaults to the system provider.</param>
     public static InstanceIdentity FromConfiguration(
         IConfiguration configuration,
         string? machineName = null,
-        int? processId = null)
+        int? processId = null,
+        TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
 
@@ -64,7 +71,7 @@ public sealed class InstanceIdentity
             ? BuildDefaultId(urls, machineName ?? Environment.MachineName, processId ?? Environment.ProcessId)
             : configuredId;
 
-        return new InstanceIdentity(id, urls);
+        return new InstanceIdentity(id, urls, timeProvider);
     }
 
     /// <summary>

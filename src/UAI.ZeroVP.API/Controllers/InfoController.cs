@@ -1,5 +1,4 @@
-﻿using System.Diagnostics;
-using System.Reflection;
+﻿using System.Reflection;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Mvc;
 using UAI.ZeroVP.API.Instances;
@@ -22,7 +21,7 @@ public sealed class InfoController : ControllerBase
     private readonly ITodoRepository _repository;
     private readonly IHostEnvironment _environment;
     private readonly TimeProvider _timeProvider;
-    private readonly InstanceIdentity _instance;
+    private readonly IInstanceIdentity _instance;
     private readonly IServer _server;
     private readonly TodoStorageDescriptor _storage;
 
@@ -31,7 +30,7 @@ public sealed class InfoController : ControllerBase
         ITodoRepository repository,
         IHostEnvironment environment,
         TimeProvider timeProvider,
-        InstanceIdentity instance,
+        IInstanceIdentity instance,
         IServer server,
         TodoStorageDescriptor storage)
     {
@@ -53,19 +52,21 @@ public sealed class InfoController : ControllerBase
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
             ?? "unknown";
 
-        // Process is IDisposable. Without using, each /api/info request would retain
-        // a native process handle until the next garbage collection.
-        using var process = Process.GetCurrentProcess();
-
         var urls = _instance.GetListeningUrls(_server);
+        var utcNow = _timeProvider.GetUtcNow();
+        var uptime = _timeProvider.GetElapsedTime(_instance.StartupTimestamp);
+        if (uptime < TimeSpan.Zero)
+        {
+            uptime = TimeSpan.Zero;
+        }
 
         return Ok(new InstanceInfoDto
         {
             MachineName = Environment.MachineName,
             Environment = _environment.EnvironmentName,
             Version = version,
-            UtcNow = _timeProvider.GetUtcNow(),
-            Uptime = _timeProvider.GetUtcNow() - process.StartTime.ToUniversalTime(),
+            UtcNow = utcNow,
+            Uptime = uptime,
             TodoCount = await _repository.CountAsync(cancellationToken),
             InstanceId = _instance.Id,
             Urls = urls,
