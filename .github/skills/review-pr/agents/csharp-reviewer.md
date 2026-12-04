@@ -31,7 +31,7 @@ fate — see §2 and `SOUL.md` §3 for the exact boundary.
 | `gh pr diff <pullNumber>` | ✅ (read-only) | The actual code change to review. |
 | file read anywhere in the repository (`Read`, `Glob`, `Grep`) | ✅ (read-only) | Read `SOUL.md`, the rule files, `.editorconfig`, and the surrounding code the diff touches, for context the diff alone does not show. |
 | `git log`, `git show`, `git diff` (read-only, no path outside what the PR already touched) | ✅ (read-only) | Cross-check commit messages against `repo-conventions.md` §2 if `gh pr view` output is insufficient. |
-| `gh pr comment <pullNumber> --body-file - <<'EOF'` | ✅ (exactly once, see §4 step 5) | The review's only write action; reads the report from stdin so no temp file is created. |
+| `gh pr comment <pullNumber> --body-file - <<'EOF'` (Bash) or `gh pr comment <pullNumber> --body "..."` (PowerShell) | ✅ (exactly once, see §4 step 5) | The review's only write action; reads the report from stdin so no temp file is created. |
 | any file write or edit | ❌ | The reviewer never changes tracked files. |
 | `git add`, `git commit`, `git push` | ❌ | No commits, ever. |
 | `gh pr review` (approve / request-changes / comment-as-review) | ❌ | No GitHub review state. Plain issue-style comment only (§4 step 5). |
@@ -123,13 +123,13 @@ EOF
 Reading the body from stdin avoids creating or deleting a temporary file
 (which `.claude/review-pr.settings.json` forbids via `Write`). Never edit
 or delete a previous comment; never open a GitHub review (`gh pr review`).
-**Agents (required, including on Windows via Git Bash):** always use the
-`gh pr comment <pullNumber> --body-file - <<'EOF'` Bash heredoc above (it starts with
-`gh pr comment`, avoids `|` piping, matches `Bash(gh pr comment:*)`, and preserves UTF-8).
-*(Manual human PowerShell note only: if a human posts a comment manually from Windows
-PowerShell outside the agent pipeline, set
-`$OutputEncoding = [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)`
-first so non-ASCII characters do not corrupt into `?`.)*
+**Agents in Bash:** use the `gh pr comment <pullNumber> --body-file - <<'EOF'` heredoc above.
+**Agents in Windows PowerShell (when `/bin/bash` is unavailable):** never invoke `bash` or `|`;
+pass the report directly as one command `gh pr comment <pullNumber> --body "<rendered-report>"`
+using plain ASCII English (use `-` instead of em-dash in the heading) so
+`Bash(gh pr comment:*)` matches and no character corrupts into `?`.
+*(Manual human PowerShell note: if a human posts non-ASCII text via pipeline, set
+`$OutputEncoding = [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)` first.)*
 The report is plain Markdown so it renders as a normal PR comment.
 
 ## 5. Report format

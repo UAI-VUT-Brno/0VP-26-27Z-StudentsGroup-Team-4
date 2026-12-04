@@ -278,15 +278,20 @@ gh pr create --repo UAI-VUT-Brno/0VP-26-27Z-StudentsGroup-Team-4 \
 EOF
 ```
 
-**Agents (required, including on Windows via Git Bash):** always use the `gh pr create ... --body-file - <<'EOF'`
-Bash heredoc form above. It starts directly with `gh pr create` (matching the
-`Bash(gh pr create:*)` allow-list), uses no `|` pipe (obeying `repo-conventions.md` §4),
-and preserves UTF-8 without BOM across platforms.
+**Agents in Bash (Linux / macOS / Git Bash):** use the `gh pr create ... --body-file - <<'EOF'`
+heredoc form above.
 
-*(Manual human PowerShell note only - never for automated agent tool calls: if a human
-runs `gh pr create` manually from Windows PowerShell outside the agent pipeline, set
-`$OutputEncoding = [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)`
-first so non-ASCII characters do not corrupt into `?`.)*
+**Agents in Windows PowerShell (when `/bin/bash` is unavailable):** never invoke `bash`
+or pipe with `|` (obeying `repo-conventions.md` §4). Pass the PR body directly via `--body "..."`
+in a single `gh pr create` command using plain ASCII English (use `-` instead of em-dash),
+so no pipe, no heredoc, and no temp file are needed and `Bash(gh pr create:*)` matches:
+
+```powershell
+gh pr create --repo UAI-VUT-Brno/0VP-26-27Z-StudentsGroup-Team-4 --base main --head <branchName> --title "<title>" --body "<body from Step 5 in plain ASCII>"
+```
+
+*(Manual human PowerShell note: if a human runs `gh pr create` manually with non-ASCII
+characters via pipeline, set `$OutputEncoding = [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)` first.)*
 
 No `--fill`, `--web`, labels, reviewers or assignees. The command prints the pull request
 URL; capture it. Any failure (including "a pull request for this branch already exists")
