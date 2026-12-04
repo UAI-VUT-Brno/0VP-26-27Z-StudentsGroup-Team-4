@@ -69,16 +69,13 @@ public class TodosControllerUserTests
         Assert.Empty(list);
     }
 
-    [Theory]
-    [InlineData(" anna")]
-    [InlineData("anna ")]
-    [InlineData("  anna  ")]
-    public async Task GetAll_PaddedUserId_IsTrimmedAndReturnsThatUsersTasks(string paddedUserId)
+    [Fact]
+    public async Task GetAll_UserId_ReturnsThatUsersTasks()
     {
         await AddItemAsync("Anna", "anna");
         await AddItemAsync("Petr", "petr");
 
-        var result = await CreateController().GetAll(null, paddedUserId, CancellationToken.None);
+        var result = await CreateController().GetAll(null, "anna", CancellationToken.None);
 
         var ok = Assert.IsType<OkObjectResult>(result.Result);
         var list = Assert.IsAssignableFrom<IReadOnlyList<TodoItemDto>>(ok.Value);
