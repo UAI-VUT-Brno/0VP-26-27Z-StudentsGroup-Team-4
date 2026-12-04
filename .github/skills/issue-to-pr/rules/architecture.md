@@ -87,7 +87,8 @@ tests/UAI.ZeroVP.Tests/ xUnit tests                         (references API)
   synchronous disk I/O or block on `.Wait()` / `.Result` (open streams with
   `FileOptions.Asynchronous`, use async stream/file APIs and `IAsyncDisposable`).
   Never swallow `OperationCanceledException` in a blanket `catch (Exception)` block;
-  catch and rethrow `OperationCanceledException` explicitly.
+  write `catch (OperationCanceledException) { throw; }` before `catch (Exception)`,
+  or use `catch (Exception ex) when (ex is not OperationCanceledException)`.
 
 ### 4.1 Optimistic concurrency (version checks and increments)
 

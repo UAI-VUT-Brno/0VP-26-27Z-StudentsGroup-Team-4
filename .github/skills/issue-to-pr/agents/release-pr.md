@@ -161,6 +161,10 @@ Use the list from Step 1. A file is a **candidate** if it matches a row below.
 | `Dockerfile`, `docker-compose.yml`, `nginx/**`, `scripts/**` | a port, environment variable, service name, command | `README.md` "Running with Docker" / "Multiple instances on localhost" |
 | `.github/workflows/**`, `.gitleaks.toml` | a job, step or trigger | `docs/ci-pipeline.md` |
 
+> Transitional note: until #140 translates README.md to English, match the
+> corresponding legacy Czech headings ("Endpointy", "Logování",
+> "Konfigurace perzistence", "Spuštění v Dockeru", "Více instancí na localhostu") when updating README.md.
+
 Not a public change, whatever the path: anything under `tests/`, method bodies, private
 members, comments, formatting, renames of internal types.
 
@@ -274,15 +278,15 @@ gh pr create --repo UAI-VUT-Brno/0VP-26-27Z-StudentsGroup-Team-4 \
 EOF
 ```
 
-PowerShell (Windows): force UTF-8 without BOM before piping, otherwise Windows PowerShell
-converts non-ASCII characters (such as em-dash or Czech characters) into `?`:
+**Agents (required, including on Windows via Git Bash):** always use the `gh pr create ... --body-file - <<'EOF'`
+Bash heredoc form above. It starts directly with `gh pr create` (matching the
+`Bash(gh pr create:*)` allow-list), uses no `|` pipe (obeying `repo-conventions.md` §4),
+and preserves UTF-8 without BOM across platforms.
 
-```powershell
-$OutputEncoding = [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
-@'
-<body from Step 5>
-'@ | gh pr create --repo UAI-VUT-Brno/0VP-26-27Z-StudentsGroup-Team-4 --base main --head <branchName> --title "<title>" --body-file -
-```
+*(Manual human PowerShell note only - never for automated agent tool calls: if a human
+runs `gh pr create` manually from Windows PowerShell outside the agent pipeline, set
+`$OutputEncoding = [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)`
+first so non-ASCII characters do not corrupt into `?`.)*
 
 No `--fill`, `--web`, labels, reviewers or assignees. The command prints the pull request
 URL; capture it. Any failure (including "a pull request for this branch already exists")

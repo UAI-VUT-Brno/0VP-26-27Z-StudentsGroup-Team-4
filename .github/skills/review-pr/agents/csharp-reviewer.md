@@ -123,9 +123,13 @@ EOF
 Reading the body from stdin avoids creating or deleting a temporary file
 (which `.claude/review-pr.settings.json` forbids via `Write`). Never edit
 or delete a previous comment; never open a GitHub review (`gh pr review`).
-On Windows PowerShell, set `$OutputEncoding = [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)`
-before piping the single-quoted here-string into `gh pr comment <pullNumber> --body-file -`
-so non-ASCII UTF-8 characters do not corrupt into `?`.
+**Agents (required, including on Windows via Git Bash):** always use the
+`gh pr comment <pullNumber> --body-file - <<'EOF'` Bash heredoc above (it starts with
+`gh pr comment`, avoids `|` piping, matches `Bash(gh pr comment:*)`, and preserves UTF-8).
+*(Manual human PowerShell note only: if a human posts a comment manually from Windows
+PowerShell outside the agent pipeline, set
+`$OutputEncoding = [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)`
+first so non-ASCII characters do not corrupt into `?`.)*
 The report is plain Markdown so it renders as a normal PR comment.
 
 ## 5. Report format
