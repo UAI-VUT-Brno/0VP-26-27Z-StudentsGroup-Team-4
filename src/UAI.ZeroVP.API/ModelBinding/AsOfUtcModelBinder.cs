@@ -39,7 +39,7 @@ public sealed class AsOfUtcModelBinder : IModelBinder
 
     private static bool TryParseExplicitOffset(string value, out DateTimeOffset result)
     {
-        var normalizedValue = NormalizeCompactOffset(value);
+        var normalizedValue = NormalizeExplicitOffset(value);
         return DateTimeOffset.TryParseExact(
             normalizedValue,
             DateTimeFormats,
@@ -48,8 +48,13 @@ public sealed class AsOfUtcModelBinder : IModelBinder
             out result);
     }
 
-    private static string NormalizeCompactOffset(string value)
+    private static string NormalizeExplicitOffset(string value)
     {
+        if (value[^1] is 'Z' or 'z')
+        {
+            return string.Concat(value.AsSpan(0, value.Length - 1), "+00:00");
+        }
+
         if (value.Length >= 5 &&
             value[^5] is '+' or '-' &&
             char.IsAsciiDigit(value[^4]) &&
@@ -71,7 +76,7 @@ public sealed class AsOfUtcModelBinder : IModelBinder
             "yyyy-MM-dd'T'HH:mm:ss",
             "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF"
         };
-        var offsetParts = new[] { "'Z'", "'z'", "zzz" };
+        var offsetParts = new[] { "zzz" };
         return dateTimeParts
             .SelectMany(dateTimePart => offsetParts.Select(offsetPart => dateTimePart + offsetPart))
             .ToArray();
