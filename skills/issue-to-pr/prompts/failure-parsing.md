@@ -81,7 +81,15 @@ the other implementation, `Persistence/SharedJsonFileTodoRepository.cs`, for the
 ## 3. Test failures: use the TRX file, not the console
 
 The agent runs tests with a TRX logger (see the agent file for the exact command).
-Parse the `.trx` XML:
+**Never call `Read` on the whole `.trx` file** - `.trx` logs frequently exceed
+700 KB (above the 256 KB `Read` tool limit) and fail with a size error. Always
+inspect the `.trx` file with `Grep`:
+
+1. `Grep` for `<Counters` to read `ResultSummary/Counters` (`total`, `passed`, `failed`).
+2. `Grep` for `outcome="Failed"` (with context lines) to extract failed `UnitTestResult`, `ErrorInfo/Message`, and `ErrorInfo/StackTrace`.
+3. Only if needed, `Grep` for the failing `TestMethod` inside `TestDefinitions`.
+
+Parse the matched `.trx` XML fields:
 
 | TRX element / attribute | Use |
 |-------------------------|-----|

@@ -99,6 +99,11 @@ the issue did not ask for:
    files); a change with no corresponding test is a `blocking` or `major`
    finding per the table in `SOUL.md` §3, depending on how central the
    uncovered behavior is.
+4. **Async, cancellation, binding & language hygiene** - flag any new direct
+   `Request?.Query` parsing in actions, synchronous I/O or `.Wait()` inside `*Async`
+   methods, swallowed `OperationCanceledException` in `catch (Exception)` blocks, and
+   unintended Czech comments or sample strings under `src/` or `tests/` (except
+   explicit UTF-8 escaping tests).
 
 Each finding gets exactly one severity level from `SOUL.md` §3
 (`blocking` / `major` / `minor` / `nit`), the file path, and a line number or
@@ -118,6 +123,13 @@ EOF
 Reading the body from stdin avoids creating or deleting a temporary file
 (which `.claude/review-pr.settings.json` forbids via `Write`). Never edit
 or delete a previous comment; never open a GitHub review (`gh pr review`).
+**Agents (required, including on Windows via Git Bash):** always use the
+`gh pr comment <pullNumber> --body-file - <<'EOF'` Bash heredoc above (it starts with
+`gh pr comment`, avoids `|` piping, matches `Bash(gh pr comment:*)`, and preserves UTF-8).
+*(Manual human PowerShell note only: if a human posts a comment manually from Windows
+PowerShell outside the agent pipeline, set
+`$OutputEncoding = [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)`
+first so non-ASCII characters do not corrupt into `?`.)*
 The report is plain Markdown so it renders as a normal PR comment.
 
 ## 5. Report format

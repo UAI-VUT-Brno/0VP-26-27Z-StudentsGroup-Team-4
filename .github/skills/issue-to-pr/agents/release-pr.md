@@ -153,13 +153,17 @@ Use the list from Step 1. A file is a **candidate** if it matches a row below.
 
 | Changed path | It is a public change when the diff shows... | Document in |
 |---|---|---|
-| `src/UAI.ZeroVP.DTO/**` | a property or type added, removed, renamed; a validation attribute; an enum value | `README.md` section "Endpointy", plus the topic document in `docs/` if one exists |
-| `src/UAI.ZeroVP.API/Controllers/**`, endpoint mapping in `Program.cs` | a route, HTTP method, query or body parameter, status code, error shape | `README.md` "Endpointy" |
+| `src/UAI.ZeroVP.DTO/**` | a property or type added, removed, renamed; a validation attribute; an enum value | `README.md` section "Endpoints", plus the topic document in `docs/` if one exists |
+| `src/UAI.ZeroVP.API/Controllers/**`, endpoint mapping in `Program.cs` | a route, HTTP method, query or body parameter, status code, error shape | `README.md` "Endpoints" |
 | `src/UAI.ZeroVP.API/Mcp/**` | a tool name, parameter or result shape, the `/mcp` route | `docs/mcp.md`, `README.md` "MCP server" |
-| `src/UAI.ZeroVP.API/Logging/**` | a log file name, format or option | `docs/logging.md`, `README.md` "Logování" |
-| `*Options.cs`, `appsettings*.json`, config reads, environment variable names | a key added, removed, renamed; a default changed | `README.md` section of that topic (for example "Konfigurace perzistence") |
-| `Dockerfile`, `docker-compose.yml`, `nginx/**`, `scripts/**` | a port, environment variable, service name, command | `README.md` "Spuštění v Dockeru" / "Více instancí na localhostu" |
+| `src/UAI.ZeroVP.API/Logging/**` | a log file name, format or option | `docs/logging.md`, `README.md` "Logging" |
+| `*Options.cs`, `appsettings*.json`, config reads, environment variable names | a key added, removed, renamed; a default changed | `README.md` section of that topic (for example "Persistence configuration") |
+| `Dockerfile`, `docker-compose.yml`, `nginx/**`, `scripts/**` | a port, environment variable, service name, command | `README.md` "Running with Docker" / "Multiple instances on localhost" |
 | `.github/workflows/**`, `.gitleaks.toml` | a job, step or trigger | `docs/ci-pipeline.md` |
+
+> Transitional note: until #140 translates README.md to English, match the
+> corresponding legacy Czech headings ("Endpointy", "Logování",
+> "Konfigurace perzistence", "Spuštění v Dockeru", "Více instancí na localhostu") when updating README.md.
 
 Not a public change, whatever the path: anything under `tests/`, method bodies, private
 members, comments, formatting, renames of internal types.
@@ -176,8 +180,10 @@ members, comments, formatting, renames of internal types.
 
 - Edit only the passages that describe the changed item. Do not reformat, reorder or
   rewrite unrelated text. Do not delete documentation of things that still exist.
-- Keep the language and style of the file you edit (`README.md` and `docs/` are Czech;
-  keep tables, headings and code-block style). Files are UTF-8 **without** BOM, LF line
+- Keep the language and style of the file you edit (repository documentation is
+  standardized in English; if an untouched legacy file is still in Czech prior to
+  translation, match that file's existing language, tables, headings and code-block
+  style). Files are UTF-8 **without** BOM, LF line
   endings, no trailing whitespace, exactly one final newline (`.editorconfig`).
 - State only facts visible in the diff or in `stage1.plan`. If an exact value (default,
   route, type) is not visible, leave it out and list it under Notes in the PR body;
@@ -237,7 +243,7 @@ and `git diff --stat origin/main...HEAD`; do not paste the issue body.>
 - Whitespace (Stage 4): `git diff --check origin/main...HEAD` - no errors.
 
 ## Notes
-- Documentation: <updated: README.md (Endpointy), docs/mcp.md | skipped - no public contract or configuration change>.
+- Documentation: <updated: README.md (Endpoints), docs/mcp.md | skipped - no public contract or configuration change>.
 - <only if issueWasClosed> Issue #<issueNumber> was already closed when the run started (confirmed by the user); merging does not reopen it.
 - <one line per warning from stage2 and stage3, and per fact you left out of the docs in Step 3>
 ```
@@ -272,8 +278,15 @@ gh pr create --repo UAI-VUT-Brno/0VP-26-27Z-StudentsGroup-Team-4 \
 EOF
 ```
 
-PowerShell: pipe a single-quoted here-string into the same command:
-`@'` ... `'@ | gh pr create ... --body-file -`.
+**Agents (required, including on Windows via Git Bash):** always use the `gh pr create ... --body-file - <<'EOF'`
+Bash heredoc form above. It starts directly with `gh pr create` (matching the
+`Bash(gh pr create:*)` allow-list), uses no `|` pipe (obeying `repo-conventions.md` §4),
+and preserves UTF-8 without BOM across platforms.
+
+*(Manual human PowerShell note only - never for automated agent tool calls: if a human
+runs `gh pr create` manually from Windows PowerShell outside the agent pipeline, set
+`$OutputEncoding = [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)`
+first so non-ASCII characters do not corrupt into `?`.)*
 
 No `--fill`, `--web`, labels, reviewers or assignees. The command prints the pull request
 URL; capture it. Any failure (including "a pull request for this branch already exists")
@@ -353,14 +366,14 @@ Issue #21, *"Add todo version concurrency"*, after Stages 1-3 (213/213 tests, 2 
    `git diff --name-status origin/main...HEAD` lists `src/UAI.ZeroVP.DTO/TodoItemDto.cs`,
    `src/UAI.ZeroVP.API/Controllers/TodosController.cs` and test files.
 2. DTO and controller match rows 1-2. The diff adds `Version` to `TodoItemDto` and a `409`
-   response to `PUT /api/todos/{id}`: a public change. `README.md` "Endpointy" does not
+   response to `PUT /api/todos/{id}`: a public change. `README.md` "Endpoints" does not
    mention either -> update needed.
 3. Edit the table row for `PUT /api/todos/{id}` in `README.md`, commit
    `docs: document version field and 409 conflict in todo api (#21)`.
 4. `git diff --check origin/main...HEAD` -> exit 0.
 5. Title: `feat: add optimistic concurrency to todo updates (#21)`. Body starts with
    `Closes #21`, Summary, Testing (213/213 passed, 2/4 attempts, `git diff --check` clean),
-   Notes (`Documentation: updated README.md (Endpointy)`).
+   Notes (`Documentation: updated README.md (Endpoints)`).
 6. `git push --set-upstream origin feat/t3-21-add-todo-version-concurrency`, then
    `gh pr create ...` -> URL. Report `status: ok`.
 
