@@ -1,9 +1,9 @@
 ﻿using System.Globalization;
-using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Mvc;
-using UAI.ZeroVP.API.Filtering;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using UAI.ZeroVP.API.Logging;
 using UAI.ZeroVP.API.Mapping;
+using UAI.ZeroVP.API.ModelBinding;
 using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.DTO;
 
@@ -43,23 +43,13 @@ public sealed class TodosController : ControllerBase
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<IReadOnlyList<TodoItemDto>>> GetAll(
         [FromQuery] bool? isCompleted,
-        [FromQuery] string? userId,
+        [ModelBinder(BinderType = typeof(UserIdQueryModelBinder))] string? userId,
         CancellationToken cancellationToken)
     {
-        var userIdFilter = UserIdFilter.FromQuery(userId, Request);
-
-        var items = await _repository.GetAllAsync(isCompleted, userIdFilter, cancellationToken);
+        var items = await _repository.GetAllAsync(isCompleted, userId, cancellationToken);
 
         return Ok(items.Select(item => item.ToDto()).ToList());
     }
-
-    /// <summary>
-    /// Regular expression requiring an ISO 8601 date and time with an explicit offset ('Z' or '+/-HH:MM').
-    /// Uses <c>\z</c> instead of <c>$</c>, because <c>$</c> in .NET would allow a trailing newline.
-    /// </summary>
-    private static readonly Regex AsOfUtcPattern = new(
-        @"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})\z",
-        RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     /// <summary>Returns incomplete tasks whose due date is before the specified time.</summary>
     /// <param name="asOfUtc">Reference timestamp as ISO 8601 date and time with a required offset (e.g. '2026-11-18T10:00:00Z'); defaults to current UTC time when omitted.</param>
@@ -71,51 +61,14 @@ public sealed class TodosController : ControllerBase
     [ProducesResponseType(typeof(IReadOnlyList<TodoItemDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<IReadOnlyList<TodoItemDto>>> GetOverdue(
-        [FromQuery] string? asOfUtc,
-        [FromQuery] string? userId,
+        [ModelBinder(BinderType = typeof(AsOfUtcModelBinder))] DateTimeOffset? asOfUtc,
+        [ModelBinder(BinderType = typeof(UserIdQueryModelBinder))] string? userId,
         CancellationToken cancellationToken)
     {
-        var userIdFilter = UserIdFilter.FromQuery(userId, Request);
-
-        var asOfUtcProvided = Request?.Query.ContainsKey("asOfUtc") == true;
-
-        DateTimeOffset referenceTime;
-        if (!asOfUtcProvided)
-        {
-            referenceTime = _timeProvider.GetUtcNow();
-        }
-        else if (string.IsNullOrEmpty(asOfUtc) || !TryParseAsOfUtc(asOfUtc, out referenceTime))
-        {
-            ModelState.AddModelError(
-                nameof(asOfUtc),
-                "The 'asOfUtc' value must be a valid ISO 8601 date and time with an explicit offset ('Z' or '+/-HH:MM'), e.g. '2026-11-18T10:00:00Z'.");
-
-            return ValidationProblem(ModelState);
-        }
-
-        var items = await _repository.GetOverdueAsync(referenceTime, userIdFilter, cancellationToken);
+        var referenceTime = asOfUtc?.ToUniversalTime() ?? _timeProvider.GetUtcNow();
+        var items = await _repository.GetOverdueAsync(referenceTime, userId, cancellationToken);
 
         return Ok(items.Select(item => item.ToDto()).ToList());
-    }
-
-    /// <summary>
-    /// Verifies that <paramref name="value"/> is an ISO 8601 date and time with an explicit offset,
-    /// instead of relying on <see cref="DateTimeOffset"/> default parsing which would silently assume
-    /// the server's local time zone when the offset is omitted.
-    /// </summary>
-    private static bool TryParseAsOfUtc(string value, out DateTimeOffset result)
-    {
-        if (!AsOfUtcPattern.IsMatch(value))
-        {
-            result = default;
-            return false;
-        }
-
-        return DateTimeOffset.TryParse(
-            value,
-            CultureInfo.InvariantCulture,
-            DateTimeStyles.AllowWhiteSpaces,
-            out result);
     }
 
     /// <summary>Returns a single task by its identifier.</summary>
