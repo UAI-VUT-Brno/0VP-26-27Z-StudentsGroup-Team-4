@@ -90,13 +90,12 @@ public sealed class OptionsValidationStartupTests
         try
         {
             await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-                builder
-                    .RedirectLogsTo(Path.Combine(tempDirectory, "logs"))
-                    .ConfigureAppConfiguration((_, configuration) =>
-                        configuration.AddInMemoryCollection(new Dictionary<string, string?>
-                        {
-                            ["JsonPersistence:FilePath"] = Path.Combine(tempDirectory, "todos.json")
-                        })));
+                builder.ConfigureAppConfiguration((_, configuration) =>
+                    configuration.AddInMemoryCollection(new Dictionary<string, string?>
+                    {
+                        ["FileLogging:Directory"] = Path.Combine(tempDirectory, "logs"),
+                        ["JsonPersistence:FilePath"] = Path.Combine(tempDirectory, "todos.json")
+                    })));
 
             using var client = factory.CreateClient();
             using var response = await client.GetAsync("/health");
