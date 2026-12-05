@@ -6,15 +6,16 @@
 /// </summary>
 public interface IFileStorage
 {
-    /// <summary>Determines whether the specified file exists.</summary>
-    bool FileExists(string path);
-
     /// <summary>Asynchronously reads the entire file content into a string.</summary>
     Task<string> ReadAllTextAsync(string path, CancellationToken cancellationToken = default);
 
     /// <summary>Asynchronously writes the specified string content to a file, creating target directories if needed.</summary>
     Task WriteAllTextAsync(string path, string content, CancellationToken cancellationToken = default);
 
-    /// <summary>Copies an existing file to a new file; an existing destination file is never overwritten.</summary>
-    void Copy(string sourcePath, string destinationPath);
+    /// <summary>Asynchronously copies an existing file to a new file.</summary>
+    Task CopyAsync(
+        string sourcePath,
+        string destinationPath,
+        bool overwrite,
+        CancellationToken cancellationToken = default);
 }
