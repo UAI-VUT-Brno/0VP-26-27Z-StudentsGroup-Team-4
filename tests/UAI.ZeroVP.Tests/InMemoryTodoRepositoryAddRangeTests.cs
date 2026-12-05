@@ -179,29 +179,45 @@ public class InMemoryTodoRepositoryAddRangeTests
         const int batchSize = 10_000;
         var repository = CreateEmptyRepository();
         var batch = Enumerable.Range(0, batchSize).Select(index => CreateItem($"Task {index}")).ToArray();
-        using var start = new ManualResetEventSlim();
+        using var enumerationStarted = new ManualResetEventSlim();
+        using var readerObservedInFlight = new ManualResetEventSlim();
 
-        var writer = Task.Run(async () =>
+        IEnumerable<TodoItem> EnumerateBatch()
         {
-            start.Wait();
-            await repository.AddRangeAsync(batch);
-        });
+            enumerationStarted.Set();
+            Assert.True(
+                readerObservedInFlight.Wait(TimeSpan.FromSeconds(10)),
+                "Timed out waiting for concurrent reader to observe the repository while AddRangeAsync was in progress.");
+
+            foreach (var item in batch)
+            {
+                yield return item;
+            }
+        }
+
+        var writer = Task.Run(() => repository.AddRangeAsync(EnumerateBatch()));
         var reader = Task.Run(async () =>
         {
-            start.Wait();
+            Assert.True(
+                enumerationStarted.Wait(TimeSpan.FromSeconds(10)),
+                "Timed out waiting for AddRangeAsync to begin enumerating the batch.");
+
             var observedCounts = new List<int>();
-            while (!writer.IsCompleted)
+            do
             {
                 observedCounts.Add((await repository.GetAllAsync()).Count);
+                readerObservedInFlight.Set();
             }
+            while (!writer.IsCompleted);
 
             return observedCounts;
         });
 
-        start.Set();
         await writer;
         var counts = await reader;
 
+        Assert.NotEmpty(counts);
+        Assert.True(readerObservedInFlight.IsSet);
         Assert.All(counts, count => Assert.Contains(count, new[] { 0, batchSize }));
         Assert.Equal(batchSize, await repository.CountAsync());
     }
