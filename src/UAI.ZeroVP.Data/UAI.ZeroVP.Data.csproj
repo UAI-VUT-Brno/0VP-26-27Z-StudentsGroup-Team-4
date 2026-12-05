@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -6,6 +6,10 @@
     <Nullable>enable</Nullable>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="UAI.ZeroVP.Tests" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\UAI.ZeroVP.DTO\UAI.ZeroVP.DTO.csproj" />

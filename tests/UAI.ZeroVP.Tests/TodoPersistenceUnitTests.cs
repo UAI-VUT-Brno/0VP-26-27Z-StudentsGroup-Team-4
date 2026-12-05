@@ -85,32 +85,29 @@ public class TodoPersistenceUnitTests
         /// <summary>When set, <see cref="ReadAllTextAsync"/> throws it (simulates a locked or unreadable file).</summary>
         public Exception? ReadFailure { get; set; }
 
-        public TimeSpan CopyDelay { get; set; }
-
-        public async Task CopyAsync(
+        public Task CopyAsync(
             string sourcePath,
             string destinationPath,
             bool overwrite,
             CancellationToken cancellationToken = default)
         {
-            cancellationToken.ThrowIfCancellationRequested();
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return Task.FromCanceled(cancellationToken);
+            }
 
             if (CopyFailure is not null)
             {
-                throw CopyFailure;
+                return Task.FromException(CopyFailure);
             }
 
             if (!overwrite && Files.ContainsKey(destinationPath))
             {
-                throw new IOException($"File '{destinationPath}' already exists.");
-            }
-
-            if (CopyDelay > TimeSpan.Zero)
-            {
-                await Task.Delay(CopyDelay, cancellationToken);
+                return Task.FromException(new IOException($"File '{destinationPath}' already exists."));
             }
 
             Files[destinationPath] = Files[sourcePath];
+            return Task.CompletedTask;
         }
     }
 
