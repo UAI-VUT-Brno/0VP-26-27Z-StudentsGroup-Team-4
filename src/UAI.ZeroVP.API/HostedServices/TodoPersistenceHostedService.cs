@@ -113,6 +113,10 @@ public sealed class TodoPersistenceHostedService : IHostedLifecycleService
                 "Final task persistence timed out after {TimeoutSeconds:0.###} s during application shutdown; unsaved changes may be lost.",
                 timeout.TotalSeconds);
         }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error while persisting tasks during application shutdown.");
