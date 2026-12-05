@@ -129,7 +129,6 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     public Task<TodoUpdateResult> UpdateAsync(TodoItem item, int expectedVersion, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(item);
-        cancellationToken.ThrowIfCancellationRequested();
 
         while (true)
         {
