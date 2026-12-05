@@ -162,6 +162,15 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
                 toStore.Add(item.Clone());
             }
         }
+        catch (OperationCanceledException exception)
+        {
+            var token = exception.CancellationToken.IsCancellationRequested
+                ? exception.CancellationToken
+                : cancellationToken.IsCancellationRequested
+                    ? cancellationToken
+                    : new CancellationToken(canceled: true);
+            return Task.FromCanceled<IReadOnlyList<TodoItem>>(token);
+        }
         catch (Exception exception)
         {
             return Task.FromException<IReadOnlyList<TodoItem>>(exception);
