@@ -174,6 +174,34 @@ public class InMemoryTodoRepositoryAddRangeTests
     }
 
     [Fact]
+    public async Task AddRangeAsync_EnumerationThrowsOperationCanceledException_ReturnsCanceledTaskAndStoresNothing()
+    {
+        var repository = CreateEmptyRepository();
+        using var cts = new CancellationTokenSource();
+        var first = CreateItem("First");
+
+        IEnumerable<TodoItem> CancelDuringEnumeration()
+        {
+            yield return first;
+            cts.Cancel();
+            cts.Token.ThrowIfCancellationRequested();
+        }
+
+        Task<IReadOnlyList<TodoItem>>? task = null;
+        var call = Record.Exception(() =>
+        {
+            task = repository.AddRangeAsync(CancelDuringEnumeration());
+        });
+
+        Assert.Null(call);
+        Assert.True(task!.IsCanceled);
+        Assert.False(task.IsFaulted);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
+
+        Assert.Equal(0, await repository.CountAsync());
+    }
+
+    [Fact]
     public async Task AddRangeAsync_ConcurrentReadersNeverObserveAPartialBatch()
     {
         const int batchSize = 10_000;
