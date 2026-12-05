@@ -44,6 +44,25 @@ public sealed class AsOfUtcModelBinderTests
     }
 
     [Theory]
+    [InlineData("2026-11-18T10:00:00.12345678Z")]
+    [InlineData("2026-11-18T10:00:00.123456789Z")]
+    [InlineData("2026-11-18T10:00:00.123456789z")]
+    [InlineData("2026-11-18T12:00:00.123456789+02:00")]
+    [InlineData("2026-11-18T12:00:00.123456789+0200")]
+    public async Task BindModelAsync_EightOrNineFractionalDigits_TruncatesToSevenDigitsAndNormalizesToUtc(string value)
+    {
+        var bindingContext = CreateBindingContext(value);
+
+        await new AsOfUtcModelBinder().BindModelAsync(bindingContext);
+
+        Assert.True(bindingContext.Result.IsModelSet);
+        Assert.Equal(
+            new DateTimeOffset(2026, 11, 18, 10, 0, 0, TimeSpan.Zero).AddTicks(1_234_567),
+            Assert.IsType<DateTimeOffset>(bindingContext.Result.Model));
+        Assert.Empty(bindingContext.ModelState["asOfUtc"]!.Errors);
+    }
+
+    [Theory]
     [InlineData("")]
     [InlineData("2026-11-18T10:00:00")]
     [InlineData("2026-11-18T10:00:00Z\n")]
@@ -51,6 +70,7 @@ public sealed class AsOfUtcModelBinderTests
     [InlineData(" 2026-11-18T10:00:00Z")]
     [InlineData("2026-11-18T10:00:00+25:00")]
     [InlineData("2026-11-18T10:00:00 02:00")]
+    [InlineData("2026-11-18T10:00:00.1234567890Z")]
     public async Task BindModelAsync_InvalidValue_FailsAndAddsModelError(string value)
     {
         var bindingContext = CreateBindingContext(value);
