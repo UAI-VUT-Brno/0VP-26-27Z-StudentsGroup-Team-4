@@ -139,4 +139,44 @@ public class InMemoryTodoRepositoryWriteTests
         Assert.Null(call);
         await Assert.ThrowsAsync<ArgumentNullException>(() => task!);
     }
+
+    [Fact]
+    public async Task AddRangeAsync_NullInputs_ReturnFaultedTasks()
+    {
+        var repository = CreateEmptyRepository();
+
+        var nullCollectionTask = repository.AddRangeAsync(null!);
+        var nullItemTask = repository.AddRangeAsync([null!]);
+
+        Assert.True(nullCollectionTask.IsFaulted);
+        Assert.True(nullItemTask.IsFaulted);
+        await Assert.ThrowsAsync<ArgumentNullException>(() => nullCollectionTask);
+        await Assert.ThrowsAsync<ArgumentException>(() => nullItemTask);
+    }
+
+    [Fact]
+    public async Task AddAndAddRange_WhenPreCancelled_ReturnCanceledTasks()
+    {
+        var repository = CreateEmptyRepository();
+        using var cancellationSource = new CancellationTokenSource();
+        await cancellationSource.CancelAsync();
+
+        var addTask = repository.AddAsync(CreateItem(), cancellationSource.Token);
+        var addRangeTask = repository.AddRangeAsync([CreateItem()], cancellationSource.Token);
+
+        Assert.True(addTask.IsCanceled);
+        Assert.True(addRangeTask.IsCanceled);
+        Assert.Equal(0, await repository.CountAsync());
+    }
+
+    [Fact]
+    public async Task UpdateAsync_Null_ReturnsFaultedTask()
+    {
+        var repository = CreateEmptyRepository();
+
+        var updateTask = repository.UpdateAsync(null!, expectedVersion: 1);
+
+        Assert.True(updateTask.IsFaulted);
+        await Assert.ThrowsAsync<ArgumentNullException>(() => updateTask);
+    }
 }

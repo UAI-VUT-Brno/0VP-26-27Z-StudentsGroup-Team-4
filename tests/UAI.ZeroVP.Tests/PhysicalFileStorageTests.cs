@@ -86,6 +86,23 @@ public sealed class PhysicalFileStorageTests : IDisposable
     }
 
     [Fact]
+    public async Task OpenReadAsync_MissingFile_ThrowsFileNotFoundException()
+    {
+        await Assert.ThrowsAsync<FileNotFoundException>(() => _storage.OpenReadAsync(TodosPath));
+    }
+
+    [Fact]
+    public async Task OpenReadAsync_WhenPreCancelled_ThrowsOperationCanceledException()
+    {
+        await File.WriteAllTextAsync(TodosPath, "[]");
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => _storage.OpenReadAsync(TodosPath, cancelled.Token));
+    }
+
+    [Fact]
     public async Task CopyAsync_CopiesFileAndHonorsOverwrite()
     {
         var sourcePath = Path.Combine(_directory, "source.json");

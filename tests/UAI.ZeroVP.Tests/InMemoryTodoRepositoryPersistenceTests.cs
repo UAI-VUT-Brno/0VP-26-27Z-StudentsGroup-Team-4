@@ -147,6 +147,9 @@ public sealed class InMemoryTodoRepositoryPersistenceTests
             return Task.CompletedTask;
         }
 
+        public Task WriteAllTextAsync(string filePath, string fileContent, bool flushToDisk, CancellationToken cancellationToken = default) =>
+            WriteAllTextAsync(filePath, fileContent, cancellationToken);
+
         public async Task CopyAsync(
             string sourcePath,
             string destinationPath,

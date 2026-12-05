@@ -26,7 +26,8 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
     private SharedJsonFileTodoRepository Create(
         bool seed = false,
         ILogger<SharedJsonFileTodoRepository>? logger = null,
-        int lockTimeoutMilliseconds = 10_000) =>
+        int lockTimeoutMilliseconds = 10_000,
+        IFileStorage? fileStorage = null) =>
         new(
             new JsonPersistenceOptions
             {
@@ -37,7 +38,8 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
             },
             new InMemoryTodoOptions { SeedSampleData = seed },
             TimeProvider.System,
-            logger);
+            logger,
+            fileStorage);
 
     private static TodoItem NewItem(
         string title,
@@ -196,12 +198,117 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task InvalidNullInputs_ReturnFaultedTasks()
+    {
+        var repository = Create();
+
+        var addTask = repository.AddAsync(null!);
+        var addRangeTask = repository.AddRangeAsync(null!);
+        var addRangeItemTask = repository.AddRangeAsync([null!]);
+        var updateTask = repository.UpdateAsync(null!, expectedVersion: 1);
+
+        Assert.True(addTask.IsFaulted);
+        Assert.True(addRangeTask.IsFaulted);
+        Assert.True(addRangeItemTask.IsFaulted);
+        Assert.True(updateTask.IsFaulted);
+        await Assert.ThrowsAsync<ArgumentNullException>(() => addTask);
+        await Assert.ThrowsAsync<ArgumentNullException>(() => addRangeTask);
+        await Assert.ThrowsAsync<ArgumentException>(() => addRangeItemTask);
+        await Assert.ThrowsAsync<ArgumentNullException>(() => updateTask);
+    }
+
+    [Fact]
     public async Task MissingFile_StartsEmpty_AndReadingDoesNotCreateIt()
     {
         var repository = Create();
 
         Assert.Equal(0, await repository.CountAsync());
         Assert.False(File.Exists(FilePath));
+    }
+
+    [Fact]
+    public async Task RepositoryUsesInjectedFileStorageForReadsAndWrites()
+    {
+        var storage = new RecordingFileStorage();
+        var repository = Create(fileStorage: storage);
+
+        await repository.AddAsync(NewItem("stored through abstraction"));
+        Assert.Equal(1, await repository.CountAsync());
+
+        Assert.Equal(2, storage.ReadCount);
+        Assert.Equal(1, storage.WriteCount);
+        Assert.True(storage.LastFlushToDisk);
+    }
+
+    [Fact]
+    public async Task CorruptedFile_IsBackedUpThroughInjectedFileStorage()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+        await File.WriteAllTextAsync(FilePath, "<<<not json>>>");
+        var storage = new RecordingFileStorage();
+
+        Assert.Equal(0, await Create(fileStorage: storage).CountAsync());
+
+        Assert.Equal(1, storage.CopyCount);
+    }
+
+    [Fact]
+    public async Task CorruptedFile_WhenBackupIsCancelled_IsBackedUpByTheNextOperation()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+        await File.WriteAllTextAsync(FilePath, "<<<not json>>>");
+        var storage = new RecordingFileStorage { CancelNextCopy = true };
+        var repository = Create(fileStorage: storage);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => repository.CountAsync());
+        await repository.AddAsync(NewItem("after cancelled backup"));
+
+        Assert.Equal(2, storage.CopyCount);
+        var backup = Assert.Single(Directory.GetFiles(Path.GetDirectoryName(FilePath)!, "todos.json.corrupt-*"));
+        Assert.Equal("<<<not json>>>", await File.ReadAllTextAsync(backup));
+    }
+
+    [Fact]
+    public async Task FileWithUtf8Bom_IsLoaded()
+    {
+        await Create().AddAsync(NewItem("with BOM"));
+        var json = await File.ReadAllBytesAsync(FilePath);
+        await File.WriteAllBytesAsync(FilePath, [0xEF, 0xBB, 0xBF, .. json]);
+
+        var item = Assert.Single(await Create().GetAllAsync());
+
+        Assert.Equal("with BOM", item.Title);
+    }
+
+    [Theory]
+    [InlineData(false, "")]
+    [InlineData(false, " \t\r\n")]
+    [InlineData(true, "")]
+    [InlineData(true, " \r\n")]
+    public async Task BlankFile_IsNotReportedAsCorrupted(bool withBom, string content)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+        byte[] bom = withBom ? [0xEF, 0xBB, 0xBF] : [];
+        await File.WriteAllBytesAsync(FilePath, [.. bom, .. System.Text.Encoding.UTF8.GetBytes(content)]);
+        var storage = new RecordingFileStorage();
+
+        Assert.Equal(0, await Create(fileStorage: storage).CountAsync());
+
+        Assert.Equal(0, storage.CopyCount);
+    }
+
+    [Theory]
+    [InlineData("", 0)]
+    [InlineData("x", 1)]
+    public async Task LongWhitespaceFile_IsCheckedToTheEnd(string suffix, int expectedBackups)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+        await File.WriteAllTextAsync(FilePath, new string(' ', 10_000) + suffix);
+        var storage = new RecordingFileStorage();
+
+        Assert.Equal(0, await Create(fileStorage: storage).CountAsync());
+
+        Assert.Equal(expectedBackups, storage.CopyCount);
     }
 
     [Fact]
@@ -464,12 +571,78 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
 
         public bool IsEnabled(LogLevel logLevel) => true;
 
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter)
         {
             lock (_lock)
             {
                 _entries.Add((logLevel, formatter(state, exception)));
             }
+        }
+    }
+
+    private sealed class RecordingFileStorage : IFileStorage
+    {
+        private readonly PhysicalFileStorage _physical = new();
+
+        public int ReadCount { get; private set; }
+
+        public int WriteCount { get; private set; }
+
+        public int CopyCount { get; private set; }
+
+        public bool? LastFlushToDisk { get; private set; }
+
+        public bool CancelNextCopy { get; set; }
+
+        public Task<string> ReadAllTextAsync(string path, CancellationToken cancellationToken = default)
+        {
+            ReadCount++;
+            return _physical.ReadAllTextAsync(path, cancellationToken);
+        }
+
+        public Task<Stream> OpenReadAsync(string path, CancellationToken cancellationToken = default)
+        {
+            ReadCount++;
+            return _physical.OpenReadAsync(path, cancellationToken);
+        }
+
+        public Task WriteAllTextAsync(string path, string content, CancellationToken cancellationToken = default)
+        {
+            WriteCount++;
+            return _physical.WriteAllTextAsync(path, content, cancellationToken);
+        }
+
+        public Task WriteAllTextAsync(
+            string path,
+            string content,
+            bool flushToDisk,
+            CancellationToken cancellationToken = default)
+        {
+            WriteCount++;
+            LastFlushToDisk = flushToDisk;
+            return _physical.WriteAllTextAsync(path, content, flushToDisk, cancellationToken);
+        }
+
+        public Task CopyAsync(
+            string sourcePath,
+            string destinationPath,
+            bool overwrite,
+            CancellationToken cancellationToken = default)
+        {
+            CopyCount++;
+
+            if (CancelNextCopy)
+            {
+                CancelNextCopy = false;
+                return Task.FromException(new OperationCanceledException());
+            }
+
+            return _physical.CopyAsync(sourcePath, destinationPath, overwrite, cancellationToken);
         }
     }
 }

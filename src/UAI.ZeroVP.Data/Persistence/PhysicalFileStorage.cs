@@ -33,19 +33,42 @@ public sealed class PhysicalFileStorage : IFileStorage
     public Task<string> ReadAllTextAsync(string path, CancellationToken cancellationToken = default) =>
         File.ReadAllTextAsync(path, cancellationToken);
 
+    /// <inheritdoc />
+    public Task<Stream> OpenReadAsync(string path, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        Stream stream = new FileStream(
+            path,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.Read,
+            bufferSize: 4096,
+            FileOptions.Asynchronous | FileOptions.SequentialScan);
+
+        return Task.FromResult(stream);
+    }
+
     /// <summary>
     /// Atomically replaces <paramref name="path"/> with <paramref name="content"/> (UTF-8 without BOM).
     /// <para>
     /// The content is written to a temporary file in the same directory and moved over the target with
-    /// <see cref="File.Move(string, string, bool)"/>. The stream uses
-    /// <see cref="FileOptions.Asynchronous"/> | <see cref="FileOptions.WriteThrough"/>
-    /// (<c>FILE_FLAG_WRITE_THROUGH</c> on Windows, <c>O_SYNC</c> on Unix) instead of a synchronous
-    /// <c>Flush(flushToDisk: true)</c> call so writes bypass lazy OS page caching without a separate
-    /// blocking flush call; on Unix, .NET still emulates async file I/O on the thread pool and
-    /// write-through per write has different device-cache guarantees than an explicit <c>fsync</c>/<c>FlushFileBuffers</c>.
+    /// <see cref="File.Move(string, string, bool)"/>. The stream uses <see cref="FileOptions.Asynchronous"/>
+    /// and, when requested, <see cref="FileOptions.WriteThrough"/> (<c>FILE_FLAG_WRITE_THROUGH</c> on Windows,
+    /// <c>O_SYNC</c> on Unix) so disk writes do not require a separate blocking flush call. On Unix, .NET
+    /// still emulates async file I/O on the thread pool, and write-through per write has different
+    /// device-cache guarantees than an explicit <c>fsync</c>/<c>FlushFileBuffers</c>.
     /// </para>
     /// </summary>
-    public async Task WriteAllTextAsync(string path, string content, CancellationToken cancellationToken = default)
+    public Task WriteAllTextAsync(string path, string content, CancellationToken cancellationToken = default) =>
+        WriteAllTextAsync(path, content, flushToDisk: true, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task WriteAllTextAsync(
+        string path,
+        string content,
+        bool flushToDisk,
+        CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -59,7 +82,7 @@ public sealed class PhysicalFileStorage : IFileStorage
                 FileAccess.Write,
                 FileShare.None,
                 bufferSize: 4096,
-                FileOptions.Asynchronous | FileOptions.WriteThrough);
+                FileOptions.Asynchronous | (flushToDisk ? FileOptions.WriteThrough : FileOptions.None));
             await using (stream.ConfigureAwait(false))
             {
                 var writer = new StreamWriter(stream, Utf8WithoutBom);
