@@ -146,6 +146,27 @@ public sealed class JsonFileLoggerProviderTests
     }
 
     [Fact]
+    public async Task DisposeAsync_FlushesAllQueuedEntries()
+    {
+        using var temp = new TempDir();
+        var provider = new JsonFileLoggerProvider(
+            new FileLoggingOptions { Directory = temp.FullPath },
+            temp.FullPath);
+        var logger = provider.CreateLogger("Test.AsyncDispose");
+
+        for (var index = 0; index < 100; index++)
+        {
+            logger.LogInformation("entry {Index}", index);
+        }
+
+        await provider.DisposeAsync();
+
+        var entries = LogFiles.ReadEntries(temp.FullPath);
+        Assert.Equal(100, entries.Count);
+        Assert.Equal(Enumerable.Range(0, 100), entries.Select(entry => entry.Props().GetProperty("Index").GetInt32()));
+    }
+
+    [Fact]
     public void ParallelWriters_ProduceOnlyValidIntactLines()
     {
         using var harness = new LogHarness();
@@ -216,5 +237,224 @@ public sealed class JsonFileLoggerProviderTests
         });
 
         Assert.Null(exception);
+    }
+
+    [Fact]
+    public async Task WriterOpenFailure_RetainsDequeuedEntriesUntilRetrySucceeds()
+    {
+        using var temp = new TempDir();
+        var blocker = Path.Combine(temp.FullPath, "blocker");
+        File.WriteAllText(blocker, "file blocking the log directory");
+        var clock = new RetryObservingTimeProvider(DateTimeOffset.UtcNow);
+        var provider = new JsonFileLoggerProvider(
+            new FileLoggingOptions { Directory = Path.Combine(blocker, "logs") },
+            temp.FullPath,
+            clock);
+        var logger = provider.CreateLogger("Test.OpenRetry");
+
+        logger.LogInformation("retained {Index}", 1);
+        logger.LogInformation("retained {Index}", 2);
+
+        await clock.SecondWriterAttempt.WaitAsync(TimeSpan.FromSeconds(5));
+        File.Delete(blocker);
+        Directory.CreateDirectory(blocker);
+        clock.ReleaseSecondWriterAttempt();
+        await provider.DisposeAsync();
+
+        var entries = LogFiles.ReadEntries(Path.Combine(blocker, "logs"));
+        Assert.Equal(new[] { 1, 2 }, entries.Select(entry => entry.Props().GetProperty("Index").GetInt32()));
+    }
+
+    private sealed class RetryObservingTimeProvider : TimeProvider
+    {
+        private readonly DateTimeOffset _now;
+        private readonly int _testThreadId = Environment.CurrentManagedThreadId;
+        private readonly TaskCompletionSource<bool> _secondWriterAttempt = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly ManualResetEventSlim _releaseSecondWriterAttempt = new(initialState: false);
+        private int _writerAttempts;
+
+        public RetryObservingTimeProvider(DateTimeOffset now) => _now = now;
+
+        public Task SecondWriterAttempt => _secondWriterAttempt.Task;
+
+        public void ReleaseSecondWriterAttempt() => _releaseSecondWriterAttempt.Set();
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            if (Environment.CurrentManagedThreadId != _testThreadId &&
+                Interlocked.Increment(ref _writerAttempts) == 2)
+            {
+                _secondWriterAttempt.TrySetResult(true);
+                _releaseSecondWriterAttempt.Wait();
+            }
+
+            return _now;
+        }
+    }
+
+    [Fact]
+    public async Task DisposeAsync_CompletesWithinShutdownTimeout_WhenDirectoryIsUnwritable()
+    {
+        using var temp = new TempDir();
+        var blocker = Path.Combine(temp.FullPath, "blocker");
+        File.WriteAllText(blocker, "blocking-file");
+        var options = new FileLoggingOptions { Directory = Path.Combine(blocker, "logs") };
+
+        await using var provider = new JsonFileLoggerProvider(options, temp.FullPath);
+        provider.CreateLogger("T").LogInformation("cannot write");
+
+        await provider.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task FlushFailure_RetainsPendingEntries_AndWritesThemOnRetry()
+    {
+        using var temp = new TempDir();
+        var options = new FileLoggingOptions { Directory = temp.FullPath };
+        var attempts = 0;
+
+        var provider = new JsonFileLoggerProvider(
+            options,
+            temp.FullPath,
+            timeProvider: null,
+            instanceId: null,
+            writerFactory: path =>
+            {
+                if (Interlocked.Increment(ref attempts) == 1)
+                {
+                    return new StreamWriter(new FailingFlushStream(), new System.Text.UTF8Encoding(false))
+                    {
+                        NewLine = "\n"
+                    };
+                }
+
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                var stream = new FileStream(
+                    path,
+                    FileMode.Append,
+                    FileAccess.Write,
+                    FileShare.ReadWrite,
+                    bufferSize: 4096,
+                    FileOptions.Asynchronous);
+
+                return new StreamWriter(stream, new System.Text.UTF8Encoding(false))
+                {
+                    NewLine = "\n"
+                };
+            });
+
+        var logger = provider.CreateLogger("T");
+        logger.LogInformation("first");
+        logger.LogInformation("second");
+
+        await provider.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.True(attempts >= 2);
+        var entries = LogFiles.ReadEntries(temp.FullPath);
+        Assert.Equal(2, entries.Count);
+        Assert.Equal("first", entries[0].GetProperty("message").GetString());
+        Assert.Equal("second", entries[1].GetProperty("message").GetString());
+    }
+
+    [Fact]
+    public async Task WriteLoop_DoesNotSwallowOperationCanceledException()
+    {
+        using var temp = new TempDir();
+        var options = new FileLoggingOptions { Directory = temp.FullPath };
+        var provider = new JsonFileLoggerProvider(
+            options,
+            temp.FullPath,
+            timeProvider: null,
+            instanceId: null,
+            writerFactory: _ => throw new OperationCanceledException("Simulated cancellation."));
+
+        provider.CreateLogger("T").LogInformation("canceled");
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            async () => await provider.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    public async Task PersistentWriteFailure_KeepsBacklogBoundedAndContinuesDropping()
+    {
+        using var temp = new TempDir();
+        using var firstAttemptStarted = new ManualResetEventSlim(false);
+        using var secondAttemptStarted = new ManualResetEventSlim(false);
+        var attempts = 0;
+
+        var options = new FileLoggingOptions
+        {
+            Directory = temp.FullPath,
+            QueueCapacity = 2
+        };
+
+        var provider = new JsonFileLoggerProvider(
+            options,
+            temp.FullPath,
+            timeProvider: null,
+            instanceId: null,
+            writerFactory: _ =>
+            {
+                var current = Interlocked.Increment(ref attempts);
+                if (current == 1)
+                {
+                    firstAttemptStarted.Set();
+                }
+                else if (current == 2)
+                {
+                    secondAttemptStarted.Set();
+                }
+
+                throw new IOException("Simulated persistent disk failure.");
+            });
+
+        var logger = provider.CreateLogger("T");
+        logger.LogInformation("seed");
+        Assert.True(firstAttemptStarted.Wait(TimeSpan.FromSeconds(5)));
+
+        for (var i = 0; i < 5; i++)
+        {
+            logger.LogInformation("burst-1-{Index}", i);
+        }
+
+        Assert.True(secondAttemptStarted.Wait(TimeSpan.FromSeconds(5)));
+
+        for (var i = 0; i < 5; i++)
+        {
+            logger.LogInformation("burst-2-{Index}", i);
+        }
+
+        Assert.True(provider.DroppedCount >= 8);
+        await provider.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    private sealed class FailingFlushStream : Stream
+    {
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => 0;
+        public override long Position { get => 0; set => throw new NotSupportedException(); }
+
+        public override void Flush() => throw new IOException("Simulated flush failure.");
+
+        public override Task FlushAsync(CancellationToken cancellationToken) =>
+            Task.FromException(new IOException("Simulated flush failure."));
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+        }
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) =>
+            ValueTask.CompletedTask;
+
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
     }
 }

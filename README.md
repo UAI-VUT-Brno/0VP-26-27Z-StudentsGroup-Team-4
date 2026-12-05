@@ -284,6 +284,7 @@ Aplikace zapisuje do trvalého logu start a zastavení, každý HTTP požadavek 
 identifikací události, výsledkem a případným popisem chyby. Záznamy jsou JSON Lines v denních souborech
 `logs/zerovp-yyyyMMdd.log` (při souběžném běhu více instancí `zerovp-{instanceId}-yyyyMMdd.log`,
 viz [Více instancí na localhostu](#více-instancí-na-localhostu)). Podrobnosti, katalog událostí a příklady jsou v [docs/logging.md](docs/logging.md).
+Vlastnosti logů zapisují konečné hodnoty `float` jako JSON čísla a `DateTimeOffset` jako řetězce ISO 8601.
 
 ## MCP server (read-only, local development only)
 

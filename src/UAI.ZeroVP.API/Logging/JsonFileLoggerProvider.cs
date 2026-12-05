@@ -1,4 +1,5 @@
-﻿using System.Globalization;
+﻿using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
@@ -10,12 +11,12 @@ namespace UAI.ZeroVP.API.Logging;
 /// <para>
 /// Disk I/O is handled by a single background worker: requests only enqueue a formatted line
 /// and return immediately, so a slow disk never stalls the API. On application shutdown
-/// (<see cref="Dispose"/>), the queue is drained so even the final <c>ApplicationStopped</c>
-/// event is persisted.
+/// (<see cref="Dispose"/> or <see cref="DisposeAsync"/>), the queue is drained so even the final
+/// <c>ApplicationStopped</c> event is persisted.
 /// </para>
 /// <para>
 /// Write failures (full disk, missing permissions) never crash the application -
-/// they are written to stderr and writing is retried on the next batch.
+/// they are written to stderr and writing is retried with bounded backoff.
 /// </para>
 /// <para>
 /// When the queue is full (the disk cannot keep up), new entries are dropped so requests do not wait.
@@ -25,15 +26,19 @@ namespace UAI.ZeroVP.API.Logging;
 /// </para>
 /// </summary>
 [ProviderAlias("JsonFile")]
-public sealed class JsonFileLoggerProvider : ILoggerProvider
+public sealed class JsonFileLoggerProvider : ILoggerProvider, IAsyncDisposable
 {
     private const string Category = "UAI.ZeroVP.API.Logging.JsonFileLoggerProvider";
     private static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(5);
+    private const int InitialRetryDelayMilliseconds = 100;
+    private const int MaximumRetryDelayMilliseconds = 1_000;
+    private const int MaxShutdownRetryAttempts = 3;
 
     private readonly FileLoggingOptions _options;
     private readonly string _directory;
     private readonly string _filePrefix;
     private readonly TimeProvider _timeProvider;
+    private readonly Func<string, StreamWriter>? _writerFactory;
     private readonly Channel<string> _queue;
     private readonly Task _writerTask;
     private int _disposed;
@@ -52,11 +57,22 @@ public sealed class JsonFileLoggerProvider : ILoggerProvider
         string contentRootPath,
         TimeProvider? timeProvider = null,
         string? instanceId = null)
+        : this(options, contentRootPath, timeProvider, instanceId, writerFactory: null)
+    {
+    }
+
+    internal JsonFileLoggerProvider(
+        FileLoggingOptions options,
+        string contentRootPath,
+        TimeProvider? timeProvider,
+        string? instanceId,
+        Func<string, StreamWriter>? writerFactory)
     {
         _options = options;
         _directory = Path.GetFullPath(options.Directory, contentRootPath);
         _filePrefix = LogFileNaming.BuildPrefix(options.FileNamePrefix, instanceId, options.IncludeInstanceId);
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _writerFactory = writerFactory;
 
         // DropWrite: when full, the new entry is dropped yet TryWrite still returns true.
         // Drops are therefore tracked via the itemDropped callback.
@@ -77,13 +93,7 @@ public sealed class JsonFileLoggerProvider : ILoggerProvider
     /// <inheritdoc />
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 1)
-        {
-            return;
-        }
-
-        // Complete the channel and wait for the writer to flush remaining entries and close the file.
-        _queue.Writer.TryComplete();
+        CompleteQueue();
 
         var finished = true;
 
@@ -102,12 +112,29 @@ public sealed class JsonFileLoggerProvider : ILoggerProvider
                 $"[JsonFileLogger] Flushing remaining queued entries did not finish within {ShutdownTimeout.TotalSeconds:0} s; remaining entries may have been lost.");
         }
 
-        // Dropped entries that the writer did not manage to report to the file.
-        var unreported = Interlocked.Exchange(ref _unreportedDropCount, 0);
-        if (unreported > 0)
+        ReportUnwrittenDrops();
+    }
+
+    /// <summary>Completes the queue and asynchronously waits for queued entries to be flushed within the shutdown timeout.</summary>
+    public async ValueTask DisposeAsync()
+    {
+        CompleteQueue();
+
+        try
         {
-            Console.Error.WriteLine(DropMessage(unreported));
+            await _writerTask.WaitAsync(ShutdownTimeout).ConfigureAwait(false);
         }
+        catch (TimeoutException)
+        {
+            Console.Error.WriteLine(
+                $"[JsonFileLogger] Flushing remaining queued entries did not finish within {ShutdownTimeout.TotalSeconds:0} s; remaining entries may have been lost.");
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // Writer failure was already reported to stderr.
+        }
+
+        ReportUnwrittenDrops();
     }
 
     /// <summary>Total number of entries dropped due to a full queue.</summary>
@@ -124,45 +151,126 @@ public sealed class JsonFileLoggerProvider : ILoggerProvider
         Interlocked.Increment(ref _unreportedDropCount);
     }
 
+    private void CompleteQueue()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) == 0)
+        {
+            _queue.Writer.TryComplete();
+        }
+    }
+
+    private void ReportUnwrittenDrops()
+    {
+        var unreported = Interlocked.Exchange(ref _unreportedDropCount, 0);
+        if (unreported > 0)
+        {
+            Console.Error.WriteLine(DropMessage(unreported));
+        }
+    }
+
     private async Task WriteLoopAsync()
     {
         StreamWriter? writer = null;
         string? currentPath = null;
+        var pending = new List<string>();
+        var retryDelayMilliseconds = InitialRetryDelayMilliseconds;
+        var shutdownRetryAttempts = 0;
+        long? shutdownStartedTimestamp = null;
 
         try
         {
-            while (await _queue.Reader.WaitToReadAsync().ConfigureAwait(false))
+            while (true)
             {
+                if (pending.Count == 0)
+                {
+                    var maxBatch = Math.Max(1, _options.QueueCapacity);
+                    while (pending.Count < maxBatch && _queue.Reader.TryRead(out var queuedLine))
+                    {
+                        pending.Add(queuedLine);
+                    }
+
+                    if (pending.Count == 0)
+                    {
+                        if (!await _queue.Reader.WaitToReadAsync().ConfigureAwait(false))
+                        {
+                            break;
+                        }
+
+                        continue;
+                    }
+                }
+
                 try
                 {
-                    while (_queue.Reader.TryRead(out var line))
+                    var unconfirmedCount = 0;
+
+                    while (unconfirmedCount < pending.Count)
                     {
                         var path = GetFilePath();
 
-                        // New day (or first entry): roll over to a new file and enforce retention.
-                        if (!string.Equals(path, currentPath, StringComparison.Ordinal))
+                        // New day (or first entry): flush confirmed lines on the previous file, roll over, and enforce retention.
+                        if (writer is null || !string.Equals(path, currentPath, StringComparison.Ordinal))
                         {
-                            writer?.Dispose();
-                            writer = null;
-                            writer = OpenWriter(path);
+                            if (writer is not null)
+                            {
+                                await writer.FlushAsync().ConfigureAwait(false);
+                                if (unconfirmedCount > 0)
+                                {
+                                    pending.RemoveRange(0, unconfirmedCount);
+                                    unconfirmedCount = 0;
+                                }
+
+                                await writer.DisposeAsync().ConfigureAwait(false);
+                                writer = null;
+                            }
+
+                            writer = (_writerFactory ?? OpenWriter)(path);
                             currentPath = path;
                             ApplyRetention();
                         }
 
-                        writer!.WriteLine(line);
+                        await writer.WriteLineAsync(pending[unconfirmedCount].AsMemory()).ConfigureAwait(false);
+                        unconfirmedCount++;
                     }
 
-                    ReportDrops(writer);
+                    if (writer is not null)
+                    {
+                        // Flush once per batch and remove from pending only after the flush succeeds.
+                        await writer.FlushAsync().ConfigureAwait(false);
+                        if (unconfirmedCount > 0)
+                        {
+                            pending.RemoveRange(0, unconfirmedCount);
+                        }
 
-                    // Flush once per batch so entries reach disk immediately rather than on file close.
-                    writer?.Flush();
+                        await ReportDropsAsync(writer).ConfigureAwait(false);
+                    }
+
+                    retryDelayMilliseconds = InitialRetryDelayMilliseconds;
                 }
-                catch (Exception exception)
+                catch (Exception exception) when (exception is not OperationCanceledException)
                 {
                     ReportFailure(exception);
-                    writer?.Dispose();
+                    await CloseWriterAsync(writer).ConfigureAwait(false);
                     writer = null;
-                    currentPath = null; // next batch will try to reopen the file
+                    currentPath = null;
+
+                    if (Volatile.Read(ref _disposed) == 1)
+                    {
+                        shutdownStartedTimestamp ??= Stopwatch.GetTimestamp();
+                        shutdownRetryAttempts++;
+                        if (shutdownRetryAttempts >= MaxShutdownRetryAttempts ||
+                            Stopwatch.GetElapsedTime(shutdownStartedTimestamp.Value) >= ShutdownTimeout)
+                        {
+                            break;
+                        }
+                    }
+
+                    var delayMilliseconds = Volatile.Read(ref _disposed) == 1
+                        ? InitialRetryDelayMilliseconds
+                        : retryDelayMilliseconds;
+
+                    await Task.Delay(delayMilliseconds).ConfigureAwait(false);
+                    retryDelayMilliseconds = Math.Min(retryDelayMilliseconds * 2, MaximumRetryDelayMilliseconds);
                 }
             }
         }
@@ -170,21 +278,29 @@ public sealed class JsonFileLoggerProvider : ILoggerProvider
         {
             try
             {
-                ReportDrops(writer);
-                writer?.Flush();
+                if (writer is not null)
+                {
+                    await ReportDropsAsync(writer).ConfigureAwait(false);
+                }
             }
-            catch (Exception exception)
+            catch (Exception exception) when (exception is not OperationCanceledException)
             {
                 ReportFailure(exception);
             }
 
-            writer?.Dispose();
+            await CloseWriterAsync(writer).ConfigureAwait(false);
+
+            if (pending.Count > 0)
+            {
+                Console.Error.WriteLine(
+                    $"[JsonFileLogger] Discarded {pending.Count} queued entries after persistent write failures during shutdown.");
+            }
         }
     }
 
     // Writes a warning to the log file (and stderr) about entries dropped since the last report.
     // If no file is open yet, the count waits for the next batch or is reported by Dispose to stderr.
-    private void ReportDrops(StreamWriter? writer)
+    private async Task ReportDropsAsync(StreamWriter? writer)
     {
         if (writer is null || Interlocked.Read(ref _unreportedDropCount) == 0)
         {
@@ -198,16 +314,27 @@ public sealed class JsonFileLoggerProvider : ILoggerProvider
         }
 
         var message = DropMessage(dropped);
-        var state = new StructuredLogState(message).With("DroppedCount", dropped);
+        KeyValuePair<string, object?>[] state = [new("DroppedCount", dropped)];
 
-        writer.WriteLine(JsonLogEntryFormatter.Format(
+        var line = JsonLogEntryFormatter.Format(
             _timeProvider.GetUtcNow(),
             Category,
             LogLevel.Warning,
             LogEvents.LogEntriesDropped,
             state,
             exception: null,
-            message));
+            message);
+
+        try
+        {
+            await writer.WriteLineAsync(line.AsMemory()).ConfigureAwait(false);
+            await writer.FlushAsync().ConfigureAwait(false);
+        }
+        catch
+        {
+            Interlocked.Add(ref _unreportedDropCount, dropped);
+            throw;
+        }
 
         Console.Error.WriteLine(message);
     }
@@ -226,7 +353,13 @@ public sealed class JsonFileLoggerProvider : ILoggerProvider
         Directory.CreateDirectory(_directory);
 
         // FileShare.ReadWrite: allows reading the file (tail -f, editor) while the app is running.
-        var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+        var stream = new FileStream(
+            path,
+            FileMode.Append,
+            FileAccess.Write,
+            FileShare.ReadWrite,
+            bufferSize: 4096,
+            FileOptions.Asynchronous);
 
         return new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false))
         {
@@ -264,7 +397,24 @@ public sealed class JsonFileLoggerProvider : ILoggerProvider
                 }
             }
         }
-        catch (Exception exception)
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            ReportFailure(exception);
+        }
+    }
+
+    private static async Task CloseWriterAsync(StreamWriter? writer)
+    {
+        if (writer is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await writer.DisposeAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
         {
             ReportFailure(exception);
         }
