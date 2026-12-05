@@ -139,6 +139,7 @@ public class WeeklyTodosApiTests : IClassFixture<WebApplicationFactory<Program>>
     [InlineData("""{"title":"A","repeatCount":3}""")]
     [InlineData("""{"title":"A","firstDueAtUtc":null,"repeatCount":3}""")]
     [InlineData("""{"title":"A","firstDueAtUtc":"not-a-date","repeatCount":3}""")]
+    [InlineData("""{"title":"A","firstDueAtUtc":"2026-11-02T09:00:00","repeatCount":3}""")]
     [InlineData("""{"title":"A","firstDueAtUtc":"2026-11-02T09:00:00Z"}""")]
     [InlineData("""{"title":"A","firstDueAtUtc":"2026-11-02T09:00:00Z","repeatCount":0}""")]
     [InlineData("""{"title":"A","firstDueAtUtc":"2026-11-02T09:00:00Z","repeatCount":-1}""")]

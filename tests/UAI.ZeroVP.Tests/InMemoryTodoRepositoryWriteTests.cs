@@ -115,7 +115,14 @@ public class InMemoryTodoRepositoryWriteTests
         var item = CreateItem();
         await repository.AddAsync(item);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => repository.AddAsync(item));
+        Task<TodoItem>? task = null;
+        var call = Record.Exception(() =>
+        {
+            task = repository.AddAsync(item);
+        });
+
+        Assert.Null(call);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => task!);
     }
 
     [Fact]
@@ -123,10 +130,14 @@ public class InMemoryTodoRepositoryWriteTests
     {
         var repository = CreateEmptyRepository();
 
-        var addTask = repository.AddAsync(null!);
+        Task<TodoItem>? task = null;
+        var call = Record.Exception(() =>
+        {
+            task = repository.AddAsync(null!);
+        });
 
-        Assert.True(addTask.IsFaulted);
-        await Assert.ThrowsAsync<ArgumentNullException>(() => addTask);
+        Assert.Null(call);
+        await Assert.ThrowsAsync<ArgumentNullException>(() => task!);
     }
 
     [Fact]

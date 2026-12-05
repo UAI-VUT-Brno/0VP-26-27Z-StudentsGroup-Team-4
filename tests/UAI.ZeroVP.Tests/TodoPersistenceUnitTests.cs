@@ -202,7 +202,7 @@ public class TodoPersistenceUnitTests
             fakeStorage,
             persistenceOptions);
 
-        Assert.Equal(4, await repoMissing.CountAsync());
+        Assert.Equal(0, await repoMissing.CountAsync());
         await repoMissing.LoadAsync();
         Assert.Equal(4, await repoMissing.CountAsync());
 
@@ -224,7 +224,7 @@ public class TodoPersistenceUnitTests
             fakeStorage,
             persistenceOptions);
 
-        Assert.Equal(4, await repoExisting.CountAsync());
+        Assert.Equal(0, await repoExisting.CountAsync());
         await repoExisting.LoadAsync();
 
         var loaded = await repoExisting.GetAllAsync();

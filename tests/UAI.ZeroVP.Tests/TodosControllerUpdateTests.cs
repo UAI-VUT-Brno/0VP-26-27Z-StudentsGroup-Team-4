@@ -70,6 +70,43 @@ public class TodosControllerUpdateTests
     }
 
     [Fact]
+    public async Task Update_DueAtUtcValueIsNormalizedAndPersisted()
+    {
+        var item = await _repository.AddAsync(CreateItem("Old"));
+        var dueAtUtc = new DateTimeOffset(2026, 1, 22, 11, 30, 0, TimeSpan.FromHours(2));
+
+        var result = await CreateController().Update(
+            item.Id,
+            new UpdateTodoItemRequest { Title = "New", Version = item.Version, DueAtUtc = dueAtUtc },
+            CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result.Result);
+        var dto = Assert.IsType<TodoItemDto>(ok.Value);
+        var expectedUtc = new DateTimeOffset(2026, 1, 22, 9, 30, 0, TimeSpan.Zero);
+        Assert.Equal(expectedUtc, dto.DueAtUtc);
+        Assert.Equal(expectedUtc, (await _repository.GetByIdAsync(item.Id))!.DueAtUtc);
+    }
+
+    [Fact]
+    public async Task Update_OmittedDueAtUtcClearsExistingDueDate()
+    {
+        var dueAtUtc = DateTimeOffset.UtcNow.AddDays(1);
+        var existingItem = CreateItem("Old");
+        existingItem.DueAtUtc = dueAtUtc;
+        var item = await _repository.AddAsync(existingItem);
+
+        var result = await CreateController().Update(
+            item.Id,
+            new UpdateTodoItemRequest { Title = "New", Version = item.Version },
+            CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result.Result);
+        var dto = Assert.IsType<TodoItemDto>(ok.Value);
+        Assert.Null(dto.DueAtUtc);
+        Assert.Null((await _repository.GetByIdAsync(item.Id))!.DueAtUtc);
+    }
+
+    [Fact]
     public async Task Update_StaleVersion_Returns409AndDoesNotChangeTheStoredTask()
     {
         var item = await _repository.AddAsync(CreateItem("Old"));

@@ -1,4 +1,6 @@
-﻿using Microsoft.Extensions.Logging;
+﻿using System.Text.Json;
+using Microsoft.Extensions.Logging;
+using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.Data.InMemory;
 using UAI.ZeroVP.Data.Persistence;
 
@@ -29,6 +31,31 @@ public sealed class InMemoryTodoRepositoryPersistenceTests
         Assert.Contains(logger.Entries, entry =>
             entry.Level == LogLevel.Information && entry.Message.Contains("was not found"));
         Assert.True(storage.Files.ContainsKey(path));
+    }
+
+    [Fact]
+    public async Task Constructor_WithPersistenceEnabled_DefersSeedingUntilLoadedDataIsKnown()
+    {
+        const string path = "todos.json";
+        var storedItem = new TodoItem
+        {
+            Id = Guid.NewGuid(),
+            Title = "Persisted task",
+            CreatedAtUtc = DateTimeOffset.UtcNow
+        };
+        var storage = new AsyncBackupFileStorage(path, JsonSerializer.Serialize(new[] { storedItem }));
+        var repository = new InMemoryTodoRepository(
+            new InMemoryTodoOptions { SeedSampleData = true },
+            TimeProvider.System,
+            storage,
+            new JsonPersistenceOptions { Enabled = true, FilePath = path });
+
+        Assert.Equal(0, await repository.CountAsync());
+
+        await repository.LoadAsync();
+
+        Assert.Equal(1, await repository.CountAsync());
+        Assert.Equal("Persisted task", (await repository.GetByIdAsync(storedItem.Id))!.Title);
     }
 
     [Fact]

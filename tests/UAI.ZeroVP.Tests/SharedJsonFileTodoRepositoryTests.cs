@@ -253,6 +253,22 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task CorruptedFile_WhenBackupIsCancelled_IsBackedUpByTheNextOperation()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+        await File.WriteAllTextAsync(FilePath, "<<<not json>>>");
+        var storage = new RecordingFileStorage { CancelNextCopy = true };
+        var repository = Create(fileStorage: storage);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => repository.CountAsync());
+        await repository.AddAsync(NewItem("after cancelled backup"));
+
+        Assert.Equal(2, storage.CopyCount);
+        var backup = Assert.Single(Directory.GetFiles(Path.GetDirectoryName(FilePath)!, "todos.json.corrupt-*"));
+        Assert.Equal("<<<not json>>>", await File.ReadAllTextAsync(backup));
+    }
+
+    [Fact]
     public async Task FileWithUtf8Bom_IsLoaded()
     {
         await Create().AddAsync(NewItem("with BOM"));
@@ -581,6 +597,8 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
 
         public bool? LastFlushToDisk { get; private set; }
 
+        public bool CancelNextCopy { get; set; }
+
         public Task<string> ReadAllTextAsync(string path, CancellationToken cancellationToken = default)
         {
             ReadCount++;
@@ -617,6 +635,13 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
             CancellationToken cancellationToken = default)
         {
             CopyCount++;
+
+            if (CancelNextCopy)
+            {
+                CancelNextCopy = false;
+                return Task.FromException(new OperationCanceledException());
+            }
+
             return _physical.CopyAsync(sourcePath, destinationPath, overwrite, cancellationToken);
         }
     }

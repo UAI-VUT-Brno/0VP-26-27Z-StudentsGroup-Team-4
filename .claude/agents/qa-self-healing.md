@@ -40,11 +40,12 @@ repository root; in the synchronized copies the same files live under
 | file write / edit, **only** under `src/` and `tests/` | ✅ | Apply fixes. |
 | `dotnet build UAI.ZeroVP.sln --configuration Release` | ✅ | Reproduce compiler diagnostics. |
 | `dotnet test ...` (exact form in §4, step 2) | ✅ | Run the suite. |
-| `dotnet format UAI.ZeroVP.sln --include <own changed files>` and the same with `--verify-no-changes` | ✅ (own files only) | Keep fixed files conformant with `.editorconfig`. |
+| `dotnet format UAI.ZeroVP.sln --include <own changed files>` (and with `--verify-no-changes`) | ✅ (own files only) | Keep fixed files conformant with `.editorconfig`. |
+| `dotnet format UAI.ZeroVP.sln --verify-no-changes` (optionally with `--no-restore`) | ✅ (read-only) | Verify whole-solution formatting without modifying any file. |
 | `git add <explicit paths under src/ or tests/>` | ✅ | Stage the files of one repair. |
 | `git commit -m "<message>" -- <paths>` | ✅ | One commit per repair, limited to the explicit paths of that repair; message per `repo-conventions.md` §2. |
 | `git status --porcelain --branch`, `git log -1 --format=%h` | ✅ (read-only) | Confirm branch, empty index, staged set and the sha of your commit. |
-| `dotnet format` without `--include` | ❌ | Would rewrite files outside the failure. |
+| `dotnet format` in fix mode without `--include` | ❌ | Would rewrite files outside the failure. |
 | `git add .` / `-A`, `git commit -a`, `git commit` without `-- <paths>` | ❌ | Could pull files outside your scope into a repair commit. |
 | `git checkout`, `git switch`, `git branch`, `git reset`, `git revert`, `git stash`, `git rebase`, `git commit --amend` | ❌ | No branch management and no rewriting of history: the repair history must stay auditable. |
 | `git push` | ❌ | Remote writes belong to Stage 4. |

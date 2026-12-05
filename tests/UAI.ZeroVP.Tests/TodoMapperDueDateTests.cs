@@ -4,7 +4,7 @@ using UAI.ZeroVP.DTO;
 
 namespace UAI.ZeroVP.Tests;
 
-/// <summary>The optional due date must survive every mapping step and must never be lost by an update.</summary>
+/// <summary>Verifies that <c>DueAtUtc</c> survives mapping, updates or clears under full-update <c>ApplyTo</c>, and is preserved by completion state changes.</summary>
 public class TodoMapperDueDateTests
 {
     private static readonly DateTimeOffset Now = new(2026, 1, 15, 12, 0, 0, TimeSpan.Zero);
@@ -43,14 +43,37 @@ public class TodoMapperDueDateTests
     }
 
     [Fact]
-    public void ApplyTo_UpdateRequest_KeepsExistingDueDate()
+    public void ApplyTo_UpdateRequestWithoutDueDate_ClearsExistingDueDate()
     {
         var entity = CreateEntity(Due);
         var request = new UpdateTodoItemRequest { Title = "B", IsCompleted = false };
 
         request.ApplyTo(entity, Now.AddDays(1));
 
-        Assert.Equal(Due, entity.DueAtUtc);
+        Assert.Null(entity.DueAtUtc);
+    }
+
+    [Fact]
+    public void ApplyTo_UpdateRequestWithNullDueDate_ClearsExistingDueDate()
+    {
+        var entity = CreateEntity(Due);
+        var request = new UpdateTodoItemRequest { Title = "B", DueAtUtc = null };
+
+        request.ApplyTo(entity, Now.AddDays(1));
+
+        Assert.Null(entity.DueAtUtc);
+    }
+
+    [Fact]
+    public void ApplyTo_UpdateRequestWithOffsetDueDate_NormalizesItToUtc()
+    {
+        var entity = CreateEntity(null);
+        var dueAtUtc = new DateTimeOffset(2026, 1, 22, 11, 30, 0, TimeSpan.FromHours(2));
+        var request = new UpdateTodoItemRequest { Title = "B", DueAtUtc = dueAtUtc };
+
+        request.ApplyTo(entity, Now.AddDays(1));
+
+        Assert.Equal(new DateTimeOffset(2026, 1, 22, 9, 30, 0, TimeSpan.Zero), entity.DueAtUtc);
     }
 
     [Fact]

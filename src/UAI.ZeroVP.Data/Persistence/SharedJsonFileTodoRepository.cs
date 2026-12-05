@@ -411,8 +411,6 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
             return;
         }
 
-        _reportedCorruptionStamp = stamp;
-
         var backup = $"{_filePath}.corrupt-{_timeProvider.GetUtcNow():yyyyMMddHHmmssfff}";
 
         try
@@ -434,6 +432,9 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
             "Shared storage file '{FilePath}' contains corrupted JSON. Starting with an empty state; a copy was saved to '{BackupPath}'.",
             _filePath,
             backup);
+
+        // Remember the file only after the backup attempt: a cancelled copy must be retried by the next operation.
+        _reportedCorruptionStamp = stamp;
     }
 
     private async Task WriteItemsAsync(IEnumerable<TodoItem> items, CancellationToken cancellationToken)

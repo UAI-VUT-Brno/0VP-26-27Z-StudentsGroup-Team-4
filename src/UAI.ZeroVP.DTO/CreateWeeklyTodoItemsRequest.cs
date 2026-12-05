@@ -1,4 +1,5 @@
 ﻿using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 
 namespace UAI.ZeroVP.DTO;
 
@@ -52,13 +53,14 @@ public sealed record CreateWeeklyTodoItemsRequest : IValidatableObject
     public string? UserId { get; init; }
 
     /// <summary>
-    /// Date and time of the first occurrence, in UTC. Required.
+    /// Date and time of the first occurrence, in UTC. Required and must include an explicit offset.
     /// <para>
     /// Nullable on purpose: a missing value must be distinguishable from a real date and be
     /// reported by <c>[Required]</c> instead of silently becoming <c>0001-01-01</c>.
     /// </para>
     /// </summary>
     [Required(ErrorMessage = "First due date (firstDueAtUtc) is required.")]
+    [JsonConverter(typeof(ExplicitOffsetDateTimeOffsetJsonConverter))]
     public DateTimeOffset? FirstDueAtUtc { get; init; }
 
     /// <summary>

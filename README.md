@@ -169,7 +169,7 @@ Port žádná část kódu nepředepisuje – určuje ho konfigurace (viz [Více
 | `GET` | `/api/todos/{id}` | Detail úkolu |
 | `POST` | `/api/todos` | Založení úkolu → `201 Created` + hlavička `Location` |
 | `POST` | `/api/todos/repeat` | Creates a weekly sequence of the same task (`repeatCount` + 1 tasks, seven days apart) → `201 Created` + list of tasks, see [docs/weekly-recurring-todos.md](docs/weekly-recurring-todos.md) |
-| `PUT` | `/api/todos/{id}` | Úplná aktualizace úkolu; vyžaduje `version` (optimistická souběžnost, viz níže) → jinak `400`/`409` |
+| `PUT` | `/api/todos/{id}` | Úplná aktualizace úkolu včetně volitelného `dueAtUtc` (vynechané nebo `null` termín smaže, zadaná hodnota vyžaduje explicitní offset `Z` nebo `±HH:MM`); vyžaduje `version` (optimistická souběžnost, viz níže) → jinak `400`/`409` |
 | `POST` | `/api/todos/{id}/complete` | Označení úkolu za dokončený (optimistická souběžnost, viz níže) |
 | `DELETE` | `/api/todos/{id}` | Smazání úkolu → `204 No Content` |
 | `GET` | `/api/info` | Identita instance (`instanceId`, `urls`, `port`), použité úložiště (`storage`), hostname, prostředí, doba běhu, počet úkolů |
@@ -332,7 +332,7 @@ odpovědi s JSON schématem:
 | Kód | Význam | Schéma odpovědi | Kde |
 |---|---|---|---|
 | `200` / `201` / `204` | úspěch | `TodoItemDto`, seznam `TodoItemDto`, `InstanceInfoDto`, nebo bez těla u `204` | podle endpointu |
-| `400` | neplatný vstup (validace těla včetně chybějící/neplatné `version`, špatná hodnota filtru `isCompleted`, nebo `asOfUtc` bez offsetu či v neplatném formátu) | `ValidationProblemDetails` | `POST`, `PUT`, `GET /api/todos`, `GET /api/todos/overdue`, `POST /api/todos/repeat` |
+| `400` | neplatný vstup (validace těla včetně chybějící/neplatné `version`, špatná hodnota filtru `isCompleted`, nebo `asOfUtc`/`dueAtUtc`/`firstDueAtUtc` bez offsetu či v neplatném formátu) | `ValidationProblemDetails` | `POST`, `PUT`, `GET /api/todos`, `GET /api/todos/overdue`, `POST /api/todos/repeat` |
 | `404` | úkol se zadaným `id` neexistuje | `ProblemDetails` | endpointy s `{id}` |
 | `409` | uložená verze úkolu (optimistická souběžnost, viz níže) se liší od verze v požadavku – úkol mezitím změnil někdo jiný | `ProblemDetails` | `PUT`, `POST /api/todos/{id}/complete` |
 | `500` | neočekávaná chyba serveru | `ProblemDetails` | všechny endpointy |
@@ -345,8 +345,8 @@ předvyplní v **Example Value** a při **Try it out**.
 Zatím slouží jen jako štítek a neověřuje se; počítá se s ním pro pozdější přihlašování.
 Filtr `?userId=` porovnává hodnotu bez ohledu na velikost písmen; prázdná hodnota
 `?userId=` nevrátí žádný úkol. `PUT` je úplná aktualizace: vynechané nebo prázdné
-`userId` úkol od uživatele odhlásí (nastaví se na `null`). Pro zachování stávajícího
-přiřazení je potřeba v těle požadavku poslat jeho aktuální hodnotu znovu.
+`userId` úkol od uživatele odhlásí (nastaví se na `null`) a vynechané nebo `null` `dueAtUtc` smaže termín splnění (zadané `dueAtUtc` i `firstDueAtUtc` v `POST /api/todos/repeat` vyžadují explicitní offset `Z` nebo `±HH:MM` a normalizují se do UTC). Pro zachování stávajícího
+přiřazení nebo termínu je potřeba v těle požadavku poslat jeho aktuální hodnotu znovu.
 
 #### Optimistická souběžnost (`version`)
 

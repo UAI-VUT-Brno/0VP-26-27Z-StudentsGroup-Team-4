@@ -18,10 +18,12 @@ namespace UAI.ZeroVP.Data.InMemory;
 public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
 {
     private readonly ConcurrentDictionary<Guid, TodoItem> _items = new();
+    private readonly object _itemsLock = new();
     private readonly TimeProvider _timeProvider;
     private readonly IFileStorage _fileStorage;
     private readonly JsonPersistenceOptions _persistenceOptions;
     private readonly ILogger<InMemoryTodoRepository> _logger;
+    private readonly bool _seedSampleData;
 
     // Set when the file could not be read on startup, or is corrupted and could not be backed up:
     // the file on disk is then the only copy of the data and SaveAsync must not overwrite it
@@ -48,35 +50,57 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
         _fileStorage = fileStorage ?? new PhysicalFileStorage();
         _persistenceOptions = persistenceOptions ?? new JsonPersistenceOptions { Enabled = false };
         _logger = logger ?? NullLogger<InMemoryTodoRepository>.Instance;
+        _seedSampleData = options?.SeedSampleData ?? true;
 
-        if (options?.SeedSampleData ?? true)
+        if (_seedSampleData && !_persistenceOptions.Enabled)
         {
             Seed();
         }
     }
 
     /// <inheritdoc />
+    /// <remarks>This in-memory query returns an already-completed task by design.</remarks>
     public Task<IReadOnlyList<TodoItem>> GetAllAsync(bool? isCompleted = null, string? userId = null, CancellationToken cancellationToken = default)
     {
-        cancellationToken.ThrowIfCancellationRequested();
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<IReadOnlyList<TodoItem>>(cancellationToken);
+        }
 
-        return Task.FromResult(_items.Values.QueryAll(isCompleted, userId));
+        lock (_itemsLock)
+        {
+            return Task.FromResult(_items.Values.QueryAll(isCompleted, userId));
+        }
     }
 
     /// <inheritdoc />
+    /// <remarks>This in-memory query returns an already-completed task by design.</remarks>
     public Task<IReadOnlyList<TodoItem>> GetOverdueAsync(DateTimeOffset asOfUtc, string? userId = null, CancellationToken cancellationToken = default)
     {
-        cancellationToken.ThrowIfCancellationRequested();
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<IReadOnlyList<TodoItem>>(cancellationToken);
+        }
 
-        return Task.FromResult(_items.Values.QueryOverdue(asOfUtc, userId));
+        lock (_itemsLock)
+        {
+            return Task.FromResult(_items.Values.QueryOverdue(asOfUtc, userId));
+        }
     }
 
     /// <inheritdoc />
+    /// <remarks>This in-memory lookup returns an already-completed task by design.</remarks>
     public Task<TodoItem?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        cancellationToken.ThrowIfCancellationRequested();
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<TodoItem?>(cancellationToken);
+        }
 
-        return Task.FromResult(_items.TryGetValue(id, out var item) ? item.Clone() : null);
+        lock (_itemsLock)
+        {
+            return Task.FromResult(_items.TryGetValue(id, out var item) ? item.Clone() : null);
+        }
     }
 
     /// <inheritdoc />
@@ -93,9 +117,13 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
         }
 
         var stored = item.Clone();
-        if (!_items.TryAdd(stored.Id, stored))
+        lock (_itemsLock)
         {
-            throw new InvalidOperationException($"A task with id {stored.Id} already exists.");
+            if (!_items.TryAdd(stored.Id, stored))
+            {
+                return Task.FromException<TodoItem>(
+                    new InvalidOperationException($"A task with id {stored.Id} already exists."));
+            }
         }
 
         return Task.FromResult(stored.Clone());
@@ -114,32 +142,61 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
             return Task.FromCanceled<IReadOnlyList<TodoItem>>(cancellationToken);
         }
 
-        List<TodoItem> toStore = [];
-        foreach (var item in items)
+        List<TodoItem> toStore;
+        try
         {
-            if (item is null)
+            toStore = [];
+            foreach (var item in items)
             {
-                return Task.FromException<IReadOnlyList<TodoItem>>(
-                    new ArgumentException("The batch must not contain null items.", nameof(items)));
-            }
-
-            toStore.Add(item.Clone());
-        }
-
-        var added = new List<TodoItem>(toStore.Count);
-        foreach (var item in toStore)
-        {
-            if (!_items.TryAdd(item.Id, item))
-            {
-                foreach (var addedItem in added)
+                if (cancellationToken.IsCancellationRequested)
                 {
-                    _items.TryRemove(new KeyValuePair<Guid, TodoItem>(addedItem.Id, addedItem));
+                    return Task.FromCanceled<IReadOnlyList<TodoItem>>(cancellationToken);
                 }
 
-                throw new InvalidOperationException($"A task with id {item.Id} already exists.");
+                if (item is null)
+                {
+                    return Task.FromException<IReadOnlyList<TodoItem>>(
+                        new ArgumentException("The batch must not contain null items.", nameof(items)));
+                }
+
+                toStore.Add(item.Clone());
+            }
+        }
+        catch (OperationCanceledException exception)
+        {
+            var token = exception.CancellationToken.IsCancellationRequested
+                ? exception.CancellationToken
+                : cancellationToken.IsCancellationRequested
+                    ? cancellationToken
+                    : new CancellationToken(canceled: true);
+            return Task.FromCanceled<IReadOnlyList<TodoItem>>(token);
+        }
+        catch (Exception exception)
+        {
+            return Task.FromException<IReadOnlyList<TodoItem>>(exception);
+        }
+
+        lock (_itemsLock)
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return Task.FromCanceled<IReadOnlyList<TodoItem>>(cancellationToken);
             }
 
-            added.Add(item);
+            var seenIds = new HashSet<Guid>();
+            foreach (var item in toStore)
+            {
+                if (_items.ContainsKey(item.Id) || !seenIds.Add(item.Id))
+                {
+                    return Task.FromException<IReadOnlyList<TodoItem>>(
+                        new InvalidOperationException($"A task with id {item.Id} already exists."));
+                }
+            }
+
+            foreach (var item in toStore)
+            {
+                _items.TryAdd(item.Id, item);
+            }
         }
 
         IReadOnlyList<TodoItem> result = toStore.Select(item => item.Clone()).ToList();
@@ -155,10 +212,13 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
             return Task.FromException<TodoUpdateResult>(new ArgumentNullException(nameof(item)));
         }
 
-        while (true)
+        if (cancellationToken.IsCancellationRequested)
         {
-            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromCanceled<TodoUpdateResult>(cancellationToken);
+        }
 
+        lock (_itemsLock)
+        {
             if (!_items.TryGetValue(item.Id, out var existing))
             {
                 return Task.FromResult(TodoUpdateResult.NotFound);
@@ -171,33 +231,38 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
 
             var replacement = item.Clone();
             replacement.Version = expectedVersion + 1;
+            _items[item.Id] = replacement;
 
-            // Compare-and-swap against the exact instance just read: if it still matches what is
-            // stored, the version check above is still valid and the write lands atomically. If
-            // another writer replaced it in between, TryUpdate fails and the loop re-checks the
-            // version against the now-current value instead of silently overwriting it
-            // ("last write wins", see issue 0VP-T4-F13).
-            if (_items.TryUpdate(item.Id, replacement, existing))
-            {
-                return Task.FromResult(TodoUpdateResult.Updated);
-            }
+            return Task.FromResult(TodoUpdateResult.Updated);
         }
     }
 
     /// <inheritdoc />
     public Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        cancellationToken.ThrowIfCancellationRequested();
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<bool>(cancellationToken);
+        }
 
-        return Task.FromResult(_items.TryRemove(id, out _));
+        lock (_itemsLock)
+        {
+            return Task.FromResult(_items.TryRemove(id, out _));
+        }
     }
 
     /// <inheritdoc />
     public Task<int> CountAsync(CancellationToken cancellationToken = default)
     {
-        cancellationToken.ThrowIfCancellationRequested();
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<int>(cancellationToken);
+        }
 
-        return Task.FromResult(_items.Count);
+        lock (_itemsLock)
+        {
+            return Task.FromResult(_items.Count);
+        }
     }
 
     /// <inheritdoc />
@@ -218,25 +283,31 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
             if (string.IsNullOrWhiteSpace(json))
             {
                 _logger.LogWarning("Persistent task storage file '{FilePath}' is empty. Initializing with empty state.", path);
-                _items.Clear();
+                lock (_itemsLock)
+                {
+                    _items.Clear();
+                }
+
                 return;
             }
 
             var loadedTasks = JsonSerializer.Deserialize<List<TodoItem?>>(json, JsonOptions);
-            _items.Clear();
-
             var skipped = 0;
-
-            foreach (var task in loadedTasks ?? [])
+            lock (_itemsLock)
             {
-                // Skip null entries in the JSON array while keeping all valid tasks.
-                if (task is null)
-                {
-                    skipped++;
-                    continue;
-                }
+                _items.Clear();
 
-                _items[task.Id] = task;
+                foreach (var task in loadedTasks ?? [])
+                {
+                    // Skip null entries in the JSON array while keeping all valid tasks.
+                    if (task is null)
+                    {
+                        skipped++;
+                        continue;
+                    }
+
+                    _items[task.Id] = task;
+                }
             }
 
             if (skipped > 0)
@@ -285,7 +356,10 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
                     path);
             }
 
-            _items.Clear();
+            lock (_itemsLock)
+            {
+                _items.Clear();
+            }
         }
         catch (Exception ex)
         {
@@ -297,7 +371,10 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
                 ex,
                 "Unexpected error occurred while loading persistent storage file '{FilePath}'. Starting empty; changes will not be saved, so the file stays untouched.",
                 path);
-            _items.Clear();
+            lock (_itemsLock)
+            {
+                _items.Clear();
+            }
         }
     }
 
@@ -326,9 +403,14 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
         try
         {
             // The snapshot is taken inside the gate, so a later save always writes newer data.
-            var taskList = _items.Values
-                .OrderBy(i => i.CreatedAtUtc)
-                .ToList();
+            List<TodoItem> taskList;
+            lock (_itemsLock)
+            {
+                taskList = _items.Values
+                    .OrderBy(i => i.CreatedAtUtc)
+                    .Select(item => item.Clone())
+                    .ToList();
+            }
 
             var json = JsonSerializer.Serialize(taskList, JsonOptions);
             await _fileStorage.WriteAllTextAsync(path, json, cancellationToken).ConfigureAwait(false);
@@ -379,21 +461,51 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
 
     private void LogMissingPersistenceFile(string path)
     {
-        // Sample data (SeedSampleData) is already in memory from the constructor - the log must report the count.
-        if (_items.IsEmpty)
+        int itemCount;
+        var seeded = false;
+        lock (_itemsLock)
+        {
+            if (_items.IsEmpty && _seedSampleData && _persistenceOptions.Enabled)
+            {
+                SeedLocked();
+                seeded = true;
+            }
+
+            itemCount = _items.Count;
+        }
+
+        if (itemCount == 0)
         {
             _logger.LogInformation("Persistent task storage file '{FilePath}' was not found. Initializing with empty state.", path);
         }
-        else
+        else if (seeded)
         {
             _logger.LogInformation(
                 "Persistent task storage file '{FilePath}' was not found. Starting with {Count} sample task(s); the file is created on shutdown.",
                 path,
-                _items.Count);
+                itemCount);
+        }
+        else
+        {
+            _logger.LogInformation(
+                "Persistent task storage file '{FilePath}' was not found. Keeping {Count} existing task(s) in memory.",
+                path,
+                itemCount);
         }
     }
 
     private void Seed()
+    {
+        lock (_itemsLock)
+        {
+            if (_items.IsEmpty)
+            {
+                SeedLocked();
+            }
+        }
+    }
+
+    private void SeedLocked()
     {
         foreach (var item in TodoSampleData.Create(_timeProvider.GetUtcNow()))
         {
