@@ -128,6 +128,20 @@ public class TodosControllerUpdateTests
     }
 
     [Fact]
+    public async Task Update_NullVersion_Returns400ValidationProblemDetails()
+    {
+        var item = await _repository.AddAsync(CreateItem("Existing"));
+        var request = new UpdateTodoItemRequest { Title = "New", Version = null };
+
+        var result = await CreateController().Update(item.Id, request, CancellationToken.None);
+
+        var response = Assert.IsType<BadRequestObjectResult>(result.Result);
+        var problem = Assert.IsType<ValidationProblemDetails>(response.Value);
+        Assert.Contains(nameof(request.Version), problem.Errors.Keys);
+        Assert.Equal(400, problem.Status);
+    }
+
+    [Fact]
     public async Task Update_TaskDisappearsBeforeSave_Returns404()
     {
         var item = CreateItem("Vanishing");

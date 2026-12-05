@@ -19,6 +19,40 @@ public class TodoMapperTests
     }
 
     [Fact]
+    public void ToDto_NullEntity_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() => ((TodoItem)null!).ToDto());
+    }
+
+    [Fact]
+    public void ToEntity_NullRequest_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() => ((CreateTodoItemRequest)null!).ToEntity(Now));
+    }
+
+    [Fact]
+    public void ApplyTo_NullRequest_ThrowsArgumentNullException()
+    {
+        var entity = new TodoItem { Id = Guid.NewGuid(), Title = "A", CreatedAtUtc = Now };
+
+        Assert.Throws<ArgumentNullException>(() => ((UpdateTodoItemRequest)null!).ApplyTo(entity, Now));
+    }
+
+    [Fact]
+    public void ApplyTo_NullEntity_ThrowsArgumentNullException()
+    {
+        var request = new UpdateTodoItemRequest { Title = "A" };
+
+        Assert.Throws<ArgumentNullException>(() => request.ApplyTo(null!, Now));
+    }
+
+    [Fact]
+    public void SetCompletionState_NullEntity_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() => ((TodoItem)null!).SetCompletionState(true, Now));
+    }
+
+    [Fact]
     public void ToEntity_BlankDescription_BecomesNull()
     {
         var request = new CreateTodoItemRequest { Title = "A", Description = "   " };

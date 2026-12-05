@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using UAI.ZeroVP.API.Controllers;
 using UAI.ZeroVP.Data.Entities;
@@ -103,6 +104,30 @@ public class TodosControllerTests
     }
 
     [Fact]
+    public void NotFoundResponses_AreDocumentedAsProblemDetails()
+    {
+        var actions = new[]
+        {
+            nameof(TodosController.GetById),
+            nameof(TodosController.Update),
+            nameof(TodosController.Complete),
+            nameof(TodosController.Delete)
+        };
+
+        foreach (var action in actions)
+        {
+            var method = typeof(TodosController).GetMethod(action);
+            Assert.NotNull(method);
+            var notFoundResponse = Assert.Single(
+                method!.GetCustomAttributes(typeof(ProducesResponseTypeAttribute), inherit: false)
+                    .Cast<ProducesResponseTypeAttribute>(),
+                attribute => attribute.StatusCode == StatusCodes.Status404NotFound);
+
+            Assert.Equal(typeof(ProblemDetails), notFoundResponse.Type);
+        }
+    }
+
+    [Fact]
     public async Task Create_ValidRequest_ReturnsCreatedAndStoresTask()
     {
         var request = new CreateTodoItemRequest { Title = "  New task  " };
@@ -113,6 +138,17 @@ public class TodosControllerTests
         var dto = Assert.IsType<TodoItemDto>(created.Value);
         Assert.Equal("New task", dto.Title);
         Assert.Equal(1, await _repository.CountAsync());
+    }
+
+    [Fact]
+    public async Task Create_NullRequest_Returns400ValidationProblemDetails()
+    {
+        var result = await CreateController().Create(null!, CancellationToken.None);
+
+        var response = Assert.IsType<BadRequestObjectResult>(result.Result);
+        var problem = Assert.IsType<ValidationProblemDetails>(response.Value);
+        Assert.Contains("request", problem.Errors.Keys);
+        Assert.Equal(400, problem.Status);
     }
 
     [Fact]
