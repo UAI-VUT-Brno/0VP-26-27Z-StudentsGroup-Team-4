@@ -44,15 +44,20 @@ public sealed class PhysicalFileStorage : IFileStorage
         try
         {
             await using (var stream = new FileStream(
-                temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, bufferSize: 4096, FileOptions.Asynchronous))
+                temporaryPath,
+                FileMode.CreateNew,
+                FileAccess.Write,
+                FileShare.None,
+                bufferSize: 4096,
+                FileOptions.Asynchronous | FileOptions.WriteThrough))
             {
                 await using (var writer = new StreamWriter(stream, Utf8WithoutBom))
                 {
                     await writer.WriteAsync(content.AsMemory(), cancellationToken).ConfigureAwait(false);
                     await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
 
-                    // Without this a power loss right after the move could leave an empty file.
-                    await Task.Run(() => stream.Flush(flushToDisk: true), cancellationToken).ConfigureAwait(false);
+                    // WriteThrough bypasses lazy OS page caching on the async stream without blocking a worker thread.
+                    await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
                 }
             }
 
