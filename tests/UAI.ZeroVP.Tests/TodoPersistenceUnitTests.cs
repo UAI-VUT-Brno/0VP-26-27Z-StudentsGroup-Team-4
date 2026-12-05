@@ -26,10 +26,10 @@ public class TodoPersistenceUnitTests
         public string? LastWrittenContent { get; private set; }
         public int WriteCount { get; private set; }
 
-        public bool FileExists(string path) => Files.ContainsKey(path);
-
         public Task<string> ReadAllTextAsync(string path, CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             if (ReadFailure is not null)
             {
                 throw ReadFailure;
@@ -79,25 +79,35 @@ public class TodoPersistenceUnitTests
             }
         }
 
-        /// <summary>When set, <see cref="Copy"/> throws it (simulates a failed backup).</summary>
+        /// <summary>When set, <see cref="CopyAsync"/> throws it (simulates a failed backup).</summary>
         public Exception? CopyFailure { get; set; }
 
         /// <summary>When set, <see cref="ReadAllTextAsync"/> throws it (simulates a locked or unreadable file).</summary>
         public Exception? ReadFailure { get; set; }
 
-        public void Copy(string sourcePath, string destinationPath)
+        public Task CopyAsync(
+            string sourcePath,
+            string destinationPath,
+            bool overwrite,
+            CancellationToken cancellationToken = default)
         {
-            if (CopyFailure is not null)
+            if (cancellationToken.IsCancellationRequested)
             {
-                throw CopyFailure;
+                return Task.FromCanceled(cancellationToken);
             }
 
-            if (Files.ContainsKey(destinationPath))
+            if (CopyFailure is not null)
             {
-                throw new IOException($"File '{destinationPath}' already exists.");
+                return Task.FromException(CopyFailure);
+            }
+
+            if (!overwrite && Files.ContainsKey(destinationPath))
+            {
+                return Task.FromException(new IOException($"File '{destinationPath}' already exists."));
             }
 
             Files[destinationPath] = Files[sourcePath];
+            return Task.CompletedTask;
         }
     }
 

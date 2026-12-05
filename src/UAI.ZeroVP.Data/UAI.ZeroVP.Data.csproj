@@ -8,6 +8,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="UAI.ZeroVP.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\UAI.ZeroVP.DTO\UAI.ZeroVP.DTO.csproj" />
   </ItemGroup>
 

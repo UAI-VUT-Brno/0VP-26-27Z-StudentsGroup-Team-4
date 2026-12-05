@@ -51,6 +51,115 @@ public sealed class PhysicalFileStorageTests : IDisposable
     }
 
     [Fact]
+    public async Task WriteAllTextAsync_RelativePath_ResolvesAgainstCurrentDirectory()
+    {
+        var path = $"zerovp-{Guid.NewGuid():N}.json";
+
+        try
+        {
+            await _storage.WriteAllTextAsync(path, "[]");
+
+            Assert.Equal("[]", await File.ReadAllTextAsync(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task WriteAllTextAsync_RootPath_ThrowsArgumentException()
+    {
+        var rootPath = Path.GetPathRoot(_directory)!;
+
+        await Assert.ThrowsAsync<ArgumentException>(() => _storage.WriteAllTextAsync(rootPath, "[]"));
+    }
+
+    [Fact]
+    public async Task WriteAllTextAsync_WhenTempCleanupThrowsUnauthorizedAccessException_CompletesSuccessfully()
+    {
+        var storage = new PhysicalFileStorage(_ => throw new UnauthorizedAccessException("Access denied."));
+
+        await storage.WriteAllTextAsync(TodosPath, "[]");
+
+        Assert.Equal("[]", await File.ReadAllTextAsync(TodosPath));
+    }
+
+    [Fact]
+    public async Task CopyAsync_CopiesFileAndHonorsOverwrite()
+    {
+        var sourcePath = Path.Combine(_directory, "source.json");
+        var destinationPath = Path.Combine(_directory, "destination.json");
+        await File.WriteAllTextAsync(sourcePath, "source");
+
+        await _storage.CopyAsync(sourcePath, destinationPath, overwrite: false);
+
+        Assert.Equal("source", await File.ReadAllTextAsync(destinationPath));
+        await File.WriteAllTextAsync(sourcePath, "updated");
+        await Assert.ThrowsAsync<IOException>(
+            () => _storage.CopyAsync(sourcePath, destinationPath, overwrite: false));
+        await _storage.CopyAsync(sourcePath, destinationPath, overwrite: true);
+
+        Assert.Equal("updated", await File.ReadAllTextAsync(destinationPath));
+        Assert.Equal(2, Directory.GetFiles(_directory).Length);
+    }
+
+    [Fact]
+    public async Task CopyAsync_RootDestinationPath_ThrowsArgumentException()
+    {
+        var sourcePath = Path.Combine(_directory, "source.json");
+        await File.WriteAllTextAsync(sourcePath, "source");
+        var rootPath = Path.GetPathRoot(_directory)!;
+
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => _storage.CopyAsync(sourcePath, rootPath, overwrite: false));
+    }
+
+    [Fact]
+    public async Task CopyAsync_WhenPreCancelled_ThrowsOperationCanceledExceptionAndLeavesNoFiles()
+    {
+        var sourcePath = Path.Combine(_directory, "source.json");
+        var destinationPath = Path.Combine(_directory, "destination.json");
+        await File.WriteAllTextAsync(sourcePath, "source");
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => _storage.CopyAsync(sourcePath, destinationPath, overwrite: false, cancelled.Token));
+
+        Assert.False(File.Exists(destinationPath));
+        Assert.Equal("source.json", Path.GetFileName(Assert.Single(Directory.GetFiles(_directory))));
+    }
+
+    [Fact]
+    public async Task CopyAsync_WhenCancelledDuringCopy_DeletesTemporaryFileAndLeavesNoDestination()
+    {
+        var sourcePath = Path.Combine(_directory, "source.json");
+        var destinationPath = Path.Combine(_directory, "destination.json");
+        await File.WriteAllTextAsync(sourcePath, "source");
+
+        var copyStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var storage = new PhysicalFileStorage(
+            File.Delete,
+            async (_, _, cancellationToken) =>
+            {
+                copyStarted.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            });
+
+        using var cancellationSource = new CancellationTokenSource();
+        var copying = storage.CopyAsync(sourcePath, destinationPath, overwrite: false, cancellationSource.Token);
+
+        await copyStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await cancellationSource.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => copying);
+
+        Assert.False(File.Exists(destinationPath));
+        Assert.Equal("source.json", Path.GetFileName(Assert.Single(Directory.GetFiles(_directory))));
+    }
+
+    [Fact]
     public async Task WriteAllTextAsync_WhenCancelled_KeepsTheOriginalAndLeavesNoTemporaryFile()
     {
         const string original = "[\"original\"]";
