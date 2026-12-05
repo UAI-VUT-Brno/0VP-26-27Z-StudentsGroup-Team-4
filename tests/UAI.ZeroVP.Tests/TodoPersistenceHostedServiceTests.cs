@@ -63,6 +63,48 @@ public sealed class TodoPersistenceHostedServiceTests
         }
     }
 
+    [Fact]
+    public async Task StopAsync_WhenSaveThrowsUnrelatedOperationCanceledException_Rethrows()
+    {
+        var tempDirectory = Path.Combine(Path.GetTempPath(), $"zerovp-hosted-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDirectory);
+
+        try
+        {
+            var dataFile = Path.Combine(tempDirectory, "todos.json");
+            var storage = new DelayedSaveFileStorage(
+                TimeSpan.Zero,
+                writeFailure: new OperationCanceledException("Unrelated cancellation."));
+            using var repository = new InMemoryTodoRepository(
+                new InMemoryTodoOptions { SeedSampleData = false },
+                TimeProvider.System,
+                storage,
+                new JsonPersistenceOptions { Enabled = true, FilePath = dataFile });
+
+            var logger = new RecordingLogger();
+            var descriptor = new TodoStorageDescriptor(
+                TodoStorageDescriptor.JsonFile,
+                Persistent: true,
+                Shared: false,
+                Location: dataFile);
+            var service = new TodoPersistenceHostedService(
+                repository,
+                logger,
+                descriptor,
+                shutdownPersistenceTimeout: TimeSpan.FromSeconds(5));
+
+            await Assert.ThrowsAsync<OperationCanceledException>(() => service.StopAsync(CancellationToken.None));
+            Assert.DoesNotContain(logger.Entries, entry => entry.Level >= LogLevel.Warning);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDirectory))
+            {
+                Directory.Delete(tempDirectory, recursive: true);
+            }
+        }
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(-100)]
@@ -78,13 +120,20 @@ public sealed class TodoPersistenceHostedServiceTests
                 shutdownPersistenceTimeout: TimeSpan.FromMilliseconds(milliseconds)));
     }
 
-    private sealed class DelayedSaveFileStorage(TimeSpan writeDelay) : IFileStorage
+    private sealed class DelayedSaveFileStorage(TimeSpan writeDelay, Exception? writeFailure = null) : IFileStorage
     {
         public Task<string> ReadAllTextAsync(string path, CancellationToken cancellationToken = default) =>
             Task.FromException<string>(new FileNotFoundException("Missing file.", path));
 
-        public async Task WriteAllTextAsync(string path, string content, CancellationToken cancellationToken = default) =>
+        public async Task WriteAllTextAsync(string path, string content, CancellationToken cancellationToken = default)
+        {
+            if (writeFailure is not null)
+            {
+                throw writeFailure;
+            }
+
             await Task.Delay(writeDelay, cancellationToken);
+        }
 
         public Task CopyAsync(string sourcePath, string destinationPath, bool overwrite, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
