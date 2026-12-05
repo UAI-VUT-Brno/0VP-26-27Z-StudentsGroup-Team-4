@@ -26,7 +26,8 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
     private SharedJsonFileTodoRepository Create(
         bool seed = false,
         ILogger<SharedJsonFileTodoRepository>? logger = null,
-        int lockTimeoutMilliseconds = 10_000) =>
+        int lockTimeoutMilliseconds = 10_000,
+        IFileStorage? fileStorage = null) =>
         new(
             new JsonPersistenceOptions
             {
@@ -37,7 +38,8 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
             },
             new InMemoryTodoOptions { SeedSampleData = seed },
             TimeProvider.System,
-            logger);
+            logger,
+            fileStorage);
 
     private static TodoItem NewItem(
         string title,
@@ -196,12 +198,45 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task InvalidNullInputs_ReturnFaultedTasks()
+    {
+        var repository = Create();
+
+        var addTask = repository.AddAsync(null!);
+        var addRangeTask = repository.AddRangeAsync(null!);
+        var addRangeItemTask = repository.AddRangeAsync([null!]);
+        var updateTask = repository.UpdateAsync(null!, expectedVersion: 1);
+
+        Assert.True(addTask.IsFaulted);
+        Assert.True(addRangeTask.IsFaulted);
+        Assert.True(addRangeItemTask.IsFaulted);
+        Assert.True(updateTask.IsFaulted);
+        await Assert.ThrowsAsync<ArgumentNullException>(() => addTask);
+        await Assert.ThrowsAsync<ArgumentNullException>(() => addRangeTask);
+        await Assert.ThrowsAsync<ArgumentException>(() => addRangeItemTask);
+        await Assert.ThrowsAsync<ArgumentNullException>(() => updateTask);
+    }
+
+    [Fact]
     public async Task MissingFile_StartsEmpty_AndReadingDoesNotCreateIt()
     {
         var repository = Create();
 
         Assert.Equal(0, await repository.CountAsync());
         Assert.False(File.Exists(FilePath));
+    }
+
+    [Fact]
+    public async Task RepositoryUsesInjectedFileStorageForReadsAndWrites()
+    {
+        var storage = new RecordingFileStorage();
+        var repository = Create(fileStorage: storage);
+
+        await repository.AddAsync(NewItem("stored through abstraction"));
+        Assert.Equal(1, await repository.CountAsync());
+
+        Assert.Equal(2, storage.ReadCount);
+        Assert.Equal(1, storage.WriteCount);
     }
 
     [Fact]
@@ -464,12 +499,61 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
 
         public bool IsEnabled(LogLevel logLevel) => true;
 
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter)
         {
             lock (_lock)
             {
                 _entries.Add((logLevel, formatter(state, exception)));
             }
         }
+    }
+
+    private sealed class RecordingFileStorage : IFileStorage
+    {
+        private readonly PhysicalFileStorage _physical = new();
+
+        public int ReadCount { get; private set; }
+
+        public int WriteCount { get; private set; }
+
+        public Task<string> ReadAllTextAsync(string path, CancellationToken cancellationToken = default)
+        {
+            ReadCount++;
+            return _physical.ReadAllTextAsync(path, cancellationToken);
+        }
+
+        public Task<Stream> OpenReadAsync(string path, CancellationToken cancellationToken = default)
+        {
+            ReadCount++;
+            return _physical.OpenReadAsync(path, cancellationToken);
+        }
+
+        public Task WriteAllTextAsync(string path, string content, CancellationToken cancellationToken = default)
+        {
+            WriteCount++;
+            return _physical.WriteAllTextAsync(path, content, cancellationToken);
+        }
+
+        public Task WriteAllTextAsync(
+            string path,
+            string content,
+            bool flushToDisk,
+            CancellationToken cancellationToken = default)
+        {
+            WriteCount++;
+            return _physical.WriteAllTextAsync(path, content, flushToDisk, cancellationToken);
+        }
+
+        public Task CopyAsync(
+            string sourcePath,
+            string destinationPath,
+            bool overwrite,
+            CancellationToken cancellationToken = default) =>
+            _physical.CopyAsync(sourcePath, destinationPath, overwrite, cancellationToken);
     }
 }

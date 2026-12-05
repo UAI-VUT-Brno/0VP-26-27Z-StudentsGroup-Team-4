@@ -123,6 +123,34 @@ public class InMemoryTodoRepositoryWriteTests
     {
         var repository = CreateEmptyRepository();
 
-        await Assert.ThrowsAsync<ArgumentNullException>(() => repository.AddAsync(null!));
+        var addTask = repository.AddAsync(null!);
+
+        Assert.True(addTask.IsFaulted);
+        await Assert.ThrowsAsync<ArgumentNullException>(() => addTask);
+    }
+
+    [Fact]
+    public async Task AddRangeAsync_NullInputs_ReturnFaultedTasks()
+    {
+        var repository = CreateEmptyRepository();
+
+        var nullCollectionTask = repository.AddRangeAsync(null!);
+        var nullItemTask = repository.AddRangeAsync([null!]);
+
+        Assert.True(nullCollectionTask.IsFaulted);
+        Assert.True(nullItemTask.IsFaulted);
+        await Assert.ThrowsAsync<ArgumentNullException>(() => nullCollectionTask);
+        await Assert.ThrowsAsync<ArgumentException>(() => nullItemTask);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_Null_ReturnsFaultedTask()
+    {
+        var repository = CreateEmptyRepository();
+
+        var updateTask = repository.UpdateAsync(null!, expectedVersion: 1);
+
+        Assert.True(updateTask.IsFaulted);
+        await Assert.ThrowsAsync<ArgumentNullException>(() => updateTask);
     }
 }
