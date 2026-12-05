@@ -1,9 +1,11 @@
-﻿namespace UAI.ZeroVP.Data.Persistence;
+﻿using System.ComponentModel.DataAnnotations;
+
+namespace UAI.ZeroVP.Data.Persistence;
 
 /// <summary>
 /// Configuration options for the JSON file persistence layer.
 /// </summary>
-public sealed class JsonPersistenceOptions
+public sealed class JsonPersistenceOptions : IValidatableObject
 {
     /// <summary>Configuration section name in application settings.</summary>
     public const string SectionName = "JsonPersistence";
@@ -24,5 +26,17 @@ public sealed class JsonPersistenceOptions
     public bool Shared { get; set; }
 
     /// <summary>Maximum time (ms) in shared mode to wait for a file lock held by another instance.</summary>
+    [Range(1, int.MaxValue, ErrorMessage = "Lock timeout must be greater than zero.")]
     public int LockTimeoutMilliseconds { get; set; } = 10_000;
+
+    /// <inheritdoc />
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (Enabled && string.IsNullOrWhiteSpace(FilePath))
+        {
+            yield return new ValidationResult(
+                "A persistence file path is required when JSON persistence is enabled.",
+                [nameof(FilePath)]);
+        }
+    }
 }
