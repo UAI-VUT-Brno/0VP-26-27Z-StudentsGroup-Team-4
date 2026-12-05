@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using UAI.ZeroVP.API.Controllers;
 using UAI.ZeroVP.Data.Entities;
@@ -100,6 +101,30 @@ public class TodosControllerTests
 
         var problem = Assert.IsType<ObjectResult>(result.Result);
         Assert.Equal(404, problem.StatusCode);
+    }
+
+    [Fact]
+    public void NotFoundResponses_AreDocumentedAsProblemDetails()
+    {
+        var actions = new[]
+        {
+            nameof(TodosController.GetById),
+            nameof(TodosController.Update),
+            nameof(TodosController.Complete),
+            nameof(TodosController.Delete)
+        };
+
+        foreach (var action in actions)
+        {
+            var method = typeof(TodosController).GetMethod(action);
+            Assert.NotNull(method);
+            var notFoundResponse = Assert.Single(
+                method!.GetCustomAttributes(typeof(ProducesResponseTypeAttribute), inherit: false)
+                    .Cast<ProducesResponseTypeAttribute>(),
+                attribute => attribute.StatusCode == StatusCodes.Status404NotFound);
+
+            Assert.Equal(typeof(ProblemDetails), notFoundResponse.Type);
+        }
     }
 
     [Fact]

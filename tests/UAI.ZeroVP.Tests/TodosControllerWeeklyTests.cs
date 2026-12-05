@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using UAI.ZeroVP.API.Controllers;
 using UAI.ZeroVP.Data.InMemory;
 using UAI.ZeroVP.DTO;
+using UAI.ZeroVP.Tests.Helpers;
 
 namespace UAI.ZeroVP.Tests;
 
@@ -20,7 +21,11 @@ public class TodosControllerWeeklyTests
 
     private readonly CapturingLogger<TodosController> _logger = new();
 
-    private TodosController CreateController() => new(_repository, new FixedTimeProvider(Now), _logger);
+    private TodosController CreateController() =>
+        new(_repository, new FixedTimeProvider(Now), _logger)
+        {
+            ProblemDetailsFactory = new TestProblemDetailsFactory()
+        };
 
     private static CreateWeeklyTodoItemsRequest CreateRequest(int repeatCount = 3) => new()
     {
@@ -46,6 +51,15 @@ public class TodosControllerWeeklyTests
 
         var response = Assert.IsType<ObjectResult>(result.Result);
         Assert.Equal(201, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task CreateWeekly_NullRequest_Returns400ValidationProblemDetails()
+    {
+        var result = await CreateController().CreateWeekly(null!, CancellationToken.None);
+
+        var response = Assert.IsType<BadRequestObjectResult>(result.Result);
+        Assert.IsType<ValidationProblemDetails>(response.Value);
     }
 
     [Fact]
