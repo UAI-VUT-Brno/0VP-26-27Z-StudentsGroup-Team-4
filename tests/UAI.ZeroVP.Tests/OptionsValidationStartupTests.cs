@@ -8,6 +8,7 @@ using UAI.ZeroVP.API.Logging;
 using UAI.ZeroVP.Data.DependencyInjection;
 using UAI.ZeroVP.Data.InMemory;
 using UAI.ZeroVP.Data.Persistence;
+using UAI.ZeroVP.Tests.Logging;
 
 namespace UAI.ZeroVP.Tests;
 
@@ -84,31 +85,20 @@ public sealed class OptionsValidationStartupTests
     [Fact]
     public async Task ProgramStartup_WithDefaultAppSettings_PassesOptionsValidation()
     {
-        var tempDirectory = Path.Combine(Path.GetTempPath(), $"zerovp-startup-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(tempDirectory);
+        using var tempDirectory = new TempDir();
 
-        try
-        {
-            await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-                builder.ConfigureAppConfiguration((_, configuration) =>
-                    configuration.AddInMemoryCollection(new Dictionary<string, string?>
-                    {
-                        ["FileLogging:Directory"] = Path.Combine(tempDirectory, "logs"),
-                        ["JsonPersistence:FilePath"] = Path.Combine(tempDirectory, "todos.json")
-                    })));
+        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            builder.ConfigureAppConfiguration((_, configuration) =>
+                configuration.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["FileLogging:Directory"] = Path.Combine(tempDirectory.FullPath, "logs"),
+                    ["JsonPersistence:FilePath"] = Path.Combine(tempDirectory.FullPath, "todos.json")
+                })));
 
-            using var client = factory.CreateClient();
-            using var response = await client.GetAsync("/health");
+        using var client = factory.CreateClient();
+        using var response = await client.GetAsync("/health");
 
-            response.EnsureSuccessStatusCode();
-        }
-        finally
-        {
-            if (Directory.Exists(tempDirectory))
-            {
-                Directory.Delete(tempDirectory, recursive: true);
-            }
-        }
+        response.EnsureSuccessStatusCode();
     }
 
     // AddApplicationLogging resolves IOptions<FileLoggingOptions>.Value inside builder.Build() when
