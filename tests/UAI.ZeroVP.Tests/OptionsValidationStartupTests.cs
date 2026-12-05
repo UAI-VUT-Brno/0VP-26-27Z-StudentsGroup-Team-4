@@ -1,6 +1,7 @@
 ﻿using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using UAI.ZeroVP.API.Logging;
 using UAI.ZeroVP.Data.DependencyInjection;
@@ -40,6 +41,7 @@ public sealed class OptionsValidationStartupTests
 
     [Theory]
     [InlineData("FileLogging:Directory", "FileLogging:Enabled")]
+    [InlineData("FileLogging:FileNamePrefix", "FileLogging:Enabled")]
     [InlineData("JsonPersistence:FilePath", "JsonPersistence:Enabled")]
     public async Task EnabledFileOptionWithBlankPath_ThrowsOptionsValidationExceptionAtStartup(
         string pathKey,
@@ -50,6 +52,14 @@ public sealed class OptionsValidationStartupTests
             [pathKey] = " ",
             [enabledKey] = "true"
         });
+    }
+
+    [Fact]
+    public async Task NullRequestLoggingExcludedPaths_ThrowsOptionsValidationExceptionAtStartup()
+    {
+        await AssertStartupValidationFailsAsync(
+            new Dictionary<string, string?>(),
+            services => services.Configure<RequestLoggingOptions>(options => options.ExcludedPaths = null!));
     }
 
     [Fact]
@@ -69,14 +79,18 @@ public sealed class OptionsValidationStartupTests
         }
     }
 
-    private static Task AssertStartupValidationFailsAsync(Dictionary<string, string?> settings) =>
+    private static Task AssertStartupValidationFailsAsync(
+        Dictionary<string, string?> settings,
+        Action<IServiceCollection>? configureServices = null) =>
         Assert.ThrowsAsync<OptionsValidationException>(async () =>
         {
-            await using var app = BuildApp(settings);
+            await using var app = BuildApp(settings, configureServices);
             await app.StartAsync();
         });
 
-    private static WebApplication BuildApp(Dictionary<string, string?> settings)
+    private static WebApplication BuildApp(
+        Dictionary<string, string?> settings,
+        Action<IServiceCollection>? configureServices = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
@@ -89,6 +103,7 @@ public sealed class OptionsValidationStartupTests
                 .GetSection(JsonPersistenceOptions.SectionName)
                 .Bind(options));
         builder.AddApplicationLogging();
+        configureServices?.Invoke(builder.Services);
 
         return builder.Build();
     }
