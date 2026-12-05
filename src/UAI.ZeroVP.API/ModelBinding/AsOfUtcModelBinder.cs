@@ -39,7 +39,7 @@ public sealed class AsOfUtcModelBinder : IModelBinder
 
     private static bool TryParseExplicitOffset(string value, out DateTimeOffset result)
     {
-        var normalizedValue = NormalizeExplicitOffset(value);
+        var normalizedValue = TrimExcessFractionalSeconds(NormalizeExplicitOffset(value));
         return DateTimeOffset.TryParseExact(
             normalizedValue,
             DateTimeFormats,
@@ -66,6 +66,42 @@ public sealed class AsOfUtcModelBinder : IModelBinder
         }
 
         return value;
+    }
+
+    private static string TrimExcessFractionalSeconds(string value)
+    {
+        if (value.Length < 8)
+        {
+            return value;
+        }
+
+        var offsetIndex = value.Length - 6;
+        if (value[offsetIndex] is not ('+' or '-') || value[offsetIndex + 3] != ':')
+        {
+            return value;
+        }
+
+        var dotIndex = value.LastIndexOf('.', offsetIndex - 1);
+        if (dotIndex < 0)
+        {
+            return value;
+        }
+
+        var fractionalLength = offsetIndex - dotIndex - 1;
+        if (fractionalLength is not (8 or 9))
+        {
+            return value;
+        }
+
+        for (var i = dotIndex + 1; i < offsetIndex; i++)
+        {
+            if (!char.IsAsciiDigit(value[i]))
+            {
+                return value;
+            }
+        }
+
+        return string.Concat(value.AsSpan(0, dotIndex + 8), value.AsSpan(offsetIndex));
     }
 
     private static string[] CreateDateTimeFormats()
