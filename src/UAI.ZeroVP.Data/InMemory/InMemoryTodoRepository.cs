@@ -187,27 +187,9 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
 
         var path = _persistenceOptions.FilePath;
 
-        if (!_fileStorage.FileExists(path))
-        {
-            // Sample data (SeedSampleData) is already in memory from the constructor - the log must report the count.
-            if (_items.IsEmpty)
-            {
-                _logger.LogInformation("Persistent task storage file '{FilePath}' was not found. Initializing with empty state.", path);
-            }
-            else
-            {
-                _logger.LogInformation(
-                    "Persistent task storage file '{FilePath}' was not found. Starting with {Count} sample task(s); the file is created on shutdown.",
-                    path,
-                    _items.Count);
-            }
-
-            return;
-        }
-
         try
         {
-            var json = await _fileStorage.ReadAllTextAsync(path, cancellationToken);
+            var json = await _fileStorage.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
             if (string.IsNullOrWhiteSpace(json))
             {
                 _logger.LogWarning("Persistent task storage file '{FilePath}' is empty. Initializing with empty state.", path);
@@ -246,10 +228,20 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
         {
             throw;
         }
+        catch (FileNotFoundException)
+        {
+            LogMissingPersistenceFile(path);
+            return;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            LogMissingPersistenceFile(path);
+            return;
+        }
         catch (JsonException ex)
         {
             // Without a backup, saving on shutdown would overwrite the only (potentially recoverable) data file.
-            var backup = BackupCorruptedFile(path);
+            var backup = await BackupCorruptedFileAsync(path, cancellationToken).ConfigureAwait(false);
 
             if (backup is not null)
             {
@@ -304,7 +296,7 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
             return;
         }
 
-        await _saveGate.WaitAsync(cancellationToken);
+        await _saveGate.WaitAsync(cancellationToken).ConfigureAwait(false);
 
         try
         {
@@ -314,7 +306,7 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
                 .ToList();
 
             var json = JsonSerializer.Serialize(taskList, JsonOptions);
-            await _fileStorage.WriteAllTextAsync(path, json, cancellationToken);
+            await _fileStorage.WriteAllTextAsync(path, json, cancellationToken).ConfigureAwait(false);
 
             _logger.LogInformation("Successfully saved {Count} task(s) to persistent storage '{FilePath}'.", taskList.Count, path);
         }
@@ -338,7 +330,7 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
 
     // Copies the corrupted file next to the original (using the same naming pattern as shared mode:
     // <file>.corrupt-<UTC timestamp>). Returns the backup path, or null if copying failed.
-    private string? BackupCorruptedFile(string path)
+    private async Task<string?> BackupCorruptedFileAsync(string path, CancellationToken cancellationToken)
     {
         var backup = string.Create(
             CultureInfo.InvariantCulture,
@@ -346,13 +338,33 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
 
         try
         {
-            _fileStorage.Copy(path, backup);
+            await _fileStorage.CopyAsync(path, backup, overwrite: false, cancellationToken).ConfigureAwait(false);
             return backup;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception exception)
         {
             _logger.LogWarning(exception, "Could not back up the corrupted persistent storage file '{FilePath}' to '{BackupPath}'.", path, backup);
             return null;
+        }
+    }
+
+    private void LogMissingPersistenceFile(string path)
+    {
+        // Sample data (SeedSampleData) is already in memory from the constructor - the log must report the count.
+        if (_items.IsEmpty)
+        {
+            _logger.LogInformation("Persistent task storage file '{FilePath}' was not found. Initializing with empty state.", path);
+        }
+        else
+        {
+            _logger.LogInformation(
+                "Persistent task storage file '{FilePath}' was not found. Starting with {Count} sample task(s); the file is created on shutdown.",
+                path,
+                _items.Count);
         }
     }
 

@@ -13,9 +13,6 @@ public sealed class PhysicalFileStorage : IFileStorage
     private static readonly UTF8Encoding Utf8WithoutBom = new(encoderShouldEmitUTF8Identifier: false);
 
     /// <inheritdoc />
-    public bool FileExists(string path) => File.Exists(path);
-
-    /// <inheritdoc />
     public Task<string> ReadAllTextAsync(string path, CancellationToken cancellationToken = default) =>
         File.ReadAllTextAsync(path, cancellationToken);
 
@@ -35,8 +32,11 @@ public sealed class PhysicalFileStorage : IFileStorage
         cancellationToken.ThrowIfCancellationRequested();
 
         var fullPath = Path.GetFullPath(path);
-        var directory = Path.GetDirectoryName(fullPath)!;
-        Directory.CreateDirectory(directory);
+        var directory = GetDirectoryOrCurrentDirectory(fullPath);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
 
         // Same directory as the target: a move within one file system is atomic.
         var temporaryPath = Path.Combine(directory, $".{Path.GetFileName(fullPath)}.{Guid.NewGuid():N}.tmp");
@@ -48,11 +48,11 @@ public sealed class PhysicalFileStorage : IFileStorage
             {
                 await using (var writer = new StreamWriter(stream, Utf8WithoutBom))
                 {
-                    await writer.WriteAsync(content.AsMemory(), cancellationToken);
-                    await writer.FlushAsync(cancellationToken);
+                    await writer.WriteAsync(content.AsMemory(), cancellationToken).ConfigureAwait(false);
+                    await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
 
                     // Without this a power loss right after the move could leave an empty file.
-                    stream.Flush(flushToDisk: true);
+                    await Task.Run(() => stream.Flush(flushToDisk: true), cancellationToken).ConfigureAwait(false);
                 }
             }
 
@@ -66,27 +66,86 @@ public sealed class PhysicalFileStorage : IFileStorage
                 catch (Exception exception) when (attempt < MoveAttempts && (exception is IOException or UnauthorizedAccessException))
                 {
                     // An antivirus or indexer can hold the target for a moment (mainly on Windows).
-                    await Task.Delay(20 * attempt, cancellationToken);
+                    await Task.Delay(20 * attempt, cancellationToken).ConfigureAwait(false);
                 }
             }
         }
         finally
         {
-            if (File.Exists(temporaryPath))
+            try
             {
-                try
-                {
-                    File.Delete(temporaryPath);
-                }
-                catch (IOException)
-                {
-                    // Best effort: a leftover temporary file never replaces the real data.
-                }
+                File.Delete(temporaryPath);
+            }
+            catch (IOException)
+            {
+                // Best effort: a leftover temporary file never replaces the real data.
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // Best effort: a leftover temporary file never replaces the real data.
             }
         }
     }
 
     /// <inheritdoc />
-    public void Copy(string sourcePath, string destinationPath) =>
-        File.Copy(sourcePath, destinationPath, overwrite: false);
+    public async Task CopyAsync(
+        string sourcePath,
+        string destinationPath,
+        bool overwrite,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var fullDestinationPath = Path.GetFullPath(destinationPath);
+        var directory = GetDirectoryOrCurrentDirectory(fullDestinationPath);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        var temporaryPath = Path.Combine(
+            directory,
+            $".{Path.GetFileName(fullDestinationPath)}.{Guid.NewGuid():N}.tmp");
+
+        try
+        {
+            await using (var source = new FileStream(
+                sourcePath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read,
+                bufferSize: 4096,
+                FileOptions.Asynchronous | FileOptions.SequentialScan))
+            await using (var destination = new FileStream(
+                temporaryPath,
+                FileMode.CreateNew,
+                FileAccess.Write,
+                FileShare.None,
+                bufferSize: 4096,
+                FileOptions.Asynchronous))
+            {
+                await source.CopyToAsync(destination, 81920, cancellationToken).ConfigureAwait(false);
+            }
+
+            File.Move(temporaryPath, fullDestinationPath, overwrite);
+        }
+        finally
+        {
+            try
+            {
+                File.Delete(temporaryPath);
+            }
+            catch (IOException)
+            {
+                // Best effort: a leftover temporary file never replaces the real data.
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // Best effort: a leftover temporary file never replaces the real data.
+            }
+        }
+    }
+
+    private static string GetDirectoryOrCurrentDirectory(string path) =>
+        Path.GetDirectoryName(path) is { Length: > 0 } directory ? directory : Environment.CurrentDirectory;
 }
