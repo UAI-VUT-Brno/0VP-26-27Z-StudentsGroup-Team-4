@@ -52,7 +52,8 @@ public static class DataServiceCollectionExtensions
                     persistenceOptions,
                     sp.GetRequiredService<InMemoryTodoOptions>(),
                     sp.GetService<TimeProvider>(),
-                    sp.GetService<ILogger<SharedJsonFileTodoRepository>>());
+                    sp.GetService<ILogger<SharedJsonFileTodoRepository>>(),
+                    sp.GetRequiredService<IFileStorage>());
             }
 
             return new InMemoryTodoRepository(

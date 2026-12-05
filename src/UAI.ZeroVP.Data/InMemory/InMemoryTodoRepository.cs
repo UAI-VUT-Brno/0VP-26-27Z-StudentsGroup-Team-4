@@ -82,7 +82,11 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     /// <inheritdoc />
     public Task<TodoItem> AddAsync(TodoItem item, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(item);
+        if (item is null)
+        {
+            return Task.FromException<TodoItem>(new ArgumentNullException(nameof(item)));
+        }
+
         cancellationToken.ThrowIfCancellationRequested();
 
         var stored = item.Clone();
@@ -97,12 +101,24 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     /// <inheritdoc />
     public Task<IReadOnlyList<TodoItem>> AddRangeAsync(IEnumerable<TodoItem> items, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(items);
+        if (items is null)
+        {
+            return Task.FromException<IReadOnlyList<TodoItem>>(new ArgumentNullException(nameof(items)));
+        }
+
         cancellationToken.ThrowIfCancellationRequested();
 
-        var toStore = items
-            .Select(item => (item ?? throw new ArgumentException("The batch must not contain null items.", nameof(items))).Clone())
-            .ToList();
+        List<TodoItem> toStore = [];
+        foreach (var item in items)
+        {
+            if (item is null)
+            {
+                return Task.FromException<IReadOnlyList<TodoItem>>(
+                    new ArgumentException("The batch must not contain null items.", nameof(items)));
+            }
+
+            toStore.Add(item.Clone());
+        }
 
         var added = new List<TodoItem>(toStore.Count);
         foreach (var item in toStore)
@@ -128,7 +144,10 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     /// <inheritdoc />
     public Task<TodoUpdateResult> UpdateAsync(TodoItem item, int expectedVersion, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(item);
+        if (item is null)
+        {
+            return Task.FromException<TodoUpdateResult>(new ArgumentNullException(nameof(item)));
+        }
 
         while (true)
         {

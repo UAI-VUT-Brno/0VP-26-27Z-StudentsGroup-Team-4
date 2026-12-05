@@ -1,6 +1,5 @@
 ﻿using System.Diagnostics;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -26,14 +25,13 @@ namespace UAI.ZeroVP.Data.Persistence;
 /// </summary>
 public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
 {
-    private const int MoveAttempts = 5;
-
     private readonly string _filePath;
     private readonly string _lockPath;
     private readonly JsonPersistenceOptions _options;
     private readonly InMemoryTodoOptions _todoOptions;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<SharedJsonFileTodoRepository> _logger;
+    private readonly IFileStorage _fileStorage;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private string? _reportedCorruptionStamp;
 
@@ -42,7 +40,8 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
         JsonPersistenceOptions options,
         InMemoryTodoOptions? todoOptions = null,
         TimeProvider? timeProvider = null,
-        ILogger<SharedJsonFileTodoRepository>? logger = null)
+        ILogger<SharedJsonFileTodoRepository>? logger = null,
+        IFileStorage? fileStorage = null)
     {
         ArgumentNullException.ThrowIfNull(options);
 
@@ -50,6 +49,7 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
         _todoOptions = todoOptions ?? new InMemoryTodoOptions();
         _timeProvider = timeProvider ?? TimeProvider.System;
         _logger = logger ?? NullLogger<SharedJsonFileTodoRepository>.Instance;
+        _fileStorage = fileStorage ?? new PhysicalFileStorage();
         _filePath = Path.GetFullPath(options.FilePath);
         _lockPath = _filePath + ".lock";
     }
@@ -60,30 +60,33 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
     /// <inheritdoc />
     public Task<IReadOnlyList<TodoItem>> GetAllAsync(bool? isCompleted = null, string? userId = null, CancellationToken cancellationToken = default) =>
         ExecuteAsync<IReadOnlyList<TodoItem>>(
-            items => (items.Values.QueryAll(isCompleted, userId), false),
+            (items, _) => (items.Values.QueryAll(isCompleted, userId), false),
             cancellationToken);
 
     /// <inheritdoc />
     public Task<IReadOnlyList<TodoItem>> GetOverdueAsync(DateTimeOffset asOfUtc, string? userId = null, CancellationToken cancellationToken = default) =>
         ExecuteAsync<IReadOnlyList<TodoItem>>(
-            items => (items.Values.QueryOverdue(asOfUtc, userId), false),
+            (items, _) => (items.Values.QueryOverdue(asOfUtc, userId), false),
             cancellationToken);
 
     /// <inheritdoc />
     public Task<TodoItem?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         ExecuteAsync<TodoItem?>(
-            items => (items.TryGetValue(id, out var item) ? item.Clone() : null, false),
+            (items, _) => (items.TryGetValue(id, out var item) ? item.Clone() : null, false),
             cancellationToken);
 
     /// <inheritdoc />
     public Task<TodoItem> AddAsync(TodoItem item, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(item);
+        if (item is null)
+        {
+            return Task.FromException<TodoItem>(new ArgumentNullException(nameof(item)));
+        }
 
         var stored = item.Clone();
 
         return ExecuteAsync(
-            items =>
+            (items, _) =>
             {
                 if (!items.TryAdd(stored.Id, stored))
                 {
@@ -98,14 +101,25 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
     /// <inheritdoc />
     public Task<IReadOnlyList<TodoItem>> AddRangeAsync(IEnumerable<TodoItem> items, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(items);
+        if (items is null)
+        {
+            return Task.FromException<IReadOnlyList<TodoItem>>(new ArgumentNullException(nameof(items)));
+        }
 
-        var toStore = items
-            .Select(item => (item ?? throw new ArgumentException("The batch must not contain null items.", nameof(items))).Clone())
-            .ToList();
+        List<TodoItem> toStore = [];
+        foreach (var item in items)
+        {
+            if (item is null)
+            {
+                return Task.FromException<IReadOnlyList<TodoItem>>(
+                    new ArgumentException("The batch must not contain null items.", nameof(items)));
+            }
+
+            toStore.Add(item.Clone());
+        }
 
         return ExecuteAsync<IReadOnlyList<TodoItem>>(
-            existing =>
+            (existing, _) =>
             {
                 // The batch is atomic: check every ID before adding any item.
                 var seen = new HashSet<Guid>();
@@ -139,10 +153,13 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
     /// </remarks>
     public Task<TodoUpdateResult> UpdateAsync(TodoItem item, int expectedVersion, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(item);
+        if (item is null)
+        {
+            return Task.FromException<TodoUpdateResult>(new ArgumentNullException(nameof(item)));
+        }
 
         return ExecuteAsync<TodoUpdateResult>(
-            items =>
+            (items, _) =>
             {
                 if (!items.TryGetValue(item.Id, out var existing))
                 {
@@ -166,7 +183,7 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
     /// <inheritdoc />
     public Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default) =>
         ExecuteAsync(
-            items =>
+            (items, _) =>
             {
                 var removed = items.Remove(id);
 
@@ -176,7 +193,7 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
 
     /// <inheritdoc />
     public Task<int> CountAsync(CancellationToken cancellationToken = default) =>
-        ExecuteAsync(items => (items.Count, false), cancellationToken);
+        ExecuteAsync((items, _) => (items.Count, false), cancellationToken);
 
     /// <summary>
     /// Initializes the shared file on instance startup: if it does not exist, creates it with sample data
@@ -185,9 +202,9 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
     /// </summary>
     public Task LoadAsync(CancellationToken cancellationToken = default) =>
         ExecuteAsync(
-            items =>
+            (items, fileExists) =>
             {
-                if (File.Exists(_filePath))
+                if (fileExists)
                 {
                     _logger.LogInformation("Shared task storage '{FilePath}' is in use ({Count} task(s)).", _filePath, items.Count);
 
@@ -222,7 +239,7 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
     public void Dispose() => _gate.Dispose();
 
     private async Task<T> ExecuteAsync<T>(
-        Func<Dictionary<Guid, TodoItem>, (T Result, bool Changed)> operation,
+        Func<Dictionary<Guid, TodoItem>, bool, (T Result, bool Changed)> operation,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -233,8 +250,8 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
         {
             using var fileLock = await AcquireFileLockAsync(cancellationToken).ConfigureAwait(false);
 
-            var items = await ReadItemsAsync(cancellationToken).ConfigureAwait(false);
-            var (result, changed) = operation(items);
+            var (items, fileExists) = await ReadItemsAsync(cancellationToken).ConfigureAwait(false);
+            var (result, changed) = operation(items, fileExists);
 
             if (changed)
             {
@@ -255,7 +272,11 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
     /// </summary>
     private async Task<FileStream> AcquireFileLockAsync(CancellationToken cancellationToken)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(_filePath)!);
+        var directory = Path.GetDirectoryName(_filePath);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
 
         var timeout = TimeSpan.FromMilliseconds(_options.LockTimeoutMilliseconds);
         var waited = Stopwatch.StartNew();
@@ -265,7 +286,13 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
         {
             try
             {
-                return new FileStream(_lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, bufferSize: 1);
+                return new FileStream(
+                    _lockPath,
+                    FileMode.OpenOrCreate,
+                    FileAccess.ReadWrite,
+                    FileShare.None,
+                    bufferSize: 1,
+                    FileOptions.Asynchronous);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
@@ -282,47 +309,98 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
         }
     }
 
-    private async Task<Dictionary<Guid, TodoItem>> ReadItemsAsync(CancellationToken cancellationToken)
+    private async Task<(Dictionary<Guid, TodoItem> Items, bool FileExists)> ReadItemsAsync(CancellationToken cancellationToken)
     {
         var items = new Dictionary<Guid, TodoItem>();
 
-        if (!File.Exists(_filePath))
-        {
-            return items;
-        }
-
-        var json = await File.ReadAllTextAsync(_filePath, Encoding.UTF8, cancellationToken).ConfigureAwait(false);
-
-        if (string.IsNullOrWhiteSpace(json))
-        {
-            return items;
-        }
-
+        Stream stream;
         try
         {
-            var loaded = JsonSerializer.Deserialize<List<TodoItem>>(json, TodoJson.Options);
+            stream = await _fileStorage.OpenReadAsync(_filePath, cancellationToken).ConfigureAwait(false);
+        }
+        catch (FileNotFoundException)
+        {
+            return (items, false);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return (items, false);
+        }
 
-            foreach (var item in loaded ?? [])
+        await using (stream.ConfigureAwait(false))
+        {
+            await using var contentStream = new MemoryStream();
+            await stream.CopyToAsync(contentStream, cancellationToken).ConfigureAwait(false);
+
+            var content = contentStream.GetBuffer();
+            var contentLength = checked((int)contentStream.Length);
+            var contentOffset = contentLength >= 3 &&
+                content[0] == 0xEF &&
+                content[1] == 0xBB &&
+                content[2] == 0xBF
+                ? 3
+                : 0;
+
+            if (IsJsonWhitespace(content, contentOffset, contentLength))
             {
-                if (item is not null)
+                return (items, true);
+            }
+
+            try
+            {
+                contentStream.Position = contentOffset;
+                var loaded = await JsonSerializer.DeserializeAsync<List<TodoItem>>(
+                    contentStream,
+                    TodoJson.Options,
+                    cancellationToken).ConfigureAwait(false);
+
+                foreach (var item in loaded ?? [])
                 {
-                    items[item.Id] = item;
+                    if (item is not null)
+                    {
+                        items[item.Id] = item;
+                    }
                 }
             }
-        }
-        catch (JsonException exception)
-        {
-            ReportCorruption(exception);
-            items.Clear();
+            catch (JsonException exception)
+            {
+                await ReportCorruptionAsync(exception, cancellationToken).ConfigureAwait(false);
+                items.Clear();
+            }
         }
 
-        return items;
+        return (items, true);
     }
 
-    private void ReportCorruption(JsonException exception)
+    private static bool IsJsonWhitespace(byte[] content, int offset, int length)
     {
-        var info = new FileInfo(_filePath);
-        var stamp = $"{info.Length}:{info.LastWriteTimeUtc.Ticks}";
+        for (var index = offset; index < length; index++)
+        {
+            if (content[index] is not (0x20 or 0x09 or 0x0A or 0x0D))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private async Task ReportCorruptionAsync(JsonException exception, CancellationToken cancellationToken)
+    {
+        string stamp;
+        try
+        {
+            await using var stream = await _fileStorage.OpenReadAsync(_filePath, cancellationToken).ConfigureAwait(false);
+            stamp = Convert.ToHexString(await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false));
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            stamp = $"{exception.LineNumber}:{exception.BytePositionInLine}";
+        }
 
         // Report and back up a corrupted file only once rather than on every read.
         if (_reportedCorruptionStamp == stamp)
@@ -336,7 +414,11 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
 
         try
         {
-            File.Copy(_filePath, backup, overwrite: true);
+            await _fileStorage.CopyAsync(_filePath, backup, overwrite: true, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception copyException) when (copyException is IOException or UnauthorizedAccessException)
         {
@@ -357,44 +439,11 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
             items.OrderBy(item => item.CreatedAtUtc).ThenBy(item => item.Id).ToList(),
             TodoJson.Options);
 
-        var temporaryPath = $"{_filePath}.{Guid.NewGuid():N}.tmp";
-
-        try
-        {
-            await File.WriteAllTextAsync(
-                temporaryPath,
-                json,
-                new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
-                cancellationToken).ConfigureAwait(false);
-
-            for (var attempt = 1; ; attempt++)
-            {
-                try
-                {
-                    // Atomic replacement: readers see either the old or the new file, never a partially written one.
-                    File.Move(temporaryPath, _filePath, overwrite: true);
-
-                    return;
-                }
-                catch (Exception exception) when (attempt < MoveAttempts && (exception is IOException or UnauthorizedAccessException))
-                {
-                    // An antivirus or search indexer may briefly lock the file (mainly on Windows).
-                    await Task.Delay(20 * attempt, cancellationToken).ConfigureAwait(false);
-                }
-            }
-        }
-        finally
-        {
-            if (File.Exists(temporaryPath))
-            {
-                try
-                {
-                    File.Delete(temporaryPath);
-                }
-                catch (IOException)
-                {
-                }
-            }
-        }
+        await _fileStorage.WriteAllTextAsync(
+            _filePath,
+            json,
+            flushToDisk: true,
+            cancellationToken).ConfigureAwait(false);
+        _reportedCorruptionStamp = null;
     }
 }
