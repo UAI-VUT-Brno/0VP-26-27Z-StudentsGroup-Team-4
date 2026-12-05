@@ -129,10 +129,11 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     public Task<TodoUpdateResult> UpdateAsync(TodoItem item, int expectedVersion, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(item);
-        cancellationToken.ThrowIfCancellationRequested();
 
         while (true)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             if (!_items.TryGetValue(item.Id, out var existing))
             {
                 return Task.FromResult(TodoUpdateResult.NotFound);
@@ -177,6 +178,8 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     /// <inheritdoc />
     public async Task LoadAsync(CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         if (!_persistenceOptions.Enabled)
         {
             return;
@@ -239,6 +242,10 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
 
             _logger.LogInformation("Successfully initialized {Count} task(s) from persistent storage '{FilePath}'.", _items.Count, path);
         }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
         catch (JsonException ex)
         {
             // Without a backup, saving on shutdown would overwrite the only (potentially recoverable) data file.
@@ -280,6 +287,8 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     /// <inheritdoc />
     public async Task SaveAsync(CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         if (!_persistenceOptions.Enabled)
         {
             return;
@@ -308,6 +317,10 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
             await _fileStorage.WriteAllTextAsync(path, json, cancellationToken);
 
             _logger.LogInformation("Successfully saved {Count} task(s) to persistent storage '{FilePath}'.", taskList.Count, path);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {

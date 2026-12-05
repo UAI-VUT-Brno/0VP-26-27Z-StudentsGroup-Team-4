@@ -63,6 +63,18 @@ public class InMemoryTodoRepositoryWriteTests
     }
 
     [Fact]
+    public async Task UpdateAsync_WhenCancelled_ThrowsOperationCanceledException()
+    {
+        var repository = CreateEmptyRepository();
+        var item = await repository.AddAsync(CreateItem());
+        using var cancellationSource = new CancellationTokenSource();
+        cancellationSource.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => repository.UpdateAsync(item, item.Version, cancellationSource.Token));
+    }
+
+    [Fact]
     public async Task UpdateAsync_ConcurrentWritersRetryingOnConflict_LoseNoIncrement()
     {
         // Regression test for 0VP-T4-F13: before this fix, a stale read-modify-write could

@@ -414,6 +414,19 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task Save_WhenCancelled_ReturnsCancelledTask()
+    {
+        var repository = Create();
+        using var cancellationSource = new CancellationTokenSource();
+        cancellationSource.Cancel();
+
+        var saveTask = repository.SaveAsync(cancellationSource.Token);
+
+        Assert.True(saveTask.IsCanceled);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => saveTask);
+    }
+
+    [Fact]
     public async Task FileFormat_IsReadableByTheSnapshotRepository()
     {
         var item = NewItem("portable", "anna");
