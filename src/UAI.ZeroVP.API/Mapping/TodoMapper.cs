@@ -101,8 +101,8 @@ public static class TodoMapper
     /// <summary>
     /// Applies update request values onto an existing entity.
     /// Keeps <c>CompletedAtUtc</c> synchronized with the completion flag.
-    /// <c>DueAtUtc</c> is intentionally preserved: the update request does not carry it,
-    /// so editing a task never clears its due date.
+    /// The optional <c>DueAtUtc</c> is normalized to UTC; omitting it clears the due date because
+    /// this is a full update.
     /// </summary>
     public static void ApplyTo(this UpdateTodoItemRequest request, TodoItem entity, DateTimeOffset nowUtc)
     {
@@ -116,6 +116,7 @@ public static class TodoMapper
         // clears the assignment instead of keeping the old one, same as Description above -
         // the request body is the new truth, not a patch (0VP-T4-F13).
         entity.UserId = string.IsNullOrWhiteSpace(request.UserId) ? null : request.UserId.Trim();
+        entity.DueAtUtc = request.DueAtUtc?.ToUniversalTime();
         entity.SetCompletionState(request.IsCompleted, nowUtc);
         entity.UpdatedAtUtc = nowUtc;
     }
