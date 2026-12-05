@@ -4,7 +4,7 @@ using UAI.ZeroVP.DTO;
 
 namespace UAI.ZeroVP.Tests;
 
-/// <summary>The optional due date must survive every mapping step and must never be lost by an update.</summary>
+/// <summary>Verifies that <c>DueAtUtc</c> survives mapping, updates or clears under full-update <c>ApplyTo</c>, and is preserved by completion state changes.</summary>
 public class TodoMapperDueDateTests
 {
     private static readonly DateTimeOffset Now = new(2026, 1, 15, 12, 0, 0, TimeSpan.Zero);
