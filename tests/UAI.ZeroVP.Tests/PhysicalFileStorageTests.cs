@@ -51,6 +51,58 @@ public sealed class PhysicalFileStorageTests : IDisposable
     }
 
     [Fact]
+    public async Task WriteAllTextAsync_WhenPathHasNoParentDirectory_WritesInCurrentDirectory()
+    {
+        var path = $"zerovp-{Guid.NewGuid():N}.json";
+
+        try
+        {
+            await _storage.WriteAllTextAsync(path, "[]");
+
+            Assert.Equal("[]", await File.ReadAllTextAsync(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task CopyAsync_CopiesFileAndHonorsOverwrite()
+    {
+        var sourcePath = Path.Combine(_directory, "source.json");
+        var destinationPath = Path.Combine(_directory, "destination.json");
+        await File.WriteAllTextAsync(sourcePath, "source");
+
+        await _storage.CopyAsync(sourcePath, destinationPath, overwrite: false);
+
+        Assert.Equal("source", await File.ReadAllTextAsync(destinationPath));
+        await File.WriteAllTextAsync(sourcePath, "updated");
+        await Assert.ThrowsAsync<IOException>(
+            () => _storage.CopyAsync(sourcePath, destinationPath, overwrite: false));
+        await _storage.CopyAsync(sourcePath, destinationPath, overwrite: true);
+
+        Assert.Equal("updated", await File.ReadAllTextAsync(destinationPath));
+        Assert.Equal(2, Directory.GetFiles(_directory).Length);
+    }
+
+    [Fact]
+    public async Task CopyAsync_WhenCancelled_LeavesNoDestinationOrTemporaryFile()
+    {
+        var sourcePath = Path.Combine(_directory, "source.json");
+        var destinationPath = Path.Combine(_directory, "destination.json");
+        await File.WriteAllTextAsync(sourcePath, new string('x', 1_000_000));
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => _storage.CopyAsync(sourcePath, destinationPath, overwrite: false, cancelled.Token));
+
+        Assert.False(File.Exists(destinationPath));
+        Assert.Equal("source.json", Path.GetFileName(Assert.Single(Directory.GetFiles(_directory))));
+    }
+
+    [Fact]
     public async Task WriteAllTextAsync_WhenCancelled_KeepsTheOriginalAndLeavesNoTemporaryFile()
     {
         const string original = "[\"original\"]";
