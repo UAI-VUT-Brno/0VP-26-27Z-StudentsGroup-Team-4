@@ -22,9 +22,15 @@ Definitions of all metrics are in
 | Started at | 2026-11-18 11:52 +01:00 |
 | PR created at | 2026-11-18 12:15:07 +01:00 (from GitHub via `gh pr view`) |
 | Total time to PR | 00:23:07 |
-| Active human time (approach B) | not recorded |
+| Active human time (approach B) | under 1 minute (operator estimate, not measured; see the note below the table) |
 | PR | https://github.com/UAI-VUT-Brno/0VP-26-27Z-StudentsGroup-Team-4/pull/66 (#66) |
 
+Note on active human time: the value is the operator's recollection, not a
+measurement. It covers the time spent typing, reviewing and fixing, excluding
+waiting for the model and excluding the conversation with the external chat
+assistant. That assistant supplied the git commands and the text of the pull
+request after the passing verification. The conversation is not counted as
+active human time, but it is part of the total time in M1.
 ## M2 - Human Interventions
 
 | # | Time | Category | What happened |
@@ -106,4 +112,4 @@ M5b (blind rubric, 0-2 per criterion): not done yet.
   issue number. This was an operator mistake, not a Copilot output; the
   subjects were reworded before the review.
 - The six approvals were logged between 11:53:21 and 11:55:49, all within
-  four minutes of the start. The active human time was not recorded.
+  four minutes of the start. The active human time is the operator's estimate (see the note under M1).

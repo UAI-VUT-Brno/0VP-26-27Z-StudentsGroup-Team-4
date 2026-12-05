@@ -43,9 +43,15 @@ Deviations:
 | Started at | 2026-11-22 15:30 +01:00 |
 | PR created at | 2026-11-22 15:55:47 +01:00 (14:55:47Z, from GitHub via `gh pr view`) |
 | Total time to PR | 00:25:47 |
-| Active human time (approach B) | not recorded |
+| Active human time (approach B) | under 1 minute (operator estimate, not measured; see the note below the table) |
 | PR | https://github.com/UAI-VUT-Brno/0VP-26-27Z-StudentsGroup-Team-4/pull/92 (#92) |
 
+Note on active human time: the value is the operator's recollection, not a
+measurement. It covers the time spent typing, reviewing and fixing, excluding
+waiting for the model and excluding the conversation with the external chat
+assistant. That assistant supplied the git commands and the text of the pull
+request after the passing verification. The conversation is not counted as
+active human time, but it is part of the total time in M1.
 ## M2 - Human Interventions
 
 | # | Time | Category | What happened |
