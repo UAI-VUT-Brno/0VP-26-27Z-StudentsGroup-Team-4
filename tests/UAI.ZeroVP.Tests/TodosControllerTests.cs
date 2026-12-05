@@ -141,6 +141,17 @@ public class TodosControllerTests
     }
 
     [Fact]
+    public async Task Create_NullRequest_Returns400ValidationProblemDetails()
+    {
+        var result = await CreateController().Create(null!, CancellationToken.None);
+
+        var response = Assert.IsType<BadRequestObjectResult>(result.Result);
+        var problem = Assert.IsType<ValidationProblemDetails>(response.Value);
+        Assert.Contains("request", problem.Errors.Keys);
+        Assert.Equal(400, problem.Status);
+    }
+
+    [Fact]
     public async Task Complete_OpenTask_MarksItCompleted()
     {
         var item = await AddItemAsync("Open");

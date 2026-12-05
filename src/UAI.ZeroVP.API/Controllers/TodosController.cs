@@ -94,6 +94,12 @@ public sealed class TodosController : ControllerBase
         [FromBody] CreateTodoItemRequest request,
         CancellationToken cancellationToken)
     {
+        if (request is null)
+        {
+            ModelState.AddModelError(nameof(request), "Request body is required.");
+            return ValidationProblem(ModelState);
+        }
+
         var entity = request.ToEntity(_timeProvider.GetUtcNow());
         var created = await _repository.AddAsync(entity, cancellationToken);
 
