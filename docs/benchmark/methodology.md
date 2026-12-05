@@ -15,7 +15,7 @@ The issue has two deliverables that must not be conflated:
 
 | Id | Approach | Description |
 |----|----------|-------------|
-| A | Autonomous | The `/issue-to-pr` skill (Claude Code): Architect/Planner -> C# Implementer -> QA/Self-Healing -> Release/PR, started with a single command and no human input. |
+| A | Autonomous | The `/issue-to-pr` skill (planned in Claude Code; the recorded runs used GitHub Copilot in VS Code, see section 9): Architect/Planner -> C# Implementer -> QA/Self-Healing -> Release/PR, started with a single command and no human input. |
 | B | Interactive Copilot | GitHub Copilot in VS Code (Agent mode), driven by a developer in the normal way: the developer pastes the issue, reviews and approves tool calls, answers questions, runs and fixes things when Copilot gets stuck. |
 
 Record the exact tool and model versions of both approaches in every run
@@ -241,3 +241,22 @@ docs/benchmark/
 - M2 and M4 for approach B depend on honest, contemporaneous logging.
 - The synthetic issue is designed by the team and may favour the rule files
   that the autonomous workflow reads.
+
+## 9. Deviations observed in the executed runs
+
+The four benchmark runs deviated from the plan above. The run records contain
+the details; this section collects the deviations that affect how the results
+must be read. They are repeated as threats to validity in
+[`technical-report.md`](technical-report.md).
+
+| Planned | What happened | Effect on the results |
+|---------|---------------|-----------------------|
+| Approach A runs in Claude Code (sections 1 and 5) | Both A runs executed `/issue-to-pr` in GitHub Copilot in VS Code (Agent mode, permissions Allow all, terminal sandboxing off). VS Code does not enforce the deny-list of `.claude/issue-to-pr.settings.json` | A and B used the same host tool, but A had no approval prompts by configuration and no enforced deny-list |
+| The model follows from the tool (section 1) | The setting `copilot fusion - standard` chose the model itself: `s-copilot` Claude Sonnet 5.5, `h-copilot` GPT-6, `s-autonomous` and `h-autonomous` GPT-6 Luna | The model is confounded with the approach, and the two Copilot runs differ from each other |
+| Same starting commit for both approaches (section 2.1) | Issue S: `8278659e` for both approaches, A with three preparation commits (skill pack, Copilot subagents, removal of `.claude/agents/`). Issue H: `eab5cac6` (state before PR #24), A with three preparation commits including a formatting commit, because Stage 2 refuses a baseline that fails `dotnet format --verify-no-changes` | The starting states are not byte-identical. Compare the two H runs on findings added by the run, not on totals |
+| Replica issue for approach A (section 2.2) | Done: #105 (S) and #106 (H). Their pull requests #107 and #114 were closed without merging | None |
+| Fresh session, no retries (section 5) | Before each measured autonomous run there were earlier attempts that failed closed (wrong clone, existing branch, `ERR_TOOL_OUT_OF_SCOPE`, `ERR_BASELINE_NOT_CLEAN`, subagent tool names). They are listed in the run records and are not counted as runs | M1 of approach A covers only the successful attempt, not the effort to get the pipeline running |
+| Active human time of approach B logged during the run (M1) | Not measured. The operator's estimate is under one minute | Secondary value only; it is an estimate |
+| Git commands and PR text produced by the tool under test | In both B runs an external chat assistant supplied the git commands and the PR text after the passing verification | This time is inside M1 of approach B, although it is not work of the tool under test |
+| `.editorconfig` findings attributable to the run (M5a) | The `ENDOFLINE` findings in `README.md` (177 and 178) come from a CRLF working tree without `.gitattributes`. `FINALNEWLINE` and `CHARSET` findings are inherited from the baseline | Compare findings added by the run, not totals |
+| Independent operators (section 8) | All four runs were operated by the same person | The operator may be faster or slower than an average user |
