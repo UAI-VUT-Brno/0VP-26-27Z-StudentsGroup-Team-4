@@ -1,5 +1,6 @@
 ﻿using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.InMemory;
 using UAI.ZeroVP.Data.Persistence;
@@ -22,23 +23,19 @@ public static class DataServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        // Options are built on first resolution from the final configuration so overrides added
-        // after CreateBuilder (e.g. by a test host) are visible.
-        services.AddSingleton<InMemoryTodoOptions>(_ =>
-        {
-            var todoOptions = new InMemoryTodoOptions();
-            configureTodo?.Invoke(todoOptions);
+        services.AddOptions<InMemoryTodoOptions>()
+            .Configure(options => configureTodo?.Invoke(options))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+        services.AddSingleton<InMemoryTodoOptions>(serviceProvider =>
+            serviceProvider.GetRequiredService<IOptions<InMemoryTodoOptions>>().Value);
 
-            return todoOptions;
-        });
-
-        services.AddSingleton<JsonPersistenceOptions>(_ =>
-        {
-            var persistenceOptions = new JsonPersistenceOptions();
-            configurePersistence?.Invoke(persistenceOptions);
-
-            return persistenceOptions;
-        });
+        services.AddOptions<JsonPersistenceOptions>()
+            .Configure(options => configurePersistence?.Invoke(options))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+        services.AddSingleton<JsonPersistenceOptions>(serviceProvider =>
+            serviceProvider.GetRequiredService<IOptions<JsonPersistenceOptions>>().Value);
 
         services.AddSingleton<IFileStorage, PhysicalFileStorage>();
         services.AddSingleton<TodoStorageDescriptor>(sp => TodoStorageDescriptor.From(sp.GetRequiredService<JsonPersistenceOptions>()));
