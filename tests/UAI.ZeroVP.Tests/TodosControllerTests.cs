@@ -13,13 +13,16 @@ public class TodosControllerTests
     private readonly InMemoryTodoRepository _repository =
         new(new InMemoryTodoOptions { SeedSampleData = false });
 
-    private TodosController CreateController() =>
-        new(_repository, TimeProvider.System, NullLogger<TodosController>.Instance)
+    private TodosController CreateController(TimeProvider? timeProvider = null) =>
+        new(_repository, timeProvider ?? TimeProvider.System, NullLogger<TodosController>.Instance)
         {
             ProblemDetailsFactory = new TestProblemDetailsFactory()
         };
 
-    private async Task<TodoItem> AddItemAsync(string title, bool isCompleted = false)
+    private async Task<TodoItem> AddItemAsync(
+        string title,
+        bool isCompleted = false,
+        DateTimeOffset? dueAtUtc = null)
     {
         var item = new TodoItem
         {
@@ -27,7 +30,8 @@ public class TodosControllerTests
             Title = title,
             CreatedAtUtc = DateTimeOffset.UtcNow,
             IsCompleted = isCompleted,
-            CompletedAtUtc = isCompleted ? DateTimeOffset.UtcNow : null
+            CompletedAtUtc = isCompleted ? DateTimeOffset.UtcNow : null,
+            DueAtUtc = dueAtUtc
         };
         return await _repository.AddAsync(item);
     }
@@ -40,6 +44,41 @@ public class TodosControllerTests
         var ok = Assert.IsType<OkObjectResult>(result.Result);
         var list = Assert.IsAssignableFrom<IReadOnlyList<TodoItemDto>>(ok.Value);
         Assert.Empty(list);
+    }
+
+    [Fact]
+    public async Task GetOverdue_SuppliedReferenceTime_IsUsedWithoutHttpContext()
+    {
+        var dueBefore = new DateTimeOffset(2026, 11, 18, 9, 59, 59, TimeSpan.Zero);
+        var dueAfter = new DateTimeOffset(2026, 11, 18, 10, 0, 1, TimeSpan.Zero);
+        var before = await AddItemAsync("Before reference time", dueAtUtc: dueBefore);
+        var after = await AddItemAsync("After reference time", dueAtUtc: dueAfter);
+
+        var result = await CreateController().GetOverdue(
+            new DateTimeOffset(2026, 11, 18, 12, 0, 0, TimeSpan.FromHours(2)),
+            null,
+            CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result.Result);
+        var items = Assert.IsAssignableFrom<IReadOnlyList<TodoItemDto>>(ok.Value);
+        Assert.Equal(before.Id, Assert.Single(items).Id);
+    }
+
+    [Fact]
+    public async Task GetOverdue_OmittedReferenceTime_UsesTimeProviderWithoutHttpContext()
+    {
+        var now = new DateTimeOffset(2026, 11, 18, 10, 0, 0, TimeSpan.Zero);
+        var before = await AddItemAsync("Before current time", dueAtUtc: now.AddSeconds(-1));
+        var after = await AddItemAsync("After current time", dueAtUtc: now.AddSeconds(1));
+
+        var result = await CreateController(new FixedTimeProvider(now)).GetOverdue(
+            null,
+            null,
+            CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result.Result);
+        var items = Assert.IsAssignableFrom<IReadOnlyList<TodoItemDto>>(ok.Value);
+        Assert.Equal(before.Id, Assert.Single(items).Id);
     }
 
     [Fact]
@@ -107,5 +146,10 @@ public class TodosControllerTests
 
         var problem = Assert.IsType<ObjectResult>(result);
         Assert.Equal(404, problem.StatusCode);
+    }
+
+    private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => utcNow;
     }
 }

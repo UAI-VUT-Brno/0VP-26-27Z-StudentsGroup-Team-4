@@ -31,7 +31,7 @@ fate — see §2 and `SOUL.md` §3 for the exact boundary.
 | `gh pr diff <pullNumber>` | ✅ (read-only) | The actual code change to review. |
 | file read anywhere in the repository (`Read`, `Glob`, `Grep`) | ✅ (read-only) | Read `SOUL.md`, the rule files, `.editorconfig`, and the surrounding code the diff touches, for context the diff alone does not show. |
 | `git log`, `git show`, `git diff` (read-only, no path outside what the PR already touched) | ✅ (read-only) | Cross-check commit messages against `repo-conventions.md` §2 if `gh pr view` output is insufficient. |
-| `gh pr comment <pullNumber> --body ...` (or `--body-file - <<'EOF'` in Bash) | ✅ (exactly once, see §4 step 5) | The review's only write action; reads the report from stdin so no temp file is created. |
+| `gh pr comment <pullNumber> --body-file - <<'EOF'` (Bash) or `gh pr comment <pullNumber> --body "..."` (PowerShell) | ✅ (exactly once, see §4 step 5) | The review's only write action; reads the report from stdin so no temp file is created. |
 | any file write or edit | ❌ | The reviewer never changes tracked files. |
 | `git add`, `git commit`, `git push` | ❌ | No commits, ever. |
 | `gh pr review` (approve / request-changes / comment-as-review) | ❌ | No GitHub review state. Plain issue-style comment only (§4 step 5). |
@@ -112,15 +112,7 @@ range when the diff makes one identifiable.
 ### Step 5 — Report
 
 Build the structured report (format in §5), then post it as **one** PR
-comment.
-
-- **Windows PowerShell (or when `/bin/bash` is unavailable — never invoke `bash`, `/bin/bash`, or `wsl`):** pass the report inline using a single-quoted string so there is no `<<'EOF'` heredoc, no `|` shell pipe, and no temp file (avoid `'` apostrophes in the report prose):
-
-```powershell
-gh pr comment <pullNumber> --body '<rendered-report>'
-```
-
-- **Bash (Linux / macOS / CI — only when Bash is already the active shell):**
+comment:
 
 ```bash
 gh pr comment <pullNumber> --body-file - <<'EOF'
@@ -128,7 +120,16 @@ gh pr comment <pullNumber> --body-file - <<'EOF'
 EOF
 ```
 
-Never write a temporary file (which `.claude/review-pr.settings.json` forbids via `Write`), never edit or delete a previous comment, and never open a GitHub review (`gh pr review`). Both forms start with `gh pr comment` (matching `Bash(gh pr comment:*)`).
+Reading the body from stdin avoids creating or deleting a temporary file
+(which `.claude/review-pr.settings.json` forbids via `Write`). Never edit
+or delete a previous comment; never open a GitHub review (`gh pr review`).
+**Agents in Bash:** use the `gh pr comment <pullNumber> --body-file - <<'EOF'` heredoc above.
+**Agents in Windows PowerShell (when `/bin/bash` is unavailable):** never invoke `bash` or `|`;
+pass the report directly as one command `gh pr comment <pullNumber> --body "<rendered-report>"`
+using plain ASCII English (use `-` instead of em-dash in the heading) so
+`Bash(gh pr comment:*)` matches and no character corrupts into `?`.
+*(Manual human PowerShell note: if a human posts non-ASCII text via pipeline, set
+`$OutputEncoding = [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)` first.)*
 The report is plain Markdown so it renders as a normal PR comment.
 
 ## 5. Report format

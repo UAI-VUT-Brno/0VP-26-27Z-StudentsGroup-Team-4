@@ -184,6 +184,27 @@ public sealed class TodosOverdueApiTests : IClassFixture<WebApplicationFactory<P
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
+    [Theory]
+    [InlineData("2026-11-18T10:00:00.12345678Z")]
+    [InlineData("2026-11-18T10:00:00.123456789Z")]
+    public async Task GetOverdue_AsOfUtcWithEightOrNineFractionalDigits_ReturnsOk(string asOfUtc)
+    {
+        using var response = await _client.GetAsync($"{Url}?asOfUtc={Uri.EscapeDataString(asOfUtc)}");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task GetOverdue_AsOfUtcWithTenFractionalDigits_ReturnsValidationProblemDetails()
+    {
+        using var response = await _client.GetAsync($"{Url}?asOfUtc=2026-11-18T10:00:00.1234567890Z");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>(JsonOptions);
+        Assert.NotNull(problem);
+        Assert.Contains("asOfUtc", problem.Errors.Keys);
+    }
+
     private Task<TodoItem> AddTaskAsync(
         string title,
         string? userId,

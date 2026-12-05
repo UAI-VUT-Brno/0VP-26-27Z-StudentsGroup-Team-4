@@ -267,15 +267,8 @@ output; do not retry with other flags.
 
 ### Step 7 - Open the pull request
 
-Pass the body inline or on stdin without writing a temporary file outside `docs/` and `README.md`.
-
-- **Windows PowerShell (or when `/bin/bash` is unavailable - never invoke `bash`, `/bin/bash`, or `wsl`):** pass the body as a single-quoted string (avoid `'` apostrophes in the prose) so there is no `<<'EOF'` heredoc and no `|` shell pipe:
-
-```powershell
-gh pr create --repo UAI-VUT-Brno/0VP-26-27Z-StudentsGroup-Team-4 --base main --head <branchName> --title "<title>" --body '<body from Step 5>'
-```
-
-- **Bash (Linux / macOS / CI - only when Bash is already the active shell):**
+The body is passed on stdin, because you may not write a temporary file outside `docs/`
+and `README.md`. Bash:
 
 ```bash
 gh pr create --repo UAI-VUT-Brno/0VP-26-27Z-StudentsGroup-Team-4 \
@@ -285,7 +278,20 @@ gh pr create --repo UAI-VUT-Brno/0VP-26-27Z-StudentsGroup-Team-4 \
 EOF
 ```
 
-Both forms start directly with `gh pr create` (matching `Bash(gh pr create:*)`) and use no `|` pipe.
+**Agents in Bash (Linux / macOS / Git Bash):** use the `gh pr create ... --body-file - <<'EOF'`
+heredoc form above.
+
+**Agents in Windows PowerShell (when `/bin/bash` is unavailable):** never invoke `bash`
+or pipe with `|` (obeying `repo-conventions.md` §4). Pass the PR body directly via `--body "..."`
+in a single `gh pr create` command using plain ASCII English (use `-` instead of em-dash),
+so no pipe, no heredoc, and no temp file are needed and `Bash(gh pr create:*)` matches:
+
+```powershell
+gh pr create --repo UAI-VUT-Brno/0VP-26-27Z-StudentsGroup-Team-4 --base main --head <branchName> --title "<title>" --body "<body from Step 5 in plain ASCII>"
+```
+
+*(Manual human PowerShell note: if a human runs `gh pr create` manually with non-ASCII
+characters via pipeline, set `$OutputEncoding = [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)` first.)*
 
 No `--fill`, `--web`, labels, reviewers or assignees. The command prints the pull request
 URL; capture it. Any failure (including "a pull request for this branch already exists")
