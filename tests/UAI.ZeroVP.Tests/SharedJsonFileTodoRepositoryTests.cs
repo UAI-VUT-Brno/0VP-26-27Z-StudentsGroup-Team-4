@@ -237,6 +237,62 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
 
         Assert.Equal(2, storage.ReadCount);
         Assert.Equal(1, storage.WriteCount);
+        Assert.True(storage.LastFlushToDisk);
+    }
+
+    [Fact]
+    public async Task CorruptedFile_IsBackedUpThroughInjectedFileStorage()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+        await File.WriteAllTextAsync(FilePath, "<<<not json>>>");
+        var storage = new RecordingFileStorage();
+
+        Assert.Equal(0, await Create(fileStorage: storage).CountAsync());
+
+        Assert.Equal(1, storage.CopyCount);
+    }
+
+    [Fact]
+    public async Task FileWithUtf8Bom_IsLoaded()
+    {
+        await Create().AddAsync(NewItem("with BOM"));
+        var json = await File.ReadAllBytesAsync(FilePath);
+        await File.WriteAllBytesAsync(FilePath, [0xEF, 0xBB, 0xBF, .. json]);
+
+        var item = Assert.Single(await Create().GetAllAsync());
+
+        Assert.Equal("with BOM", item.Title);
+    }
+
+    [Theory]
+    [InlineData(false, "")]
+    [InlineData(false, " \t\r\n")]
+    [InlineData(true, "")]
+    [InlineData(true, " \r\n")]
+    public async Task BlankFile_IsNotReportedAsCorrupted(bool withBom, string content)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+        byte[] bom = withBom ? [0xEF, 0xBB, 0xBF] : [];
+        await File.WriteAllBytesAsync(FilePath, [.. bom, .. System.Text.Encoding.UTF8.GetBytes(content)]);
+        var storage = new RecordingFileStorage();
+
+        Assert.Equal(0, await Create(fileStorage: storage).CountAsync());
+
+        Assert.Equal(0, storage.CopyCount);
+    }
+
+    [Theory]
+    [InlineData("", 0)]
+    [InlineData("x", 1)]
+    public async Task LongWhitespaceFile_IsCheckedToTheEnd(string suffix, int expectedBackups)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+        await File.WriteAllTextAsync(FilePath, new string(' ', 10_000) + suffix);
+        var storage = new RecordingFileStorage();
+
+        Assert.Equal(0, await Create(fileStorage: storage).CountAsync());
+
+        Assert.Equal(expectedBackups, storage.CopyCount);
     }
 
     [Fact]
@@ -521,6 +577,10 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
 
         public int WriteCount { get; private set; }
 
+        public int CopyCount { get; private set; }
+
+        public bool? LastFlushToDisk { get; private set; }
+
         public Task<string> ReadAllTextAsync(string path, CancellationToken cancellationToken = default)
         {
             ReadCount++;
@@ -546,6 +606,7 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
             CancellationToken cancellationToken = default)
         {
             WriteCount++;
+            LastFlushToDisk = flushToDisk;
             return _physical.WriteAllTextAsync(path, content, flushToDisk, cancellationToken);
         }
 
@@ -553,7 +614,10 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
             string sourcePath,
             string destinationPath,
             bool overwrite,
-            CancellationToken cancellationToken = default) =>
-            _physical.CopyAsync(sourcePath, destinationPath, overwrite, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            CopyCount++;
+            return _physical.CopyAsync(sourcePath, destinationPath, overwrite, cancellationToken);
+        }
     }
 }

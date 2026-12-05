@@ -24,8 +24,7 @@ public interface IFileStorage
         string path,
         string content,
         bool flushToDisk,
-        CancellationToken cancellationToken = default) =>
-        WriteAllTextAsync(path, content, cancellationToken);
+        CancellationToken cancellationToken = default);
 
     /// <summary>Asynchronously copies an existing file to a new file.</summary>
     Task CopyAsync(

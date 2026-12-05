@@ -147,7 +147,7 @@ public class InMemoryTodoRepositoryAddRangeTests
         using var cts = new CancellationTokenSource();
         cts.Cancel();
 
-        await Assert.ThrowsAsync<OperationCanceledException>(
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => repository.AddRangeAsync(new[] { CreateItem() }, cts.Token));
 
         Assert.Equal(0, await repository.CountAsync());

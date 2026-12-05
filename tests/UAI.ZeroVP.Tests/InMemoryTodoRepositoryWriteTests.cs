@@ -144,6 +144,21 @@ public class InMemoryTodoRepositoryWriteTests
     }
 
     [Fact]
+    public async Task AddAndAddRange_WhenPreCancelled_ReturnCanceledTasks()
+    {
+        var repository = CreateEmptyRepository();
+        using var cancellationSource = new CancellationTokenSource();
+        await cancellationSource.CancelAsync();
+
+        var addTask = repository.AddAsync(CreateItem(), cancellationSource.Token);
+        var addRangeTask = repository.AddRangeAsync([CreateItem()], cancellationSource.Token);
+
+        Assert.True(addTask.IsCanceled);
+        Assert.True(addRangeTask.IsCanceled);
+        Assert.Equal(0, await repository.CountAsync());
+    }
+
+    [Fact]
     public async Task UpdateAsync_Null_ReturnsFaultedTask()
     {
         var repository = CreateEmptyRepository();

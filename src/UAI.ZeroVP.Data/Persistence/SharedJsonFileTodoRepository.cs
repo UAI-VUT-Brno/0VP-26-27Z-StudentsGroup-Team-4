@@ -25,6 +25,8 @@ namespace UAI.ZeroVP.Data.Persistence;
 /// </summary>
 public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
 {
+    private static readonly byte[] Utf8Bom = [0xEF, 0xBB, 0xBF];
+
     private readonly string _filePath;
     private readonly string _lockPath;
     private readonly JsonPersistenceOptions _options;
@@ -329,28 +331,10 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
 
         await using (stream.ConfigureAwait(false))
         {
-            await using var contentStream = new MemoryStream();
-            await stream.CopyToAsync(contentStream, cancellationToken).ConfigureAwait(false);
-
-            var content = contentStream.GetBuffer();
-            var contentLength = checked((int)contentStream.Length);
-            var contentOffset = contentLength >= 3 &&
-                content[0] == 0xEF &&
-                content[1] == 0xBB &&
-                content[2] == 0xBF
-                ? 3
-                : 0;
-
-            if (IsJsonWhitespace(content, contentOffset, contentLength))
-            {
-                return (items, true);
-            }
-
             try
             {
-                contentStream.Position = contentOffset;
                 var loaded = await JsonSerializer.DeserializeAsync<List<TodoItem>>(
-                    contentStream,
+                    stream,
                     TodoJson.Options,
                     cancellationToken).ConfigureAwait(false);
 
@@ -364,25 +348,44 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
             }
             catch (JsonException exception)
             {
-                await ReportCorruptionAsync(exception, cancellationToken).ConfigureAwait(false);
-                items.Clear();
+                // An empty or whitespace-only file is not valid JSON, but it means "no tasks" rather than corruption.
+                if (!await IsBlankAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    await ReportCorruptionAsync(exception, cancellationToken).ConfigureAwait(false);
+                }
             }
         }
 
         return (items, true);
     }
 
-    private static bool IsJsonWhitespace(byte[] content, int offset, int length)
+    /// <summary>
+    /// Checks in chunks whether the file contains nothing but an optional UTF-8 BOM and JSON whitespace.
+    /// The file is reopened, so the storage does not have to provide seekable streams.
+    /// </summary>
+    private async Task<bool> IsBlankAsync(CancellationToken cancellationToken)
     {
-        for (var index = offset; index < length; index++)
-        {
-            if (content[index] is not (0x20 or 0x09 or 0x0A or 0x0D))
-            {
-                return false;
-            }
-        }
+        var stream = await _fileStorage.OpenReadAsync(_filePath, cancellationToken).ConfigureAwait(false);
 
-        return true;
+        await using (stream.ConfigureAwait(false))
+        {
+            var buffer = new byte[4096];
+            var count = await stream.ReadAtLeastAsync(buffer, Utf8Bom.Length, throwOnEndOfStream: false, cancellationToken).ConfigureAwait(false);
+            var offset = buffer.AsSpan(0, count).StartsWith(Utf8Bom) ? Utf8Bom.Length : 0;
+
+            while (count > 0)
+            {
+                if (buffer.AsSpan(offset, count - offset).IndexOfAnyExcept(" \t\r\n"u8) >= 0)
+                {
+                    return false;
+                }
+
+                offset = 0;
+                count = await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+            }
+
+            return true;
+        }
     }
 
     private async Task ReportCorruptionAsync(JsonException exception, CancellationToken cancellationToken)

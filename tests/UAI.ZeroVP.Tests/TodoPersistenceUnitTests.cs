@@ -79,6 +79,9 @@ public class TodoPersistenceUnitTests
             }
         }
 
+        public Task WriteAllTextAsync(string path, string content, bool flushToDisk, CancellationToken cancellationToken = default) =>
+            WriteAllTextAsync(path, content, cancellationToken);
+
         /// <summary>When set, <see cref="CopyAsync"/> throws it (simulates a failed backup).</summary>
         public Exception? CopyFailure { get; set; }
 

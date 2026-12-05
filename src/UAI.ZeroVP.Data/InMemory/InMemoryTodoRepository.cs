@@ -87,7 +87,10 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
             return Task.FromException<TodoItem>(new ArgumentNullException(nameof(item)));
         }
 
-        cancellationToken.ThrowIfCancellationRequested();
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<TodoItem>(cancellationToken);
+        }
 
         var stored = item.Clone();
         if (!_items.TryAdd(stored.Id, stored))
@@ -106,7 +109,10 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
             return Task.FromException<IReadOnlyList<TodoItem>>(new ArgumentNullException(nameof(items)));
         }
 
-        cancellationToken.ThrowIfCancellationRequested();
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<IReadOnlyList<TodoItem>>(cancellationToken);
+        }
 
         List<TodoItem> toStore = [];
         foreach (var item in items)
