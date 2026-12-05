@@ -1,4 +1,5 @@
 ﻿using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 
 namespace UAI.ZeroVP.DTO;
 
@@ -40,6 +41,14 @@ public sealed record UpdateTodoItemRequest
     /// </summary>
     [StringLength(200, ErrorMessage = "User identifier must be at most 200 characters long.")]
     public string? UserId { get; init; }
+
+    /// <summary>
+    /// Optional task due date and time. This is a full update: omitting the field or sending
+    /// <c>null</c> clears the existing due date. A supplied timestamp must include an explicit
+    /// UTC offset and is normalized to UTC by the API.
+    /// </summary>
+    [JsonConverter(typeof(ExplicitOffsetDateTimeOffsetJsonConverter))]
+    public DateTimeOffset? DueAtUtc { get; init; }
 
     /// <summary>
     /// Task version last read by the client (<see cref="TodoItemDto.Version"/>) and unchanged since.

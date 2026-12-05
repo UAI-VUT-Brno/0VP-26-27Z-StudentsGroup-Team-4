@@ -28,7 +28,7 @@ tasks: the first one and three more.
 | `description` | string | no | at most 1000 characters; a blank value is stored as `null` |
 | `priority` | string | no | `Low`, `Normal` (default) or `High` |
 | `userId` | string | no | owner of the tasks, at most 200 characters; trimmed, a blank value is stored as `null` |
-| `firstDueAtUtc` | date-time | yes | due date and time of the first occurrence, ISO 8601 in UTC |
+| `firstDueAtUtc` | date-time | yes | due date and time of the first occurrence, ISO 8601 with an explicit offset (`Z` or `±HH:MM`), normalized to UTC |
 | `repeatCount` | integer | yes | number of **additional** weekly repetitions, 1-52 |
 
 `title`, `description`, `priority` and `userId` are copied to every occurrence.
@@ -75,7 +75,7 @@ Invalid input returns the API's standard `400 Bad Request` validation response
 (`ValidationProblemDetails`) and **creates no tasks**. This applies to:
 
 - an invalid task field (missing or empty `title`, too long `title` or `description`, unknown `priority`),
-- a missing or unparsable `firstDueAtUtc`,
+- a missing, offsetless, or unparsable `firstDueAtUtc`,
 - a missing, non-integer or out-of-range `repeatCount` (outside 1-52),
 - a first due date so close to the end of the supported date range (year 9999) that the last
   occurrence would not fit,
@@ -97,8 +97,7 @@ Invalid input returns the API's standard `400 Bad Request` validation response
 
 Every task now has an optional `dueAtUtc` in the API response and in the data model.
 Tasks created through `POST /api/todos` have no due date (`dueAtUtc: null`), so the
-existing endpoint and its clients are unaffected. Updating a task (`PUT`) or completing it
-never changes its due date.
+existing endpoint and its clients are unaffected. Completing a task (`POST /api/todos/{id}/complete`) never changes its due date. Updating a task (`PUT /api/todos/{id}`) accepts an optional `dueAtUtc` (ISO 8601 with an explicit offset `Z` or `±HH:MM`, normalized to UTC): because `PUT` is a full update, omitting `dueAtUtc` or sending `null` clears the existing due date.
 
 ## Behaviour worth knowing
 
@@ -130,6 +129,8 @@ The operation is also described in Swagger UI (`/swagger`) with an example value
 | Layer | File | Role |
 |---|---|---|
 | DTO | `CreateWeeklyTodoItemsRequest.cs` | request contract and validation rules |
+| DTO | `UpdateTodoItemRequest.cs` | optional `DueAtUtc` on `PUT /api/todos/{id}` |
+| DTO | `ExplicitOffsetDateTimeOffsetJsonConverter.cs` | requires explicit UTC offset on JSON timestamps |
 | DTO | `TodoItemDto.cs` | `DueAtUtc` in the response |
 | Data | `TodoItem.cs`, `ITodoRepository.cs`, `InMemoryTodoRepository.cs` | `DueAtUtc`, atomic `AddRangeAsync` |
 | API | `TodoMapper.cs` (`ToEntities`) | weekly date calculation |
