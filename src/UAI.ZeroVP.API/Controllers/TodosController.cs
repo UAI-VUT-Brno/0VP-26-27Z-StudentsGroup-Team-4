@@ -76,7 +76,7 @@ public sealed class TodosController : ControllerBase
     /// <response code="404">No task with the given identifier exists.</response>
     [HttpGet("{id:guid}", Name = nameof(GetById))]
     [ProducesResponseType(typeof(TodoItemDto), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<TodoItemDto>> GetById(Guid id, CancellationToken cancellationToken)
     {
         var item = await _repository.GetByIdAsync(id, cancellationToken);
@@ -127,16 +127,25 @@ public sealed class TodosController : ControllerBase
         [FromBody] CreateWeeklyTodoItemsRequest request,
         CancellationToken cancellationToken)
     {
+        if (request is null)
+        {
+            ModelState.AddModelError(nameof(request), "Request body is required.");
+            return ValidationProblem(ModelState);
+        }
+
         var entities = request.ToEntities(_timeProvider.GetUtcNow());
         var created = await _repository.AddRangeAsync(entities, cancellationToken);
 
-        _logger.LogInformation(
-            LogEvents.WeeklyTodosCreated,
-            "Created {Count} weekly occurrences of task '{Title}' (first due {FirstDueAtUtc}, last due {LastDueAtUtc}).",
-            created.Count,
-            LogSanitizer.ForLog(created[0].Title),
-            FormatUtc(created[0].DueAtUtc),
-            FormatUtc(created[^1].DueAtUtc));
+        if (created.Count > 0)
+        {
+            _logger.LogInformation(
+                LogEvents.WeeklyTodosCreated,
+                "Created {Count} weekly occurrences of task '{Title}' (first due {FirstDueAtUtc}, last due {LastDueAtUtc}).",
+                created.Count,
+                LogSanitizer.ForLog(created[0].Title),
+                FormatUtc(created[0].DueAtUtc),
+                FormatUtc(created[^1].DueAtUtc));
+        }
 
         // StatusCode instead of CreatedAtRoute: there is no single resource to point a Location header at.
         return StatusCode(StatusCodes.Status201Created, created.Select(item => item.ToDto()).ToList());
@@ -156,20 +165,32 @@ public sealed class TodosController : ControllerBase
     [HttpPut("{id:guid}")]
     [ProducesResponseType(typeof(TodoItemDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<TodoItemDto>> Update(
         Guid id,
         [FromBody] UpdateTodoItemRequest request,
         CancellationToken cancellationToken)
     {
+        if (request is null)
+        {
+            ModelState.AddModelError(nameof(request), "Request body is required.");
+            return ValidationProblem(ModelState);
+        }
+
+        if (request.Version is null)
+        {
+            ModelState.AddModelError(nameof(request.Version), "Task version (version) is required.");
+            return ValidationProblem(ModelState);
+        }
+
         var entity = await _repository.GetByIdAsync(id, cancellationToken);
         if (entity is null)
         {
             return NotFoundTodo(id);
         }
 
-        var expectedVersion = request.Version!.Value;
+        var expectedVersion = request.Version.Value;
         request.ApplyTo(entity, _timeProvider.GetUtcNow());
 
         var result = await _repository.UpdateAsync(entity, expectedVersion, cancellationToken);
@@ -206,7 +227,7 @@ public sealed class TodosController : ControllerBase
     /// <response code="409">Another caller modified the task in the meantime.</response>
     [HttpPost("{id:guid}/complete")]
     [ProducesResponseType(typeof(TodoItemDto), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<TodoItemDto>> Complete(Guid id, CancellationToken cancellationToken)
     {
@@ -245,7 +266,7 @@ public sealed class TodosController : ControllerBase
     /// <response code="404">No task with the given identifier exists.</response>
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
     {
         if (!await _repository.DeleteAsync(id, cancellationToken))

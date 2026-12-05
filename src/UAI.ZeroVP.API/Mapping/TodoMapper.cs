@@ -10,35 +10,45 @@ namespace UAI.ZeroVP.API.Mapping;
 public static class TodoMapper
 {
     /// <summary>Converts an entity to an output DTO (internal fields are omitted).</summary>
-    public static TodoItemDto ToDto(this TodoItem entity) => new()
+    public static TodoItemDto ToDto(this TodoItem entity)
     {
-        Id = entity.Id,
-        Title = entity.Title,
-        Description = entity.Description,
-        Priority = entity.Priority,
-        IsCompleted = entity.IsCompleted,
-        CreatedAtUtc = entity.CreatedAtUtc,
-        CompletedAtUtc = entity.CompletedAtUtc,
-        UserId = entity.UserId,
-        DueAtUtc = entity.DueAtUtc,
-        Version = entity.Version
-    };
+        ArgumentNullException.ThrowIfNull(entity);
+
+        return new TodoItemDto
+        {
+            Id = entity.Id,
+            Title = entity.Title,
+            Description = entity.Description,
+            Priority = entity.Priority,
+            IsCompleted = entity.IsCompleted,
+            CreatedAtUtc = entity.CreatedAtUtc,
+            CompletedAtUtc = entity.CompletedAtUtc,
+            UserId = entity.UserId,
+            DueAtUtc = entity.DueAtUtc,
+            Version = entity.Version
+        };
+    }
 
     /// <summary>Creates a new entity from a task creation request.</summary>
     /// <param name="request">Request body data.</param>
     /// <param name="nowUtc">Current time - passed in from outside for testability.</param>
-    public static TodoItem ToEntity(this CreateTodoItemRequest request, DateTimeOffset nowUtc) => new()
+    public static TodoItem ToEntity(this CreateTodoItemRequest request, DateTimeOffset nowUtc)
     {
-        Id = Guid.NewGuid(),
-        Title = request.Title.Trim(),
-        Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim(),
-        Priority = request.Priority,
-        IsCompleted = false,
-        CreatedAtUtc = nowUtc,
-        CompletedAtUtc = null,
-        UpdatedAtUtc = nowUtc,
-        UserId = string.IsNullOrWhiteSpace(request.UserId) ? null : request.UserId.Trim()
-    };
+        ArgumentNullException.ThrowIfNull(request);
+
+        return new TodoItem
+        {
+            Id = Guid.NewGuid(),
+            Title = request.Title.Trim(),
+            Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim(),
+            Priority = request.Priority,
+            IsCompleted = false,
+            CreatedAtUtc = nowUtc,
+            CompletedAtUtc = null,
+            UpdatedAtUtc = nowUtc,
+            UserId = string.IsNullOrWhiteSpace(request.UserId) ? null : request.UserId.Trim()
+        };
+    }
 
     /// <summary>
     /// Creates the entities of a weekly sequence: the first occurrence plus
@@ -96,6 +106,9 @@ public static class TodoMapper
     /// </summary>
     public static void ApplyTo(this UpdateTodoItemRequest request, TodoItem entity, DateTimeOffset nowUtc)
     {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(entity);
+
         entity.Title = request.Title.Trim();
         entity.Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
         entity.Priority = request.Priority;
@@ -110,6 +123,8 @@ public static class TodoMapper
     /// <summary>Sets the completion flag and updates the completion timestamp accordingly.</summary>
     public static void SetCompletionState(this TodoItem entity, bool isCompleted, DateTimeOffset nowUtc)
     {
+        ArgumentNullException.ThrowIfNull(entity);
+
         if (isCompleted && !entity.IsCompleted)
         {
             entity.CompletedAtUtc = nowUtc;
