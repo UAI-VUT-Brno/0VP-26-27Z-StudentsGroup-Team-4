@@ -452,14 +452,16 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
 
     private void LogMissingPersistenceFile(string path)
     {
-        if (_items.IsEmpty && _seedSampleData && _persistenceOptions.Enabled)
-        {
-            Seed();
-        }
-
         int itemCount;
+        var seeded = false;
         lock (_itemsLock)
         {
+            if (_items.IsEmpty && _seedSampleData && _persistenceOptions.Enabled)
+            {
+                SeedLocked();
+                seeded = true;
+            }
+
             itemCount = _items.Count;
         }
 
@@ -467,10 +469,17 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
         {
             _logger.LogInformation("Persistent task storage file '{FilePath}' was not found. Initializing with empty state.", path);
         }
-        else
+        else if (seeded)
         {
             _logger.LogInformation(
                 "Persistent task storage file '{FilePath}' was not found. Starting with {Count} sample task(s); the file is created on shutdown.",
+                path,
+                itemCount);
+        }
+        else
+        {
+            _logger.LogInformation(
+                "Persistent task storage file '{FilePath}' was not found. Keeping {Count} existing task(s) in memory.",
                 path,
                 itemCount);
         }
@@ -480,10 +489,18 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     {
         lock (_itemsLock)
         {
-            foreach (var item in TodoSampleData.Create(_timeProvider.GetUtcNow()))
+            if (_items.IsEmpty)
             {
-                _items[item.Id] = item;
+                SeedLocked();
             }
+        }
+    }
+
+    private void SeedLocked()
+    {
+        foreach (var item in TodoSampleData.Create(_timeProvider.GetUtcNow()))
+        {
+            _items[item.Id] = item;
         }
     }
 }
