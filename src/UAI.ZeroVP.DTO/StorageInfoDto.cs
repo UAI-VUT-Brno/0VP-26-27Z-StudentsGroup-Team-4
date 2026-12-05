@@ -4,7 +4,7 @@
 /// Storage backend used by an API instance. Contains no secrets - only the storage type and file path.
 /// Two instances with the same <see cref="Location"/> and <see cref="Shared"/> = <c>true</c> share data.
 /// </summary>
-public sealed class StorageInfoDto
+public sealed record StorageInfoDto
 {
     /// <summary>Storage type: <c>InMemory</c>, <c>JsonFile</c> (single instance), or <c>SharedJsonFile</c> (multiple instances).</summary>
     public required string Type { get; init; }

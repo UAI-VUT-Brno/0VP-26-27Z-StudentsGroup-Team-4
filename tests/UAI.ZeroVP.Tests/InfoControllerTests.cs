@@ -20,14 +20,16 @@ public class InfoControllerTests
         string environmentName,
         InstanceIdentity? instance = null,
         IServer? server = null,
-        TodoStorageDescriptor? storage = null)
+        TodoStorageDescriptor? storage = null,
+        TimeProvider? timeProvider = null)
     {
+        var effectiveTimeProvider = timeProvider ?? TimeProvider.System;
         var environment = new FakeHostEnvironment { EnvironmentName = environmentName };
         var controller = new InfoController(
             repository,
             environment,
-            TimeProvider.System,
-            instance ?? new InstanceIdentity("test-instance", new[] { "http://localhost:5258" }),
+            effectiveTimeProvider,
+            instance ?? new InstanceIdentity("test-instance", new[] { "http://localhost:5258" }, effectiveTimeProvider),
             server ?? new FakeServer(),
             storage ?? new TodoStorageDescriptor(TodoStorageDescriptor.InMemory, Persistent: false, Shared: false, Location: null));
 
@@ -58,6 +60,31 @@ public class InfoControllerTests
         var info = await GetInfoAsync(repository, "Testing");
 
         Assert.Equal(System.Environment.MachineName, info.MachineName);
+    }
+
+    [Fact]
+    public async Task Get_ReturnsUptimeFromInstanceStartupTimestampWithExactElapsedTicks()
+    {
+        var timeProvider = new FakeTimeProvider { Timestamp = 42 };
+        var instance = new InstanceIdentity("test-instance", new[] { "http://localhost:5258" }, timeProvider);
+        timeProvider.Timestamp += TimeSpan.FromTicks(123456).Ticks;
+
+        var info = await GetInfoAsync(EmptyRepository(), "Testing", instance, timeProvider: timeProvider);
+
+        Assert.Equal(123456, info.Uptime.Ticks);
+    }
+
+    [Fact]
+    public async Task Get_ClampsNegativeUptimeToZero()
+    {
+        var timeProvider = new FakeTimeProvider { Timestamp = 100 };
+        var instance = new InstanceIdentity("test-instance", new[] { "http://localhost:5258" }, timeProvider);
+        timeProvider.Timestamp = 50;
+
+        var info = await GetInfoAsync(EmptyRepository(), "Testing", instance, timeProvider: timeProvider);
+
+        Assert.Equal(TimeSpan.Zero, info.Uptime);
+        Assert.True(info.Uptime >= TimeSpan.Zero);
     }
 
     [Fact]
@@ -144,6 +171,33 @@ public class InfoControllerTests
         Assert.Null(info.Storage.Location);
     }
 
+    [Fact]
+    public async Task Get_ReturnsInstanceInfoWithStructuralRecordEquality()
+    {
+        var info = await GetInfoAsync(EmptyRepository(), "Testing");
+        var expected = new InstanceInfoDto
+        {
+            MachineName = info.MachineName,
+            Environment = info.Environment,
+            Version = info.Version,
+            UtcNow = info.UtcNow,
+            Uptime = info.Uptime,
+            TodoCount = info.TodoCount,
+            InstanceId = info.InstanceId,
+            Urls = info.Urls,
+            Port = info.Port,
+            Storage = new StorageInfoDto
+            {
+                Type = info.Storage!.Type,
+                Persistent = info.Storage.Persistent,
+                Shared = info.Storage.Shared,
+                Location = info.Storage.Location
+            }
+        };
+
+        Assert.Equal(expected, info);
+    }
+
     /// <summary>Server that only reports the given addresses (like Kestrel after it has started).</summary>
     private sealed class FakeServer : IServer
     {
@@ -178,6 +232,15 @@ public class InfoControllerTests
         public ICollection<string> Addresses { get; } = new List<string>();
 
         public bool PreferHostingUrls { get; set; }
+    }
+
+    private sealed class FakeTimeProvider : TimeProvider
+    {
+        public long Timestamp { get; set; }
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() => Timestamp;
     }
 
     /// <summary>Nahrada za skutecne hostovaci prostredi aplikace.</summary>
