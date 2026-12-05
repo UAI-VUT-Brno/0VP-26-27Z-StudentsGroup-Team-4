@@ -1,5 +1,6 @@
 ﻿using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using UAI.ZeroVP.API.Instances;
 
 namespace UAI.ZeroVP.API.Logging;
@@ -14,8 +15,14 @@ public static class ApplicationLoggingExtensions
     /// </summary>
     public static WebApplicationBuilder AddApplicationLogging(this WebApplicationBuilder builder)
     {
-        builder.Services.Configure<RequestLoggingOptions>(
-            builder.Configuration.GetSection(RequestLoggingOptions.SectionName));
+        builder.Services.AddOptions<RequestLoggingOptions>()
+            .Bind(builder.Configuration.GetSection(RequestLoggingOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+        builder.Services.AddOptions<FileLoggingOptions>()
+            .Bind(builder.Configuration.GetSection(FileLoggingOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
 
         builder.Services.AddSingleton<ApplicationLifecycleLogger>();
 
@@ -30,9 +37,7 @@ public static class ApplicationLoggingExtensions
         // ConfigureAppConfiguration in tests or hosting) take effect. Instance ID sets the file name.
         builder.Services.AddSingleton<ILoggerProvider>(serviceProvider =>
         {
-            var options = new FileLoggingOptions();
-            serviceProvider.GetRequiredService<IConfiguration>()
-                .GetSection(FileLoggingOptions.SectionName).Bind(options);
+            var options = serviceProvider.GetRequiredService<IOptions<FileLoggingOptions>>().Value;
 
             if (!options.Enabled)
             {
