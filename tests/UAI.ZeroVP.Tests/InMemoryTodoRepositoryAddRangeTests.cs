@@ -99,7 +99,14 @@ public class InMemoryTodoRepositoryAddRangeTests
             new TodoItem { Id = first.Id, Title = "Same id as first", CreatedAtUtc = Created }
         };
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => repository.AddRangeAsync(batch));
+        Task<IReadOnlyList<TodoItem>>? task = null;
+        var call = Record.Exception(() =>
+        {
+            task = repository.AddRangeAsync(batch);
+        });
+        Assert.Null(call);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => task!);
 
         Assert.Equal(0, await repository.CountAsync());
     }
@@ -113,7 +120,9 @@ public class InMemoryTodoRepositoryAddRangeTests
         var newItem = CreateItem("New");
         var batch = new[] { newItem, new TodoItem { Id = existing.Id, Title = "Collides", CreatedAtUtc = Created } };
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => repository.AddRangeAsync(batch));
+        var task = repository.AddRangeAsync(batch);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => task);
 
         Assert.Equal(1, await repository.CountAsync());
         Assert.Null(await repository.GetByIdAsync(newItem.Id));
@@ -126,7 +135,14 @@ public class InMemoryTodoRepositoryAddRangeTests
     {
         var repository = CreateEmptyRepository();
 
-        await Assert.ThrowsAsync<ArgumentNullException>(() => repository.AddRangeAsync(null!));
+        Task<IReadOnlyList<TodoItem>>? task = null;
+        var call = Record.Exception(() =>
+        {
+            task = repository.AddRangeAsync(null!);
+        });
+
+        Assert.Null(call);
+        await Assert.ThrowsAsync<ArgumentNullException>(() => task!);
     }
 
     [Fact]
@@ -135,7 +151,9 @@ public class InMemoryTodoRepositoryAddRangeTests
         var repository = CreateEmptyRepository();
         var batch = new TodoItem[] { CreateItem("A"), null! };
 
-        await Assert.ThrowsAsync<ArgumentException>(() => repository.AddRangeAsync(batch));
+        var task = repository.AddRangeAsync(batch);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => task);
 
         Assert.Equal(0, await repository.CountAsync());
     }
@@ -147,10 +165,45 @@ public class InMemoryTodoRepositoryAddRangeTests
         using var cts = new CancellationTokenSource();
         cts.Cancel();
 
-        await Assert.ThrowsAsync<OperationCanceledException>(
-            () => repository.AddRangeAsync(new[] { CreateItem() }, cts.Token));
+        var task = repository.AddRangeAsync(new[] { CreateItem() }, cts.Token);
+
+        Assert.True(task.IsCanceled);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
 
         Assert.Equal(0, await repository.CountAsync());
+    }
+
+    [Fact]
+    public async Task AddRangeAsync_ConcurrentReadersNeverObserveAPartialBatch()
+    {
+        const int batchSize = 10_000;
+        var repository = CreateEmptyRepository();
+        var batch = Enumerable.Range(0, batchSize).Select(index => CreateItem($"Task {index}")).ToArray();
+        using var start = new ManualResetEventSlim();
+
+        var writer = Task.Run(async () =>
+        {
+            start.Wait();
+            await repository.AddRangeAsync(batch);
+        });
+        var reader = Task.Run(async () =>
+        {
+            start.Wait();
+            var observedCounts = new List<int>();
+            while (!writer.IsCompleted)
+            {
+                observedCounts.Add((await repository.GetAllAsync()).Count);
+            }
+
+            return observedCounts;
+        });
+
+        start.Set();
+        await writer;
+        var counts = await reader;
+
+        Assert.All(counts, count => Assert.Contains(count, new[] { 0, batchSize }));
+        Assert.Equal(batchSize, await repository.CountAsync());
     }
 
     [Fact]
