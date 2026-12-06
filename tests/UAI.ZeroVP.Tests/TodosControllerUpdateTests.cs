@@ -180,6 +180,26 @@ public class TodosControllerUpdateTests
     }
 
     [Fact]
+    public async Task CreateWeekly_WhenRepositoryReportsDuplicateId_Returns409ProblemDetails()
+    {
+        var repository = new DuplicateAddRepository(_repository);
+        var result = await CreateController(repository).CreateWeekly(
+            new CreateWeeklyTodoItemsRequest
+            {
+                Title = "Duplicate",
+                FirstDueAtUtc = new DateTimeOffset(2026, 2, 2, 9, 0, 0, TimeSpan.Zero),
+                RepeatCount = 2
+            },
+            CancellationToken.None);
+
+        var problem = Assert.IsType<ObjectResult>(result.Result);
+        Assert.Equal(409, problem.StatusCode);
+        var details = Assert.IsType<ProblemDetails>(problem.Value);
+        Assert.Equal("Task already exists", details.Title);
+        Assert.DoesNotContain("path", details.Detail!, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task Update_NullVersion_Returns400ValidationProblemDetails()
     {
         var item = await _repository.AddAsync(CreateItem("Existing"));
@@ -296,7 +316,7 @@ public class TodosControllerUpdateTests
             _inner.AddAsync(item, cancellationToken);
 
         public Task<IReadOnlyList<TodoItem>> AddRangeAsync(IEnumerable<TodoItem> items, CancellationToken cancellationToken = default) =>
-            _inner.AddRangeAsync(items, cancellationToken);
+            Task.FromException<IReadOnlyList<TodoItem>>(new TodoAlreadyExistsException(items.First().Id));
 
         public Task<TodoUpdateResult> UpdateAsync(TodoItem item, int expectedVersion, CancellationToken cancellationToken = default) =>
             _inner.UpdateAsync(item, expectedVersion, cancellationToken);
@@ -359,7 +379,7 @@ public class TodosControllerUpdateTests
             Task.FromException<TodoItem>(new TodoAlreadyExistsException(item.Id));
 
         public Task<IReadOnlyList<TodoItem>> AddRangeAsync(IEnumerable<TodoItem> items, CancellationToken cancellationToken = default) =>
-            _inner.AddRangeAsync(items, cancellationToken);
+            Task.FromException<IReadOnlyList<TodoItem>>(new TodoAlreadyExistsException(items.First().Id));
 
         public Task<TodoUpdateResult> UpdateAsync(TodoItem item, int expectedVersion, CancellationToken cancellationToken = default) =>
             _inner.UpdateAsync(item, expectedVersion, cancellationToken);
