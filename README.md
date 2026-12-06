@@ -167,13 +167,13 @@ Port žádná část kódu nepředepisuje – určuje ho konfigurace (viz [Více
 | `GET` | `/api/todos` | Seznam úkolů; volitelné filtry `?isCompleted=true\|false` a `?userId=anna` |
 | `GET` | `/api/todos/overdue` | Nedokončené úkoly s termínem před aktuálním UTC časem; volitelné `?asOfUtc=2026-11-18T10:00:00Z` (ISO 8601 s povinným offsetem `Z` nebo `±HH:MM`, jinak `400`; `+` v URL zapisujte jako `%2B`, nezakódované `+` se dekóduje na mezeru a vede na `400`) a `?userId=anna`; řazení podle termínu vzestupně a priority sestupně |
 | `GET` | `/api/todos/{id}` | Detail úkolu |
-| `POST` | `/api/todos` | Založení úkolu → `201 Created` + hlavička `Location` |
-| `POST` | `/api/todos/repeat` | Creates a weekly sequence of the same task (`repeatCount` + 1 tasks, seven days apart) → `201 Created` + list of tasks, see [docs/weekly-recurring-todos.md](docs/weekly-recurring-todos.md) |
+| `POST` | `/api/todos` | Založení úkolu → `201 Created` + hlavička `Location`; duplicitní ID → `409 ProblemDetails` |
+| `POST` | `/api/todos/repeat` | Creates a weekly sequence of the same task (`repeatCount` + 1 tasks, seven days apart) → `201 Created` + list of tasks, see [docs/weekly-recurring-todos.md](docs/weekly-recurring-todos.md); duplicitní ID → `409 ProblemDetails` |
 | `PUT` | `/api/todos/{id}` | Úplná aktualizace úkolu včetně volitelného `dueAtUtc` (vynechané nebo `null` termín smaže, zadaná hodnota vyžaduje explicitní offset `Z` nebo `±HH:MM`); vyžaduje `version` (optimistická souběžnost, viz níže) → jinak `400`/`409` |
 | `POST` | `/api/todos/{id}/complete` | Označení úkolu za dokončený (optimistická souběžnost, viz níže) |
 | `DELETE` | `/api/todos/{id}` | Smazání úkolu → `204 No Content` |
 | `GET` | `/api/info` | Identita instance (`instanceId`, `urls`, `port`), použité úložiště (`storage`), hostname, prostředí, doba běhu, počet úkolů |
-| `GET` | `/health` | Kontrola zdraví – použije ji `healthcheck` v docker-compose.yml |
+| `GET` | `/health` | Kontrola zdraví – u zapnuté JSON perzistence ověřuje i přístupnost jejího adresáře; použije ji `healthcheck` v docker-compose.yml |
 | `GET` | `/swagger` | Interaktivní dokumentace Swagger UI |
 | `GET` | `/openapi/v1.json` | Popis API ve formátu OpenAPI |
 
