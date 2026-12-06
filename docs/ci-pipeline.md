@@ -77,7 +77,7 @@ dotnet list package --vulnerable --include-transitive
    ```powershell
    powershell -ExecutionPolicy Bypass -File scripts/security-scan.ps1
    ```
-3. Result: `SECURITY SCAN: OK` (exit code `0`) or `SECURITY SCAN: SELHAL` (exit code `1`). If gitleaks is not installed
+3. Result: `SECURITY SCAN: OK` (exit code `0`) or `SECURITY SCAN: FAILED` (exit code `1`). If gitleaks is not installed
    locally, secret scanning is skipped with an explicit warning unless `-RequireGitleaks` is passed.
 
 ## Handling findings
