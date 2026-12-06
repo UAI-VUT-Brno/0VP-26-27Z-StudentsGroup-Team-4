@@ -1,5 +1,5 @@
-﻿using UAI.ZeroVP.Data.Entities;
-using UAI.ZeroVP.Data.Abstractions;
+﻿using UAI.ZeroVP.Data.Abstractions;
+using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.Data.InMemory;
 using UAI.ZeroVP.DTO;
 
@@ -249,6 +249,64 @@ public class InMemoryTodoRepositoryAddRangeTests
         Assert.True(readerObservedInFlight.IsSet);
         Assert.All(counts, count => Assert.Contains(count, new[] { 0, batchSize }));
         Assert.Equal(batchSize, await repository.CountAsync());
+    }
+
+    [Fact]
+    public async Task AddRangeAsync_WhenDuplicateFailsConcurrently_ReadersNeverObservePartialBatch()
+    {
+        const int batchSize = 5_000;
+        var repository = CreateEmptyRepository();
+        var batch = Enumerable.Range(0, batchSize - 1).Select(index => CreateItem($"Task {index}")).ToList();
+        var duplicateId = batch[0].Id;
+        batch.Add(new TodoItem
+        {
+            Id = duplicateId,
+            Title = "Duplicate at end",
+            Priority = TodoPriority.Normal,
+            CreatedAtUtc = Created
+        });
+
+        using var enumerationStarted = new ManualResetEventSlim();
+        using var readerObservedInFlight = new ManualResetEventSlim();
+
+        IEnumerable<TodoItem> EnumerateBatch()
+        {
+            enumerationStarted.Set();
+            Assert.True(
+                readerObservedInFlight.Wait(TimeSpan.FromSeconds(10)),
+                "Timed out waiting for concurrent reader to observe the repository while failing AddRangeAsync was in progress.");
+
+            foreach (var item in batch)
+            {
+                yield return item;
+            }
+        }
+
+        var writer = Task.Run(() => repository.AddRangeAsync(EnumerateBatch()));
+        var reader = Task.Run(async () =>
+        {
+            Assert.True(
+                enumerationStarted.Wait(TimeSpan.FromSeconds(10)),
+                "Timed out waiting for failing AddRangeAsync to begin enumerating the batch.");
+
+            var observedCounts = new List<int>();
+            do
+            {
+                observedCounts.Add((await repository.GetAllAsync()).Count);
+                readerObservedInFlight.Set();
+            }
+            while (!writer.IsCompleted);
+
+            return observedCounts;
+        });
+
+        await Assert.ThrowsAsync<TodoAlreadyExistsException>(() => writer);
+        var counts = await reader;
+
+        Assert.NotEmpty(counts);
+        Assert.True(readerObservedInFlight.IsSet);
+        Assert.All(counts, count => Assert.Equal(0, count));
+        Assert.Equal(0, await repository.CountAsync());
     }
 
     [Fact]
