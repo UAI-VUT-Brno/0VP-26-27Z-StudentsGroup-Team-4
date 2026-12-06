@@ -4,7 +4,10 @@ using UAI.ZeroVP.DTO;
 
 namespace UAI.ZeroVP.Tests;
 
-/// <summary>Verifies that <c>DueAtUtc</c> survives mapping, updates or clears under full-update <c>ApplyTo</c>, and is preserved by completion state changes.</summary>
+/// <summary>
+/// Verifies <c>DueAtUtc</c> mapping, full-update <c>ApplyTo</c> normalization or clearing,
+/// and preservation during completion state changes.
+/// </summary>
 public class TodoMapperDueDateTests
 {
     private static readonly DateTimeOffset Now = new(2026, 1, 15, 12, 0, 0, TimeSpan.Zero);

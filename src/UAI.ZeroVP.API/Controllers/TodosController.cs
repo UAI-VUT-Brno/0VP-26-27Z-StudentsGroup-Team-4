@@ -99,8 +99,7 @@ public sealed class TodosController : ControllerBase
     {
         if (request is null)
         {
-            ModelState.AddModelError(nameof(request), "Request body is required.");
-            return ValidationProblem(ModelState);
+            return RequiredBodyValidationProblem(nameof(request));
         }
 
         var entity = request.ToEntity(_timeProvider.GetUtcNow());
@@ -148,8 +147,7 @@ public sealed class TodosController : ControllerBase
     {
         if (request is null)
         {
-            ModelState.AddModelError(nameof(request), "Request body is required.");
-            return ValidationProblem(ModelState);
+            return RequiredBodyValidationProblem(nameof(request));
         }
 
         var entities = request.ToEntities(_timeProvider.GetUtcNow());
@@ -201,8 +199,7 @@ public sealed class TodosController : ControllerBase
     {
         if (request is null)
         {
-            ModelState.AddModelError(nameof(request), "Request body is required.");
-            return ValidationProblem(ModelState);
+            return RequiredBodyValidationProblem(nameof(request));
         }
 
         if (request.Version is null)
@@ -309,6 +306,13 @@ public sealed class TodosController : ControllerBase
     /// <summary>Formats a UTC instant for the log in a culture-independent ISO 8601 form.</summary>
     private static string? FormatUtc(DateTimeOffset? value) =>
         value?.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+
+    /// <summary>Uniform 400 ValidationProblemDetails response when a required JSON request body is missing.</summary>
+    private ActionResult RequiredBodyValidationProblem(string parameterName)
+    {
+        ModelState.AddModelError(parameterName, "Request body is required.");
+        return ValidationProblem(ModelState);
+    }
 
     /// <summary>Uniform 404 ProblemDetails response.</summary>
     private ObjectResult NotFoundTodo(Guid id) => Problem(

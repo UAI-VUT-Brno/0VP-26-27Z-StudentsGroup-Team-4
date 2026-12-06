@@ -216,6 +216,9 @@ public class InfoControllerTests
                     })));
 
         using var client = factory.CreateClient();
+        using var healthResponse = await client.GetAsync("/health");
+        healthResponse.EnsureSuccessStatusCode();
+        var afterStartup = TimeProvider.System.GetTimestamp();
         await Task.Delay(40);
 
         var concrete = factory.Services.GetRequiredService<InstanceIdentity>();
@@ -225,6 +228,9 @@ public class InfoControllerTests
 
         Assert.Same(concrete, interfaceIdentity);
         Assert.Same(lifecycleFirst, lifecycleSecond);
+        Assert.True(
+            concrete.StartupTimestamp <= afterStartup,
+            "InstanceIdentity must be created at startup, not lazily on first resolution.");
 
         var info = await client.GetFromJsonAsync<InstanceInfoDto>("/api/info");
         Assert.NotNull(info);

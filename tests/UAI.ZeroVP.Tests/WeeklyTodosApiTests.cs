@@ -81,6 +81,28 @@ public class WeeklyTodosApiTests : IClassFixture<WebApplicationFactory<Program>>
     }
 
     [Fact]
+    public async Task Repeat_WithNonZeroExplicitOffset_NormalizesOccurrencesToUtc()
+    {
+        const string body = """
+            {"title":"Offset weekly report","firstDueAtUtc":"2026-11-02T11:00:00+02:00","repeatCount":2}
+            """;
+
+        using var response = await _client.PostAsync(Url, Json(body));
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var created = await response.Content.ReadFromJsonAsync<List<TodoItemDto>>(JsonOptions);
+        Assert.NotNull(created);
+        var firstUtc = new DateTimeOffset(2026, 11, 2, 9, 0, 0, TimeSpan.Zero);
+        Assert.Equal(
+            new DateTimeOffset?[] { firstUtc, firstUtc.AddDays(7), firstUtc.AddDays(14) },
+            created.Select(t => t.DueAtUtc));
+        Assert.All(created, task => Assert.Equal(TimeSpan.Zero, task.DueAtUtc!.Value.Offset));
+
+        var fetchedFirst = await _client.GetFromJsonAsync<TodoItemDto>($"/api/todos/{created[0].Id}", JsonOptions);
+        Assert.Equal(firstUtc, fetchedFirst!.DueAtUtc);
+    }
+
+    [Fact]
     public async Task Repeat_EveryCreatedOccurrenceCanBeReadById()
     {
         const string body = """{"title":"Readable","firstDueAtUtc":"2026-11-02T09:00:00Z","repeatCount":2}""";

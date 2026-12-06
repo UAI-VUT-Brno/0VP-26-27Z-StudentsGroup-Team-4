@@ -1,4 +1,5 @@
-﻿using System.Text.Json;
+﻿using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace UAI.ZeroVP.DTO;
@@ -6,8 +7,22 @@ namespace UAI.ZeroVP.DTO;
 /// <summary>
 /// Reads nullable date-time values only when the JSON timestamp contains an explicit UTC offset.
 /// </summary>
+/// <remarks>
+/// Intended specifically for <see cref="Nullable{DateTimeOffset}"/> DTO properties: <see cref="HandleNull"/>
+/// returns <c>true</c> so JSON <c>null</c> deserializes to <c>null</c> and lets <c>[Required]</c> or full-update
+/// clearing rules handle it. It validates ISO 8601-1 extended offsets (<c>Z</c>/<c>z</c> or <c>±HH:MM</c>),
+/// unlike query-string binding in <c>AsOfUtcModelBinder</c> which also normalizes <c>±HHMM</c> and excess
+/// fractional digits. When ASP.NET Core MVC model binding catches <see cref="JsonException"/>, the client
+/// receives a 400 validation response under the JSON property path rather than the raw exception message.
+/// </remarks>
 public sealed class ExplicitOffsetDateTimeOffsetJsonConverter : JsonConverter<DateTimeOffset?>
 {
+    private static readonly string[] LowercaseUtcFormats =
+    [
+        "yyyy-MM-dd'T'HH:mm:ss'z'",
+        "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'z'"
+    ];
+
     /// <summary>Handles JSON null values so optional date-time properties remain nullable.</summary>
     public override bool HandleNull => true;
 
@@ -29,7 +44,7 @@ public sealed class ExplicitOffsetDateTimeOffsetJsonConverter : JsonConverter<Da
         }
 
         var value = reader.GetString();
-        if (value is null || !HasExplicitOffset(value) || !reader.TryGetDateTimeOffset(out var timestamp))
+        if (value is null || !HasExplicitOffset(value) || !TryReadDateTimeOffset(ref reader, value, out var timestamp))
         {
             throw new JsonException("The timestamp must be a valid ISO 8601 date and time with an explicit UTC offset.");
         }
@@ -47,6 +62,22 @@ public sealed class ExplicitOffsetDateTimeOffsetJsonConverter : JsonConverter<Da
         }
 
         writer.WriteStringValue(value.Value.ToUniversalTime());
+    }
+
+    private static bool TryReadDateTimeOffset(ref Utf8JsonReader reader, string value, out DateTimeOffset timestamp)
+    {
+        if (reader.TryGetDateTimeOffset(out timestamp))
+        {
+            return true;
+        }
+
+        // Utf8JsonReader.TryGetDateTimeOffset requires uppercase 'Z', whereas HasExplicitOffset and RFC 3339 accept 'z'.
+        return value.EndsWith('z') && DateTimeOffset.TryParseExact(
+            value,
+            LowercaseUtcFormats,
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal,
+            out timestamp);
     }
 
     private static bool HasExplicitOffset(string value)

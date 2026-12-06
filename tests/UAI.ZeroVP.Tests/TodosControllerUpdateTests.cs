@@ -70,7 +70,7 @@ public class TodosControllerUpdateTests
     }
 
     [Fact]
-    public async Task Update_DueAtUtcValueIsNormalizedAndPersisted()
+    public async Task Update_WithDueAtUtc_NormalizesToUtcAndPersists()
     {
         var item = await _repository.AddAsync(CreateItem("Old"));
         var dueAtUtc = new DateTimeOffset(2026, 1, 22, 11, 30, 0, TimeSpan.FromHours(2));
@@ -88,9 +88,9 @@ public class TodosControllerUpdateTests
     }
 
     [Fact]
-    public async Task Update_OmittedDueAtUtcClearsExistingDueDate()
+    public async Task Update_WithOmittedDueAtUtc_ClearsExistingDueDate()
     {
-        var dueAtUtc = DateTimeOffset.UtcNow.AddDays(1);
+        var dueAtUtc = new DateTimeOffset(2026, 1, 22, 9, 30, 0, TimeSpan.Zero);
         var existingItem = CreateItem("Old");
         existingItem.DueAtUtc = dueAtUtc;
         var item = await _repository.AddAsync(existingItem);
@@ -176,7 +176,8 @@ public class TodosControllerUpdateTests
         Assert.Equal(409, problem.StatusCode);
         var details = Assert.IsType<ProblemDetails>(problem.Value);
         Assert.Equal("Task already exists", details.Title);
-        Assert.DoesNotContain("path", details.Detail!, StringComparison.OrdinalIgnoreCase);
+        Assert.NotNull(repository.LastDuplicateId);
+        Assert.Equal($"Task '{repository.LastDuplicateId!.Value}' already exists.", details.Detail);
     }
 
     [Fact]
@@ -196,7 +197,21 @@ public class TodosControllerUpdateTests
         Assert.Equal(409, problem.StatusCode);
         var details = Assert.IsType<ProblemDetails>(problem.Value);
         Assert.Equal("Task already exists", details.Title);
-        Assert.DoesNotContain("path", details.Detail!, StringComparison.OrdinalIgnoreCase);
+        Assert.NotNull(repository.LastDuplicateId);
+        Assert.Equal($"Task '{repository.LastDuplicateId!.Value}' already exists.", details.Detail);
+    }
+
+    [Fact]
+    public async Task Update_NullRequest_Returns400ValidationProblemDetails()
+    {
+        var item = await _repository.AddAsync(CreateItem("Existing"));
+
+        var result = await CreateController().Update(item.Id, null!, CancellationToken.None);
+
+        var response = Assert.IsType<BadRequestObjectResult>(result.Result);
+        var problem = Assert.IsType<ValidationProblemDetails>(response.Value);
+        Assert.Contains("request", problem.Errors.Keys);
+        Assert.Equal(400, problem.Status);
     }
 
     [Fact]
@@ -366,6 +381,8 @@ public class TodosControllerUpdateTests
 
         public DuplicateAddRepository(ITodoRepository inner) => _inner = inner;
 
+        public Guid? LastDuplicateId { get; private set; }
+
         public Task<IReadOnlyList<TodoItem>> GetAllAsync(bool? isCompleted = null, string? userId = null, CancellationToken cancellationToken = default) =>
             _inner.GetAllAsync(isCompleted, userId, cancellationToken);
 
@@ -375,11 +392,17 @@ public class TodosControllerUpdateTests
         public Task<TodoItem?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
             _inner.GetByIdAsync(id, cancellationToken);
 
-        public Task<TodoItem> AddAsync(TodoItem item, CancellationToken cancellationToken = default) =>
-            Task.FromException<TodoItem>(new TodoAlreadyExistsException(item.Id));
+        public Task<TodoItem> AddAsync(TodoItem item, CancellationToken cancellationToken = default)
+        {
+            LastDuplicateId = item.Id;
+            return Task.FromException<TodoItem>(new TodoAlreadyExistsException(item.Id));
+        }
 
-        public Task<IReadOnlyList<TodoItem>> AddRangeAsync(IEnumerable<TodoItem> items, CancellationToken cancellationToken = default) =>
-            Task.FromException<IReadOnlyList<TodoItem>>(new TodoAlreadyExistsException(items.First().Id));
+        public Task<IReadOnlyList<TodoItem>> AddRangeAsync(IEnumerable<TodoItem> items, CancellationToken cancellationToken = default)
+        {
+            LastDuplicateId = items.First().Id;
+            return Task.FromException<IReadOnlyList<TodoItem>>(new TodoAlreadyExistsException(LastDuplicateId.Value));
+        }
 
         public Task<TodoUpdateResult> UpdateAsync(TodoItem item, int expectedVersion, CancellationToken cancellationToken = default) =>
             _inner.UpdateAsync(item, expectedVersion, cancellationToken);
