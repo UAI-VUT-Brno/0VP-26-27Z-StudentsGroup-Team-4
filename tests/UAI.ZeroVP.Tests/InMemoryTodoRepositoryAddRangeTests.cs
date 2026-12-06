@@ -1,4 +1,5 @@
 ﻿using UAI.ZeroVP.Data.Entities;
+using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.InMemory;
 using UAI.ZeroVP.DTO;
 
@@ -106,7 +107,7 @@ public class InMemoryTodoRepositoryAddRangeTests
         });
         Assert.Null(call);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => task!);
+        await Assert.ThrowsAsync<TodoAlreadyExistsException>(() => task!);
 
         Assert.Equal(0, await repository.CountAsync());
     }
@@ -122,7 +123,7 @@ public class InMemoryTodoRepositoryAddRangeTests
 
         var task = repository.AddRangeAsync(batch);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => task);
+        await Assert.ThrowsAsync<TodoAlreadyExistsException>(() => task);
 
         Assert.Equal(1, await repository.CountAsync());
         Assert.Null(await repository.GetByIdAsync(newItem.Id));

@@ -135,6 +135,13 @@ public sealed class TodoPersistenceHostedServiceTests
             await Task.Delay(writeDelay, cancellationToken);
         }
 
+        public Task WriteAllTextAsync(
+            string path,
+            string content,
+            bool flushToDisk,
+            CancellationToken cancellationToken = default) =>
+            WriteAllTextAsync(path, content, cancellationToken);
+
         public Task CopyAsync(string sourcePath, string destinationPath, bool overwrite, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
     }

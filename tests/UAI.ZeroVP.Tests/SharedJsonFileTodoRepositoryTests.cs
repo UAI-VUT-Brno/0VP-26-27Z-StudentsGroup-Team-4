@@ -165,7 +165,7 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
         var item = NewItem("one");
         await repository.AddAsync(item);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => repository.AddAsync(item));
+        await Assert.ThrowsAsync<TodoAlreadyExistsException>(() => repository.AddAsync(item));
 
         Assert.Equal(1, TasksInFile());
     }
@@ -179,7 +179,7 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
 
         var batch = new[] { NewItem("new 1"), existing, NewItem("new 2") };
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => repository.AddRangeAsync(batch));
+        await Assert.ThrowsAsync<TodoAlreadyExistsException>(() => repository.AddRangeAsync(batch));
 
         Assert.Equal(1, await repository.CountAsync());
         Assert.Equal(1, TasksInFile());
@@ -266,6 +266,43 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
         Assert.Equal(2, storage.CopyCount);
         var backup = Assert.Single(Directory.GetFiles(Path.GetDirectoryName(FilePath)!, "todos.json.corrupt-*"));
         Assert.Equal("<<<not json>>>", await File.ReadAllTextAsync(backup));
+    }
+
+    [Fact]
+    public async Task CorruptedFile_WhenBackupFails_PreservesOriginalAndRejectsWrites()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+        const string corruptedContent = "<<<not json>>>";
+        await File.WriteAllTextAsync(FilePath, corruptedContent);
+        var storage = new RecordingFileStorage
+        {
+            CopyFailure = new UnauthorizedAccessException("Access denied.")
+        };
+        var repository = Create(fileStorage: storage);
+
+        var exception = await Assert.ThrowsAsync<IOException>(() => repository.AddAsync(NewItem("must not be lost")));
+
+        Assert.Contains("writes are suspended", exception.Message);
+        Assert.Equal(corruptedContent, await File.ReadAllTextAsync(FilePath));
+        Assert.Equal(0, storage.WriteCount);
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(FilePath)!, "todos.json.corrupt-*"));
+    }
+
+    [Fact]
+    public async Task CorruptedFile_ReadByMultipleRepositories_UsesOneBackupWithoutOverwritingIt()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+        const string corruptedContent = "<<<not json>>>";
+        await File.WriteAllTextAsync(FilePath, corruptedContent);
+
+        Assert.Equal(0, await Create().CountAsync());
+        var backup = Assert.Single(Directory.GetFiles(Path.GetDirectoryName(FilePath)!, "todos.json.corrupt-*"));
+        var originalBackupTime = File.GetLastWriteTimeUtc(backup);
+        Assert.Equal(0, await Create().CountAsync());
+
+        Assert.Equal(backup, Assert.Single(Directory.GetFiles(Path.GetDirectoryName(FilePath)!, "todos.json.corrupt-*")));
+        Assert.Equal(originalBackupTime, File.GetLastWriteTimeUtc(backup));
+        Assert.Equal(corruptedContent, await File.ReadAllTextAsync(backup));
     }
 
     [Fact]
@@ -498,12 +535,39 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task AcquireFileLock_WhenAccessIsDenied_FailsWithoutRetrying()
+    {
+        var openAttempts = 0;
+        using var repository = new SharedJsonFileTodoRepository(
+            new JsonPersistenceOptions
+            {
+                Enabled = true,
+                Shared = true,
+                FilePath = FilePath,
+                LockTimeoutMilliseconds = 10_000
+            },
+            new InMemoryTodoOptions { SeedSampleData = false },
+            TimeProvider.System,
+            null,
+            null,
+            _ =>
+            {
+                openAttempts++;
+                throw new UnauthorizedAccessException("Access denied.");
+            });
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => repository.CountAsync());
+
+        Assert.Equal(1, openAttempts);
+    }
+
+    [Fact]
     public async Task LockIsReleased_AfterEveryOperation_EvenWhenItFails()
     {
         var repository = Create();
         var item = NewItem("one");
         await repository.AddAsync(item);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => repository.AddAsync(item));
+        await Assert.ThrowsAsync<TodoAlreadyExistsException>(() => repository.AddAsync(item));
 
         // If the lock leaked, opening the lock file exclusively would fail.
         using var probe = new FileStream(FilePath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
@@ -599,6 +663,8 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
 
         public bool CancelNextCopy { get; set; }
 
+        public Exception? CopyFailure { get; set; }
+
         public Task<string> ReadAllTextAsync(string path, CancellationToken cancellationToken = default)
         {
             ReadCount++;
@@ -640,6 +706,11 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
             {
                 CancelNextCopy = false;
                 return Task.FromException(new OperationCanceledException());
+            }
+
+            if (CopyFailure is not null)
+            {
+                return Task.FromException(CopyFailure);
             }
 
             return _physical.CopyAsync(sourcePath, destinationPath, overwrite, cancellationToken);

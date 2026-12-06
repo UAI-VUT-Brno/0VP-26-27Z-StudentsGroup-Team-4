@@ -165,6 +165,21 @@ public class TodosControllerUpdateTests
     }
 
     [Fact]
+    public async Task Create_WhenRepositoryReportsDuplicateId_Returns409ProblemDetails()
+    {
+        var repository = new DuplicateAddRepository(_repository);
+        var result = await CreateController(repository).Create(
+            new CreateTodoItemRequest { Title = "Duplicate" },
+            CancellationToken.None);
+
+        var problem = Assert.IsType<ObjectResult>(result.Result);
+        Assert.Equal(409, problem.StatusCode);
+        var details = Assert.IsType<ProblemDetails>(problem.Value);
+        Assert.Equal("Task already exists", details.Title);
+        Assert.DoesNotContain("path", details.Detail!, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task Update_NullVersion_Returns400ValidationProblemDetails()
     {
         var item = await _repository.AddAsync(CreateItem("Existing"));
@@ -323,5 +338,36 @@ public class TodosControllerUpdateTests
 
         public Task<int> CountAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(1);
+    }
+
+    private sealed class DuplicateAddRepository : ITodoRepository
+    {
+        private readonly ITodoRepository _inner;
+
+        public DuplicateAddRepository(ITodoRepository inner) => _inner = inner;
+
+        public Task<IReadOnlyList<TodoItem>> GetAllAsync(bool? isCompleted = null, string? userId = null, CancellationToken cancellationToken = default) =>
+            _inner.GetAllAsync(isCompleted, userId, cancellationToken);
+
+        public Task<IReadOnlyList<TodoItem>> GetOverdueAsync(DateTimeOffset asOfUtc, string? userId = null, CancellationToken cancellationToken = default) =>
+            _inner.GetOverdueAsync(asOfUtc, userId, cancellationToken);
+
+        public Task<TodoItem?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+            _inner.GetByIdAsync(id, cancellationToken);
+
+        public Task<TodoItem> AddAsync(TodoItem item, CancellationToken cancellationToken = default) =>
+            Task.FromException<TodoItem>(new TodoAlreadyExistsException(item.Id));
+
+        public Task<IReadOnlyList<TodoItem>> AddRangeAsync(IEnumerable<TodoItem> items, CancellationToken cancellationToken = default) =>
+            _inner.AddRangeAsync(items, cancellationToken);
+
+        public Task<TodoUpdateResult> UpdateAsync(TodoItem item, int expectedVersion, CancellationToken cancellationToken = default) =>
+            _inner.UpdateAsync(item, expectedVersion, cancellationToken);
+
+        public Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default) =>
+            _inner.DeleteAsync(id, cancellationToken);
+
+        public Task<int> CountAsync(CancellationToken cancellationToken = default) =>
+            _inner.CountAsync(cancellationToken);
     }
 }
