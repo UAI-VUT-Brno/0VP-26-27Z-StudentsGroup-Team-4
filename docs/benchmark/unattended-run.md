@@ -121,3 +121,19 @@ README template:
 - If the run **failed** or needed a human, keep the transcript, record the
   reason in the report (failure-mode analysis) and repeat the run from the
   checklist. Only a clean run satisfies the acceptance criterion.
+
+## 5. Archived runs
+
+The standalone deliverable of this document is archived in
+[`transcripts/`](transcripts/). The two benchmark pipeline executions
+(`#105` -> PR #107 and `#106` -> PR #114) belong to the benchmark and are
+recorded under [`runs/`](runs/), not here.
+
+| Archive | Command | Tool and model | Result | Role |
+|---------|---------|----------------|--------|------|
+| [`unattended-run-20261202-133552/`](transcripts/unattended-run-20261202-133552/) | `/issue-to-pr #121` | VS Code Copilot Agent mode, `gpt-6-luna` | PR #123, CI 6/6 green, `/review-pr` verdict approve, closed without merging, 00:06:14, 0 interventions, 432/432 tests | **Deliverable 1 of #56** (first clean run, verified PR) |
+| [`unattended-run-20261202-163221/`](transcripts/unattended-run-20261202-163221/) | `/issue-to-pr #122` | VS Code Copilot Agent mode, `gpt-6-luna` | PR #124, CI 6/6 green, `/review-pr` verdict approve, closed without merging, 00:08:55, 0 interventions, 430/430 tests | Second clean run, supporting evidence |
+| [`e2e-issue-101/`](transcripts/e2e-issue-101/) | `/issue-to-pr #101` | Claude Code `2.1.332`, `claude-opus-5-5`, `-p` mode with the settings file | PR #108, CI green, manually verified, closed without merging, 00:06:32, 421/421 tests | Earlier end-to-end verification in Claude Code. It had denied commands and used a temporary settings copy (fixed in PR #109), so it is kept as a verification record and not as the clean-run deliverable. See [`../issue-to-pr-e2e-verification.md`](../issue-to-pr-e2e-verification.md) and [`../issue-to-pr.md`](../issue-to-pr.md) |
+
+Both clean runs follow the verification checklist of section 3; the filled
+checklist is in the `README.md` of each archive.

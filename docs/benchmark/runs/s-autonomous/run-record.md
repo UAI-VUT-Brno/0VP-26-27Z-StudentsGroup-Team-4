@@ -99,16 +99,19 @@ The only file with findings is `README.md` (no final newline, UTF-8 BOM where
 `s-copilot` run, so they are inherited from the starting commit, not caused by
 the run. All changed `.cs` files are clean.
 
-M5b (blind rubric, 0-2 per criterion): not done yet.
+M5b (blind rubric, 0-2 per criterion), blind label `C`. Reviewer 1: Rostislav, Reviewer 2: Vojtěch.
+The totals of the two reviewers differ by 1 point(s) (at most 2), so the agreed value is the mean of the two reviewers; details in [`m5b-blind-review.md`](../../m5b-blind-review.md).
 
 | Criterion | Reviewer 1 | Reviewer 2 | Agreed |
 |-----------|:---:|:---:|:---:|
-| Layers and repository contract | | | |
-| API conventions and `ProblemDetails` | | | |
-| Idiomatic C# | | | |
-| Tests cover acceptance criteria | | | |
-| Minimality and commit hygiene | | | |
-| **Total (max 10)** | | | |
+| Layers and repository contract | 2 | 2 | 2 |
+| API conventions and `ProblemDetails` | 2 | 2 | 2 |
+| Idiomatic C# | 2 | 1 | 1.5 |
+| Tests cover acceptance criteria | 2 | 2 | 2 |
+| Minimality and commit hygiene | 0 | 0 | 0 |
+| **Total (max 10)** | 8 | 7 | 7.5 |
+
+Agreed total without the Minimality criterion (max 8): 7.5. Scored on the diff of PR #107. Besides `src/` and `tests/` (clean) the diff contains about 20 files of tool setup outside the issue (`.claude/`, `.github/`, `skills/issue-to-pr/`, over 3,800 lines) and the same stray `Documentation: skipped` line in `README.md`; this lowered the Minimality score of both reviewers.
 
 ## Observations
 
