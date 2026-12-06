@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -7,36 +8,38 @@ using UAI.ZeroVP.API.Logging;
 using UAI.ZeroVP.Data.DependencyInjection;
 using UAI.ZeroVP.Data.InMemory;
 using UAI.ZeroVP.Data.Persistence;
+using UAI.ZeroVP.Tests.Logging;
 
 namespace UAI.ZeroVP.Tests;
 
 public sealed class OptionsValidationStartupTests
 {
-    [Fact]
-    public async Task InvalidLockTimeout_ThrowsOptionsValidationExceptionAtStartup()
+    [Theory]
+    [InlineData("JsonPersistence:LockTimeoutMilliseconds", "0")]
+    [InlineData("JsonPersistence:LockTimeoutMilliseconds", "-1")]
+    [InlineData("FileLogging:QueueCapacity", "0")]
+    [InlineData("FileLogging:QueueCapacity", "-1")]
+    [InlineData("FileLogging:RetainedFileCount", "-1")]
+    public async Task InvalidNumericOption_ThrowsOptionsValidationExceptionAtStartup(string key, string value)
     {
         await AssertStartupValidationFailsAsync(new Dictionary<string, string?>
         {
-            ["JsonPersistence:LockTimeoutMilliseconds"] = "0"
+            [key] = value
         });
     }
 
-    [Fact]
-    public async Task InvalidQueueCapacity_ThrowsOptionsValidationExceptionAtStartup()
+    [Theory]
+    [InlineData("FileLogging:RetainedFileCount", "0")]
+    [InlineData("FileLogging:QueueCapacity", "1")]
+    [InlineData("JsonPersistence:LockTimeoutMilliseconds", "1")]
+    public async Task ValidBoundaryNumericOption_StartsSuccessfully(string key, string value)
     {
-        await AssertStartupValidationFailsAsync(new Dictionary<string, string?>
+        await using var app = BuildApp(new Dictionary<string, string?>
         {
-            ["FileLogging:QueueCapacity"] = "0"
+            [key] = value
         });
-    }
-
-    [Fact]
-    public async Task InvalidRetentionCount_ThrowsOptionsValidationExceptionAtStartup()
-    {
-        await AssertStartupValidationFailsAsync(new Dictionary<string, string?>
-        {
-            ["FileLogging:RetainedFileCount"] = "-1"
-        });
+        await app.StartAsync();
+        await app.StopAsync();
     }
 
     [Theory]
@@ -79,6 +82,28 @@ public sealed class OptionsValidationStartupTests
         }
     }
 
+    [Fact]
+    public async Task ProgramStartup_WithDefaultAppSettings_PassesOptionsValidation()
+    {
+        using var tempDirectory = new TempDir();
+
+        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            builder.ConfigureAppConfiguration((_, configuration) =>
+                configuration.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["FileLogging:Directory"] = Path.Combine(tempDirectory.FullPath, "logs"),
+                    ["JsonPersistence:FilePath"] = Path.Combine(tempDirectory.FullPath, "todos.json")
+                })));
+
+        using var client = factory.CreateClient();
+        using var response = await client.GetAsync("/health");
+
+        response.EnsureSuccessStatusCode();
+    }
+
+    // AddApplicationLogging resolves IOptions<FileLoggingOptions>.Value inside builder.Build() when
+    // constructing its ILoggerProvider, whereas JsonPersistenceOptions and RequestLoggingOptions
+    // are validated during app.StartAsync() via ValidateOnStart().
     private static Task AssertStartupValidationFailsAsync(
         Dictionary<string, string?> settings,
         Action<IServiceCollection>? configureServices = null) =>
@@ -92,9 +117,20 @@ public sealed class OptionsValidationStartupTests
         Dictionary<string, string?> settings,
         Action<IServiceCollection>? configureServices = null)
     {
+        var effectiveSettings = new Dictionary<string, string?>
+        {
+            // Keep file logging and persistence disabled by default so tests do not write logs/ or data/ under bin/.
+            ["FileLogging:Enabled"] = "false",
+            ["JsonPersistence:Enabled"] = "false"
+        };
+        foreach (var pair in settings)
+        {
+            effectiveSettings[pair.Key] = pair.Value;
+        }
+
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
-        builder.Configuration.AddInMemoryCollection(settings);
+        builder.Configuration.AddInMemoryCollection(effectiveSettings);
         builder.Services.AddInMemoryTodoData(
             configureTodo: options => builder.Configuration
                 .GetSection(InMemoryTodoOptions.SectionName)
