@@ -1,5 +1,8 @@
 ﻿using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using UAI.ZeroVP.API.HealthChecks;
+using UAI.ZeroVP.Data.Persistence;
 using UAI.ZeroVP.Tests.Logging;
 
 namespace UAI.ZeroVP.Tests;
@@ -30,5 +33,39 @@ public sealed class JsonPersistenceHealthCheckTests
 
         Assert.Equal(System.Net.HttpStatusCode.ServiceUnavailable, response.StatusCode);
         Assert.DoesNotContain(tempDirectory.FullPath, body, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task CheckHealthAsync_WhenPersistenceDirectoryIsWritable_ReturnsHealthyWithoutLeavingProbeFile()
+    {
+        using var tempDirectory = new TempDir();
+        var persistencePath = Path.Combine(tempDirectory.FullPath, "nested", "todos.json");
+        var check = new JsonPersistenceDirectoryHealthCheck(new JsonPersistenceOptions
+        {
+            Enabled = true,
+            FilePath = persistencePath
+        });
+
+        var result = await check.CheckHealthAsync(new HealthCheckContext());
+
+        Assert.Equal(HealthStatus.Healthy, result.Status);
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(persistencePath)!, "*.tmp"));
+    }
+
+    [Fact]
+    public async Task CheckHealthAsync_WhenCancelled_ReturnsCancelledTask()
+    {
+        var check = new JsonPersistenceDirectoryHealthCheck(new JsonPersistenceOptions
+        {
+            Enabled = true,
+            FilePath = Path.Combine(Path.GetTempPath(), "todos.json")
+        });
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        var task = check.CheckHealthAsync(new HealthCheckContext(), cts.Token);
+
+        Assert.True(task.IsCanceled);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
     }
 }
