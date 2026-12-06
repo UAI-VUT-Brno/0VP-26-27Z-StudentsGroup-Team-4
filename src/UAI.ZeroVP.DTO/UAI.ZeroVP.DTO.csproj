@@ -4,7 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <!-- XML komentáře se propisují do OpenAPI dokumentu a tím i do Swagger UI. -->
+    <!-- XML comments are included in the OpenAPI document and therefore in Swagger UI. -->
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
 

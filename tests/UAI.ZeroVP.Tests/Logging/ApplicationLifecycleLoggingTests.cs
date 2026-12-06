@@ -8,13 +8,13 @@ using UAI.ZeroVP.API.Logging;
 namespace UAI.ZeroVP.Tests.Logging;
 
 /// <summary>
-/// Průchod celým zapojením nad skutečným Kestrelem (náhodný port):
-/// start → HTTP požadavky → zastavení. Ověřuje, že poslední záznamy
-/// (ApplicationStopped) se po vypnutí hostitele opravdu dostanou do souboru.
+/// Exercises the full setup on real Kestrel (random port):
+/// start → HTTP requests → stop. Verifies that the final events
+/// (ApplicationStopped) are written to the file when the host shuts down.
 /// </summary>
 public sealed class ApplicationLifecycleLoggingTests
 {
-    // Hlášení frameworku (Microsoft.*) jsou v souboru taky, proto se filtruje podle kategorie.
+    // Framework messages (Microsoft.*) are also written to the file, so filter by category.
     private const string LifecycleCategory = "UAI.ZeroVP.API.Logging.ApplicationLifecycleLogger";
     private const string RequestCategory = "UAI.ZeroVP.API.Logging.RequestLoggingMiddleware";
 
@@ -37,11 +37,11 @@ public sealed class ApplicationLifecycleLoggingTests
         }
 
         await app.StopAsync();
-        await app.DisposeAsync(); // zavře poskytovatele logu a vyprázdní frontu
+        await app.DisposeAsync(); // Closes the log provider and flushes the queue.
 
         var entries = LogFiles.ReadEntries(temp.FullPath);
 
-        // 1) životní cyklus: přesně čtyři události ve správném pořadí
+        // 1) Lifecycle: exactly four events in the correct order.
         var lifecycle = entries.Where(entry => entry.Str("category") == LifecycleCategory).ToList();
         Assert.Equal(
             new[] { "ApplicationStarting", "ApplicationStarted", "ApplicationStopping", "ApplicationStopped" },
@@ -49,7 +49,7 @@ public sealed class ApplicationLifecycleLoggingTests
         Assert.All(lifecycle, entry => Assert.Equal("Success", entry.Str("result")));
         Assert.Contains("127.0.0.1:", lifecycle[1].Props().GetProperty("Urls").GetString());
 
-        // 2) požadavky: úspěch, 404 a výjimka; /health je vynechaný
+        // 2) Requests: success, 404, and exception; /health is excluded.
         var requests = entries.Where(entry => entry.Str("category") == RequestCategory).ToList();
         Assert.Equal(3, requests.Count);
 
@@ -77,7 +77,7 @@ public sealed class ApplicationLifecycleLoggingTests
         var app = BuildApp(temp.FullPath);
         var lifecycle = app.Services.GetRequiredService<ApplicationLifecycleLogger>();
 
-        lifecycle.LogFailed(new IOException("Port je obsazený"));
+        lifecycle.LogFailed(new IOException("Port is already in use"));
         await app.DisposeAsync();
 
         var entry = Assert.Single(LogFiles.ReadEntries(temp.FullPath));
@@ -85,14 +85,14 @@ public sealed class ApplicationLifecycleLoggingTests
         Assert.Equal(1004, entry.Id());
         Assert.Equal("ApplicationFailed", entry.Str("event"));
         Assert.Equal("Failure", entry.Str("result"));
-        Assert.Equal("IOException: Port je obsazený", entry.Str("error"));
+        Assert.Equal("IOException: Port is already in use", entry.Str("error"));
         Assert.Contains("System.IO.IOException", entry.Str("exception"));
     }
 
     private static WebApplication BuildApp(string logDirectory)
     {
         var builder = WebApplication.CreateBuilder();
-        builder.Logging.ClearProviders(); // konzole v testu nepotřebujeme; souborový provider se přidá až níže
+        builder.Logging.ClearProviders(); // The test does not need console logging; the file provider is added below.
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -106,7 +106,7 @@ public sealed class ApplicationLifecycleLoggingTests
 
         var app = builder.Build();
 
-        // Stejné pořadí jako v Program.cs.
+        // Use the same order as in Program.cs.
         app.UseExceptionHandler();
         app.UseRequestLogging();
 

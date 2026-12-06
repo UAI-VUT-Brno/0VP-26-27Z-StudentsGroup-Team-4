@@ -83,7 +83,7 @@ public sealed class InstanceInfoApiTests
 
         var info = await GetInfoAsync(instance);
 
-        // PŘIDÁNO: "storage" do pole kontrolovaných vlastností
+        // Added "storage" to the set of checked properties.
         foreach (var field in new[] { "machineName", "environment", "version", "utcNow", "uptime", "todoCount", "storage" })
         {
             Assert.True(info.TryGetProperty(field, out _), $"Field '{field}' is missing from /api/info.");

@@ -10,7 +10,7 @@ using Microsoft.Extensions.Configuration;
 
 namespace UAI.ZeroVP.Tests.Logging;
 
-/// <summary>Dočasná složka, která se po testu smaže.</summary>
+/// <summary>A temporary directory that is deleted after the test.</summary>
 internal sealed class TempDir : IDisposable
 {
     public TempDir()
@@ -36,7 +36,7 @@ internal sealed class TempDir : IDisposable
     }
 }
 
-/// <summary>Čas, který řídí test – umožňuje "přeskočit" na další den.</summary>
+/// <summary>A clock controlled by the test, allowing it to "skip" to the next day.</summary>
 internal sealed class ManualTimeProvider : TimeProvider
 {
     private readonly object _lock = new();
@@ -62,8 +62,8 @@ internal sealed class ManualTimeProvider : TimeProvider
 }
 
 /// <summary>
-/// Skutečný souborový poskytovatel logu ve dočasné složce + továrna na loggery.
-/// <see cref="Flush"/> poskytovatele zavře (tím se vyprázdní fronta) a vrátí zapsané záznamy.
+/// A real file log provider in a temporary directory, plus a logger factory.
+/// <see cref="Flush"/> closes the provider (flushing its queue) and returns the written entries.
 /// </summary>
 internal sealed class LogHarness : IDisposable
 {
@@ -83,7 +83,7 @@ internal sealed class LogHarness : IDisposable
 
     public JsonFileLoggerProvider Provider { get; }
 
-    /// <summary>Obsah všech souborů po posledním <see cref="Flush"/>.</summary>
+    /// <summary>Contents of all files after the most recent <see cref="Flush"/>.</summary>
     public string RawText { get; private set; } = string.Empty;
 
     public ILogger CreateLogger(string category) => _factory.CreateLogger(category);
@@ -107,12 +107,12 @@ internal sealed class LogHarness : IDisposable
     }
 }
 
-/// <summary>Čtení a prohlížení logovacích souborů v testech.</summary>
+/// <summary>Reads and inspects log files in tests.</summary>
 internal static class LogFiles
 {
     public static string[] ReadLines(string path)
     {
-        // FileShare.ReadWrite: soubor může být v tu chvíli otevřený zapisovačem.
+        // FileShare.ReadWrite: the file may still be open by the writer.
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         using var reader = new StreamReader(stream, Encoding.UTF8);
 
@@ -136,7 +136,7 @@ internal static class LogFiles
         {
             if (stopwatch.ElapsedMilliseconds > timeoutMs)
             {
-                throw new TimeoutException("Podmínka nebyla splněna v časovém limitu.");
+                throw new TimeoutException("The condition was not met before the timeout.");
             }
 
             await Task.Delay(20);
@@ -175,14 +175,15 @@ internal static class LogFiles
     }
 }
 
-/// <summary>Rozšiřující metody pro testování logování.</summary>
+/// <summary>Extension methods for testing logging.</summary>
 public static class LogTestHelpers
 {
     /// <summary>
-    /// Přesměruje souborový log testovacího serveru do <paramref name="directory"/>, typicky do
-    /// <see cref="TempDir.FullPath"/> dané testovací třídy. Každá třída tak má vlastní složku
-    /// (souběžné testy si nepřepisují soubory) a po testu ji smaže. Třída musí nejdřív uvolnit
-    /// <c>WebApplicationFactory</c> (tím se fronta logu vyprázdní a soubor zavře), teprve pak <c>TempDir</c>.
+    /// Redirects the test server's file log to <paramref name="directory"/>, typically the
+    /// <see cref="TempDir.FullPath"/> for the test class. Each class gets its own directory
+    /// (so parallel tests do not overwrite each other's files), which is deleted after the test.
+    /// The class must dispose the <c>WebApplicationFactory</c> first (flushing the log queue and
+    /// closing the file), and only then dispose <c>TempDir</c>.
     /// </summary>
     public static IWebHostBuilder RedirectLogsTo(this IWebHostBuilder builder, string directory)
     {
