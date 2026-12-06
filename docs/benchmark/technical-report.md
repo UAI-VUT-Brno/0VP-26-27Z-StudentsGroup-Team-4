@@ -340,3 +340,10 @@ docs/benchmark/m5b-blind-review.md  blind rubric review of the four diffs
 scripts/collect-run-metrics.ps1     objective metrics of a finished run
 docs/benchmark/runs/<run-id>/       per-run records and metrics.json
 ```
+
+## Appendix: Post-Benchmark Production Remediation (`#126`–`#137`)
+
+After the 4-cell benchmark (`#67`), the team applied `/issue-to-pr` and `/review-pr` sequentially across the
+post-benchmark remediation backlog (`#126`–`#137`). Those runs are documented separately in
+[`docs/issue-to-pr.md`](../issue-to-pr.md#5-post-benchmark-remediation-runs-126137) and archived under
+`docs/benchmark/transcripts/remediation/` without altering the controlled `#67` benchmark tables, metrics, or `M5b` scores above.

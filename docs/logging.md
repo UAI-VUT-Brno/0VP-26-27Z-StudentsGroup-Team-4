@@ -1,60 +1,55 @@
-# Logování aplikace
+# Application Logging
 
-API zapisuje do trvalého logu svou aktivitu: **start a zastavení aplikace**, **každý HTTP požadavek**
-a **chyby**. U každé události se zaznamenává čas, identifikace události, výsledek a – nastala-li
-chyba – popis chyby.
+The API persists structured logs covering **application start and shutdown**, **every HTTP request**,
+and **errors**. Each entry captures a UTC timestamp, event identifier, outcome (`result`), and any error details.
 
-## Stručně: metoda a úložiště
+## Overview: mechanism and storage
 
-| | |
+| Aspect | Behavior |
 |---|---|
-| **Metoda** | Standardní `Microsoft.Extensions.Logging` (`ILogger`) + vlastní poskytovatel `JsonFileLoggerProvider`. Žádný další NuGet balíček. |
-| **Formát** | JSON Lines – jeden záznam = jeden řádek JSON, kódování UTF-8 bez BOM, konec řádku `\n`. |
-| **Úložiště** | Soubory ve složce `logs/` (relativně ke kořeni aplikace), jeden soubor na den: `zerovp-yyyyMMdd.log` (datum v UTC). Při `FileLogging__IncludeInstanceId=true` je v názvu i ID instance: `zerovp-{instanceId}-yyyyMMdd.log`. |
-| **Retence** | Ponechá se 14 nejnovějších souborů, starší se při přepnutí na nový den smažou. |
-| **Konzole** | Zůstává zapnutá beze změny (`docker logs` funguje dál). |
+| **Provider** | Standard `Microsoft.Extensions.Logging` (`ILogger`) + custom `JsonFileLoggerProvider` (zero extra logging NuGet packages). |
+| **Format** | JSON Lines - one JSON object per line, UTF-8 without BOM, `\n` line endings. |
+| **Storage** | Daily files under `logs/` (relative to application root): `zerovp-yyyyMMdd.log` (UTC date), or `zerovp-{instanceId}-yyyyMMdd.log` when `FileLogging__IncludeInstanceId=true`. |
+| **Retention** | Keeps the 14 newest files (`RetainedFileCount`); older files are pruned upon daily rollover. |
+| **Console** | Remains enabled unchanged (`docker logs` continues working). |
 
-Zápis do souboru probíhá na pozadí přes frontu, takže pomalý disk nebrzdí odpovědi API.
-Chyba při zápisu (plný disk, chybějící práva) aplikaci neshodí – vypíše se na `stderr`.
+File writes run asynchronously over a bounded background queue so slow disk I/O does not block HTTP responses.
+Write failures (full disk, missing permissions) are reported to `stderr` without crashing the API.
 
-Kde je kód: `src/UAI.ZeroVP.API/Logging/`. Do `Program.cs` se zapojuje třemi řádky
-(`AddApplicationLogging`, `UseRequestLogging` a řízený start/stop místo `app.Run()`).
+Implementation lives under `src/UAI.ZeroVP.API/Logging/` and integrates in `Program.cs` via `AddApplicationLogging`,
+`UseRequestLogging`, and managed lifecycle logging around host start/stop.
 
-### Kde log najdu
+### Log file locations
 
-| Způsob spuštění | Složka s logy |
+| Execution mode | Log directory |
 |---|---|
 | `dotnet run --project src/UAI.ZeroVP.API` | `src/UAI.ZeroVP.API/logs/` |
-| Docker kontejner | `/app/logs/` (uvnitř kontejneru) |
+| Docker container | `/app/logs/` (inside the container) |
 
-> **Docker a persistence.** Soubor s logem je svázán s životním cyklem kontejneru – zmizí spolu
-> s ním, pokud kontejner smažete (`docker rm`, `docker compose down` bez připojeného svazku, …).
-> To už ale neplatí pro samotná data úkolů: od zavedení JSON perzistence (`JsonPersistence`, viz
-> README, sekce Úložiště dat) se úkoly ukládají do souboru a při startu se znovu načtou, takže na
-> rozdíl od logu přežijí restart kontejneru i celé aplikace – pokud je i soubor s daty na trvalém
-> svazku (`docker compose down -v` svazek a s ním i data smaže). Aby log restart přežil stejně jako
-> data, připojte svazek a nasměrujte do něj log:
+> **Docker and persistence.** Log files belong to the container filesystem lifecycle and disappear on `docker rm`
+> or `docker compose down` unless mounted to a volume (unlike task data stored via `JsonPersistence`, see
+> [Data storage](../README.md#data-storage) on the `todo-data` volume). To persist logs across container replacements:
 >
 > ```bash
 > docker run -v zerovp-logs:/var/log/zerovp -e FileLogging__Directory=/var/log/zerovp ...
 > ```
 >
-> Uživatel, pod kterým aplikace v kontejneru běží, musí mít do složky právo zápisu.
+> Ensure the non-root container user has write permissions to the target directory.
 
-## Nastavení
+## Configuration
 
-V `appsettings.json` (nebo proměnnou prostředí, dvojité podtržítko = oddělovač sekcí):
+Configured in `appsettings.json` (or overridden via environment variables with `__` separators):
 
 ```jsonc
 "FileLogging": {
-  "Enabled": true,          // FileLogging__Enabled=false vypne zápis do souboru
-  "Directory": "logs",      // relativní (ke kořeni aplikace) nebo absolutní cesta
+  "Enabled": true,          // FileLogging__Enabled=false disables file output
+  "Directory": "logs",      // relative (to app root) or absolute path
   "FileNamePrefix": "zerovp",
-  "IncludeInstanceId": false, // true = do názvu souboru přidá ID instance (Instance:Id), viz níže
-  "RetainedFileCount": 14   // 0 = nemazat staré soubory
+  "IncludeInstanceId": false, // true adds Instance:Id to the filename (see below)
+  "RetainedFileCount": 14   // 0 disables retention pruning
 },
 "RequestLogging": {
-  "ExcludedPaths": [ "/health" ]   // tyto cesty se nelogují (HEALTHCHECK by log zahltil)
+  "ExcludedPaths": [ "/health" ]   // avoids flooding logs with Docker HEALTHCHECK probes
 },
 "Logging": {
   "JsonFile": {
@@ -63,175 +58,165 @@ V `appsettings.json` (nebo proměnnou prostředí, dvojité podtržítko = oddě
 }
 ```
 
-Minimální úroveň zapisovaná do souboru se řídí sekcí `Logging:JsonFile:LogLevel`
-(nezávisle na konzoli). Hlášení frameworku (`Microsoft.*`) se do souboru dostanou až od
-úrovně `Warning`, aby se neduplikovaly vlastní události životního cyklu.
+Minimum log levels for file output follow `Logging:JsonFile:LogLevel` independently of console filtering;
+framework messages (`Microsoft.*`, `System.*`) are capped at `Warning` to avoid duplicating lifecycle entries.
 
-### Více instancí na jednom stroji
+### Multiple instances on one host
 
-Instance spuštěné vedle sebe se stejnou složkou `logs/` by psaly do téhož souboru a jejich záznamy by se
-prolínaly. Proto existuje volba `FileLogging:IncludeInstanceId` (proměnná `FileLogging__IncludeInstanceId`):
+Running multiple instances pointing to the same `logs/` directory would interleave lines if they wrote to the same
+file. Setting `FileLogging:IncludeInstanceId` (`FileLogging__IncludeInstanceId=true`) isolates log files per instance:
 
-| Hodnota | Název souboru |
+| Setting | Filename |
 |---|---|
-| `false` (výchozí) | `zerovp-20261007.log` – beze změny, vhodné pro jednu instanci |
-| `true` | `zerovp-api-1-20261007.log` – `api-1` je ID instance (`Instance__Id`; když není zadané, `{MachineName}-{port}`) |
+| `false` (default) | `zerovp-20261007.log` - single-instance behavior |
+| `true` | `zerovp-api-1-20261007.log` - includes `Instance__Id` (defaults to `{MachineName}-{port}`) |
 
-Znaky mimo `A–Z a–z 0–9 . _ -` se v ID instance v názvu souboru nahradí `_`, ID se zkrátí na 80 znaků.
-Retence maže jen soubory se stejným prefixem **vlastní instance** (`zerovp-api-*` nesmaže `zerovp-api-2-*`).
-Skripty `scripts/run-instances.ps1` a `.sh` volbu zapínají samy; postup je v README v sekci
-„Více instancí na localhostu“.
+Characters outside `A-Z a-z 0-9 . _ -` in `Instance:Id` are replaced with `_` and truncated to 80 characters.
+Retention prunes only files matching the **current instance's** prefix (`zerovp-api-1-*` never deletes `zerovp-api-2-*`).
+`scripts/run-instances.ps1` and `.sh` enable this flag automatically; see [Multiple instances on localhost](../README.md#multiple-instances-on-localhost).
 
-## Struktura záznamu
+## Record structure
 
-Každý řádek obsahuje tato pole (pořadí je pevné):
+Every line serializes the following fields in a fixed order:
 
-| Pole | Typ | Popis |
+| Field | Type | Description |
 |---|---|---|
-| `timestamp` | string | Čas události v UTC, ISO 8601, milisekundy: `2026-10-07T10:15:40.502Z`. |
-| `level` | string | `Information`, `Warning`, `Error`, `Critical` (případně `Debug`/`Trace`, pokud je zapnete). |
-| `eventId` | number | Číselný identifikátor události (viz katalog níže). `0` u záznamů bez identifikátoru (hlášení frameworku). |
-| `event` | string \| null | Název události, např. `RequestCompleted`. `null`, pokud událost identifikátor nemá. |
-| `result` | string | Výsledek: `Success`, `Failure` nebo `Cancelled` (klient zrušil požadavek). |
-| `message` | string | Čitelná zpráva. |
-| `error` | string \| null | Popis chyby; `null`, pokud k chybě nedošlo. U výjimky `TypVýjimky: zpráva`, u HTTP chyby např. `HTTP 404 Not Found`. |
-| `category` | string | Třída, která záznam zapsala. |
-| `properties` | object | Doplňující údaje události (liší se podle události). Pole chybí, pokud nejsou žádné. |
-| `exception` | string | Úplná výjimka včetně zásobníku volání. Pole je jen u záznamů s výjimkou. |
+| `timestamp` | string | UTC event time in ISO 8601 format with milliseconds (`2026-10-07T10:15:40.502Z`). |
+| `level` | string | `Information`, `Warning`, `Error`, `Critical` (or `Debug`/`Trace` if configured). |
+| `eventId` | number | Numeric event ID (see catalog below); `0` for unscoped framework entries. |
+| `event` | string \| null | Event name (e.g., `RequestCompleted`), or `null` when no event ID is present. |
+| `result` | string | `Success`, `Failure`, or `Cancelled` (client aborted request). |
+| `message` | string | Human-readable message. |
+| `error` | string \| null | Error summary (`ExceptionType: message` or e.g. `HTTP 404 Not Found`), or `null` on success. |
+| `category` | string | Logger category / source class name. |
+| `properties` | object | Structured event properties (omitted when empty). |
+| `exception` | string | Full exception details including stack trace (present only when an exception occurred). |
 
-V `properties` se konečné hodnoty typu `float` zapisují jako JSON čísla a hodnoty
-`DateTimeOffset` jako řetězce ISO 8601 v round-trip formátu (`O`).
+Inside `properties`, finite `float` values serialize as JSON numbers and `DateTimeOffset` values serialize as
+ISO 8601 round-trip (`"O"`) strings.
 
-**Jak se určuje `result`:** událost ho uvede sama (požadavky: `Success` pro stavové kódy pod 400,
-jinak `Failure`). Pokud ne, odvodí se – při výjimce nebo úrovni `Error` a vyšší je `Failure`,
-jinak `Success`.
+**How `result` is determined:** request logs set `Success` for HTTP status `< 400`, `Cancelled` for client aborts,
+and `Failure` otherwise. Other entries derive `Failure` when an exception is attached or `level >= Error`.
 
-## Katalog událostí
+## Event catalog
 
-| `eventId` | `event` | Úroveň | Kdy se zapíše | `properties` |
+| `eventId` | `event` | Level | Trigger | `properties` |
 |---|---|---|---|---|
-| 1000 | `ApplicationStarting` | Information | Aplikace byla sestavena a začíná se spouštět. | `Environment`, `Version` |
-| 1001 | `ApplicationStarted` | Information | Server naslouchá a přijímá požadavky. | `Urls` |
-| 1002 | `ApplicationStopping` | Information | Přišel pokyn k ukončení (Ctrl+C, SIGTERM, `docker stop`). | – |
-| 1003 | `ApplicationStopped` | Information | Aplikace se korektně zastavila. | – |
-| 1004 | `ApplicationFailed` | Critical | Start nebo běh skončil neošetřenou chybou (např. obsazený port). Proces skončí s kódem 1. | – (výjimka v `exception`) |
-| 1005 | `LogEntriesDropped` | Warning | Fronta souborového logu byla plná (disk nestíhá) a záznamy se zahodily. Zapíše se po nejbližší zapsané dávce a zároveň na `stderr`. | `DroppedCount` |
-| 2000 | `RequestCompleted` | Information / Warning / Error | Požadavek dokončen: stavový kód < 400 = Information, 4xx = Warning, 5xx = Error. | `Method`, `Path`, `Route`, `StatusCode`, `DurationMs`, `TraceId` |
-| 2001 | `RequestFailed` | Error | Požadavek skončil neošetřenou výjimkou (klient dostane 500). | stejné jako 2000 |
-| 2002 | `RequestAborted` | Warning | Klient se odpojil dřív, než byl požadavek zpracován (`result` = `Cancelled`). | stejné jako 2000 |
-| 3000 | `TodoCreated` | Information | Byl vytvořen úkol. | `TodoId`, `Title` |
-| 3001 | `TodoDeleted` | Information | Úkol byl smazán. | `TodoId` |
-| 3002 | `WeeklyTodosCreated` | Information | A weekly sequence of tasks was created (`POST /api/todos/repeat`). | `Count`, `Title`, `FirstDueAtUtc`, `LastDueAtUtc` |
-| 3003 | `TodoUpdateConflict` | Warning | `PUT` nebo `POST /complete` narazilo na jinou verzi, než klient očekával (409). | `TodoId`, `ExpectedVersion` |
+| 1000 | `ApplicationStarting` | Information | Host built and starting up. | `Environment`, `Version` |
+| 1001 | `ApplicationStarted` | Information | Server bound and accepting requests. | `Urls` |
+| 1002 | `ApplicationStopping` | Information | Shutdown signal received (`Ctrl+C`, `SIGTERM`, `docker stop`). | - |
+| 1003 | `ApplicationStopped` | Information | Application stopped cleanly. | - |
+| 1004 | `ApplicationFailed` | Critical | Startup or host loop threw an unhandled error (exit code `1`). | - (`exception` attached) |
+| 1005 | `LogEntriesDropped` | Warning | Background queue reached capacity (slow/full disk); logged after the next flushed batch and to `stderr`. | `DroppedCount` |
+| 2000 | `RequestCompleted` | Information / Warning / Error | Request completed (`< 400` Information, `4xx` Warning, `5xx` Error). | `Method`, `Path`, `Route`, `StatusCode`, `DurationMs`, `TraceId` |
+| 2001 | `RequestFailed` | Error | Unhandled exception during request (client receives HTTP `500`). | same as `2000` |
+| 2002 | `RequestAborted` | Warning | Client disconnected before response completion (`result` = `Cancelled`). | same as `2000` |
+| 3000 | `TodoCreated` | Information | Task created. | `TodoId`, `Title` |
+| 3001 | `TodoDeleted` | Information | Task deleted. | `TodoId` |
+| 3002 | `WeeklyTodosCreated` | Information | Weekly task sequence created (`POST /api/todos/repeat`). | `Count`, `Title`, `FirstDueAtUtc`, `LastDueAtUtc` |
+| 3003 | `TodoUpdateConflict` | Warning | `PUT` or `POST /complete` hit a stale `version` (`409 Conflict`). | `TodoId`, `ExpectedVersion` |
 
-`TraceId` je identifikátor požadavku z ASP.NET Core (odpovídá `HttpContext.TraceIdentifier`),
-`Route` je šablona trasy (`api/todos/{id:guid}`), takže jde agregovat podle endpointu
-bez ohledu na konkrétní `id`.
+`TraceId` matches ASP.NET Core `HttpContext.TraceIdentifier`, and `Route` records the route template
+(`api/todos/{id:guid}`) so entries aggregate cleanly per endpoint.
 
-### Co se záměrně nelogují
+### Intentionally excluded & sanitized data
 
-Query string, hlavičky, tělo požadavku a IP adresa klienta (mohou obsahovat osobní údaje).
-Pozor: u událostí 3000 se zapisuje `Title` úkolu, tedy text zadaný uživatelem.
+Query strings, request headers, request bodies, and client IP addresses are omitted for privacy.
+Note that event `3000` and `3002` intentionally include user-supplied `Title`.
 
-Hodnoty z požadavků (cesta, název úkolu) jsou v JSON escapované, takže nelze do logu
-„podvrhnout“ další řádek pomocí znaku nového řádku.
+JSON string values are automatically JSON-escaped against log forging. For plain-text console output,
+`LogSanitizer.ForLog` escapes control characters (`\r`, `\n`, `\t`, and `\uXXXX`) in `Title` (`3000`, `3002`)
+and decoded request `Path` values (`2000`-`2002`, where `%0D%0A` decodes to CRLF) while leaving stored task data unchanged.
 
-Konzolový (textový) log zprávu escapovanou nemá. Proto se přes `LogSanitizer.ForLog`
-upravuje název úkolu ve zprávě událostí 3000 a 3002 a cesta požadavku u událostí 2000–2002
-(ASP.NET Core v cestě dekóduje `%0D%0A` na skutečné CR LF). Řídicí znaky se zapíší jako
-`\r`, `\n`, `\t`, ostatní jako `\uXXXX`. Uložený úkol i odpověď API mají název beze změny.
+## Examples
 
-## Příklady
+Each log entry sits on a single line in `.log` files; examples below match the JSON structure:
 
-Záznamy jsou v souboru každý na jednom řádku; zde jsou pro čitelnost zalomené.
-
-**Start aplikace**
+**Application startup**
 
 ```json
-{"timestamp":"2026-10-07T10:15:02.114Z","level":"Information","eventId":1000,"event":"ApplicationStarting","result":"Success","message":"Aplikace se spouští (prostředí Development, verze 1.0.0).","error":null,"category":"UAI.ZeroVP.API.Logging.ApplicationLifecycleLogger","properties":{"Environment":"Development","Version":"1.0.0"}}
-{"timestamp":"2026-10-07T10:15:02.531Z","level":"Information","eventId":1001,"event":"ApplicationStarted","result":"Success","message":"Aplikace byla spuštěna a naslouchá na http://localhost:5258.","error":null,"category":"UAI.ZeroVP.API.Logging.ApplicationLifecycleLogger","properties":{"Urls":"http://localhost:5258"}}
+{"timestamp":"2026-10-07T10:15:02.114Z","level":"Information","eventId":1000,"event":"ApplicationStarting","result":"Success","message":"Application is starting (environment Development, version 1.0.0).","error":null,"category":"UAI.ZeroVP.API.Logging.ApplicationLifecycleLogger","properties":{"Environment":"Development","Version":"1.0.0"}}
+{"timestamp":"2026-10-07T10:15:02.531Z","level":"Information","eventId":1001,"event":"ApplicationStarted","result":"Success","message":"Application started and is listening on http://localhost:5258.","error":null,"category":"UAI.ZeroVP.API.Logging.ApplicationLifecycleLogger","properties":{"Urls":"http://localhost:5258"}}
 ```
 
-**Úspěšný požadavek** – `GET /api/todos`
+**Successful request** - `GET /api/todos`
 
 ```json
-{"timestamp":"2026-10-07T10:15:40.502Z","level":"Information","eventId":2000,"event":"RequestCompleted","result":"Success","message":"HTTP GET /api/todos -> 200 za 4.3 ms","error":null,"category":"UAI.ZeroVP.API.Logging.RequestLoggingMiddleware","properties":{"Method":"GET","Path":"/api/todos","Route":"api/todos","StatusCode":200,"DurationMs":4.3,"TraceId":"0HNG3K2P1QJ7M:00000001"}}
+{"timestamp":"2026-10-07T10:15:40.502Z","level":"Information","eventId":2000,"event":"RequestCompleted","result":"Success","message":"HTTP GET /api/todos -> 200 in 4.3 ms","error":null,"category":"UAI.ZeroVP.API.Logging.RequestLoggingMiddleware","properties":{"Method":"GET","Path":"/api/todos","Route":"api/todos","StatusCode":200,"DurationMs":4.3,"TraceId":"0HNG3K2P1QJ7M:00000001"}}
 ```
 
-**Vytvoření úkolu** – dva záznamy: obchodní událost a požadavek
+**Task created** - business event + request event
 
 ```json
-{"timestamp":"2026-10-07T10:16:11.870Z","level":"Information","eventId":3000,"event":"TodoCreated","result":"Success","message":"Vytvořen úkol 5b1c9f0e-2d7a-4c1e-9a52-7f3e8d6b4a10 (Napsat Dockerfile).","error":null,"category":"UAI.ZeroVP.API.Controllers.TodosController","properties":{"TodoId":"5b1c9f0e-2d7a-4c1e-9a52-7f3e8d6b4a10","Title":"Napsat Dockerfile"}}
-{"timestamp":"2026-10-07T10:16:11.874Z","level":"Information","eventId":2000,"event":"RequestCompleted","result":"Success","message":"HTTP POST /api/todos -> 201 za 6.8 ms","error":null,"category":"UAI.ZeroVP.API.Logging.RequestLoggingMiddleware","properties":{"Method":"POST","Path":"/api/todos","Route":"api/todos","StatusCode":201,"DurationMs":6.8,"TraceId":"0HNG3K2P1QJ7M:00000002"}}
+{"timestamp":"2026-10-07T10:16:11.870Z","level":"Information","eventId":3000,"event":"TodoCreated","result":"Success","message":"Created task 5b1c9f0e-2d7a-4c1e-9a52-7f3e8d6b4a10 (Write a Dockerfile).","error":null,"category":"UAI.ZeroVP.API.Controllers.TodosController","properties":{"TodoId":"5b1c9f0e-2d7a-4c1e-9a52-7f3e8d6b4a10","Title":"Write a Dockerfile"}}
+{"timestamp":"2026-10-07T10:16:11.874Z","level":"Information","eventId":2000,"event":"RequestCompleted","result":"Success","message":"HTTP POST /api/todos -> 201 in 6.8 ms","error":null,"category":"UAI.ZeroVP.API.Logging.RequestLoggingMiddleware","properties":{"Method":"POST","Path":"/api/todos","Route":"api/todos","StatusCode":201,"DurationMs":6.8,"TraceId":"0HNG3K2P1QJ7M:00000002"}}
 ```
 
-**Chyba klienta** – úkol neexistuje (`result` = `Failure`, `error` vyplněno)
+**Client error** - missing task (`result` = `Failure`)
 
 ```json
-{"timestamp":"2026-10-07T10:17:05.219Z","level":"Warning","eventId":2000,"event":"RequestCompleted","result":"Failure","message":"HTTP GET /api/todos/00000000-0000-0000-0000-000000000001 -> 404 za 1.8 ms","error":"HTTP 404 Not Found","category":"UAI.ZeroVP.API.Logging.RequestLoggingMiddleware","properties":{"Method":"GET","Path":"/api/todos/00000000-0000-0000-0000-000000000001","Route":"api/todos/{id:guid}","StatusCode":404,"DurationMs":1.8,"TraceId":"0HNG3K2P1QJ7M:00000003"}}
+{"timestamp":"2026-10-07T10:17:05.219Z","level":"Warning","eventId":2000,"event":"RequestCompleted","result":"Failure","message":"HTTP GET /api/todos/00000000-0000-0000-0000-000000000001 -> 404 in 1.8 ms","error":"HTTP 404 Not Found","category":"UAI.ZeroVP.API.Logging.RequestLoggingMiddleware","properties":{"Method":"GET","Path":"/api/todos/00000000-0000-0000-0000-000000000001","Route":"api/todos/{id:guid}","StatusCode":404,"DurationMs":1.8,"TraceId":"0HNG3K2P1QJ7M:00000003"}}
 ```
 
-**Chyba serveru** – neošetřená výjimka (pole `exception` zkráceno)
+**Server error** - unhandled exception (`exception` truncated)
 
 ```json
-{"timestamp":"2026-10-07T10:18:30.044Z","level":"Error","eventId":2001,"event":"RequestFailed","result":"Failure","message":"HTTP GET /api/info -> 500 za 12.4 ms","error":"InvalidOperationException: Něco se pokazilo.","category":"UAI.ZeroVP.API.Logging.RequestLoggingMiddleware","properties":{"Method":"GET","Path":"/api/info","Route":"api/info","StatusCode":500,"DurationMs":12.4,"TraceId":"0HNG3K2P1QJ7M:00000004"},"exception":"System.InvalidOperationException: Něco se pokazilo.\n   at UAI.ZeroVP.API.Controllers.InfoController.Get(CancellationToken cancellationToken) in ...\n   ..."}
+{"timestamp":"2026-10-07T10:18:30.044Z","level":"Error","eventId":2001,"event":"RequestFailed","result":"Failure","message":"HTTP GET /api/info -> 500 in 12.4 ms","error":"InvalidOperationException: Something went wrong.","category":"UAI.ZeroVP.API.Logging.RequestLoggingMiddleware","properties":{"Method":"GET","Path":"/api/info","Route":"api/info","StatusCode":500,"DurationMs":12.4,"TraceId":"0HNG3K2P1QJ7M:00000004"},"exception":"System.InvalidOperationException: Something went wrong.\n   at UAI.ZeroVP.API.Controllers.InfoController.Get(CancellationToken cancellationToken) in ...\n   ..."}
 ```
 
-**Zastavení aplikace** (Ctrl+C / `docker stop`)
+**Application shutdown** (`Ctrl+C` / `docker stop`)
 
 ```json
-{"timestamp":"2026-10-07T11:02:57.310Z","level":"Information","eventId":1002,"event":"ApplicationStopping","result":"Success","message":"Aplikace se zastavuje.","error":null,"category":"UAI.ZeroVP.API.Logging.ApplicationLifecycleLogger"}
-{"timestamp":"2026-10-07T11:02:57.352Z","level":"Information","eventId":1003,"event":"ApplicationStopped","result":"Success","message":"Aplikace byla zastavena.","error":null,"category":"UAI.ZeroVP.API.Logging.ApplicationLifecycleLogger"}
+{"timestamp":"2026-10-07T11:02:57.310Z","level":"Information","eventId":1002,"event":"ApplicationStopping","result":"Success","message":"Application is stopping.","error":null,"category":"UAI.ZeroVP.API.Logging.ApplicationLifecycleLogger"}
+{"timestamp":"2026-10-07T11:02:57.352Z","level":"Information","eventId":1003,"event":"ApplicationStopped","result":"Success","message":"Application stopped.","error":null,"category":"UAI.ZeroVP.API.Logging.ApplicationLifecycleLogger"}
 ```
 
-**Start selhal** – port je obsazený
+**Startup failure** - port already in use
 
 ```json
-{"timestamp":"2026-10-07T11:05:12.906Z","level":"Critical","eventId":1004,"event":"ApplicationFailed","result":"Failure","message":"Aplikace skončila neočekávanou chybou.","error":"IOException: Failed to bind to address http://localhost:5258: address already in use.","category":"UAI.ZeroVP.API.Logging.ApplicationLifecycleLogger","exception":"System.IO.IOException: Failed to bind to address http://localhost:5258: address already in use.\n   ..."}
+{"timestamp":"2026-10-07T11:05:12.906Z","level":"Critical","eventId":1004,"event":"ApplicationFailed","result":"Failure","message":"Application terminated with an unexpected error.","error":"IOException: Failed to bind to address http://localhost:5258: address already in use.","category":"UAI.ZeroVP.API.Logging.ApplicationLifecycleLogger","exception":"System.IO.IOException: Failed to bind to address http://localhost:5258: address already in use.\n   ..."}
 ```
 
-## Práce s logem
+## Querying logs
 
 ```bash
-# sledování za běhu
+# Live tail
 tail -f src/UAI.ZeroVP.API/logs/zerovp-*.log
 
-# jen chyby (jq)
+# Failures only (jq)
 jq -c 'select(.result == "Failure")' logs/zerovp-20261007.log
 
-# nejpomalejší požadavky
+# Slowest requests
 jq -s -c '[.[] | select(.eventId == 2000)] | sort_by(-.properties.DurationMs) | .[:10][] | {path: .properties.Path, ms: .properties.DurationMs}' logs/*.log
 
-# historie startů a zastavení
+# Startup and shutdown history
 jq -c 'select(.eventId >= 1000 and .eventId < 2000) | {timestamp, event, result}' logs/*.log
 ```
 
-## Testy
+## Tests
 
-Chování loggeru ověřují automatické testy v `tests/UAI.ZeroVP.Tests/Logging/`:
+Automated logging tests live in `tests/UAI.ZeroVP.Tests/Logging/`:
 
 ```bash
 dotnet test tests/UAI.ZeroVP.Tests
 ```
 
-| Testovací třída | Co dokazuje |
+| Test class | Verified behavior |
 |---|---|
-| `JsonFileLoggerProviderTests` | povinná pole záznamu, UTC čas, čitelná diakritika, odvození `result`, výjimka v `error`/`exception`, nemožnost podvrhnout řádek logu, zachování pořadí, souběžný zápis z více vláken, nový soubor po půlnoci, retence, odolnost vůči nezapisovatelné složce |
-| `RequestLoggingMiddlewareTests` | úspěch / 4xx / 5xx, výjimka (zalogována a znovu vyhozena), odpojení klienta, `Route`, vynechané cesty, query string se nelogují, cesta s `\r\n` nezaloží nový řádek |
-| `LogFileNamingTests`, `JsonFileLoggerProviderInstanceTests` | název souboru s ID instance a bez něj, ošetření nevhodných znaků, dvě instance = dva soubory, retence nesmaže soubory jiné instance |
-| `ApplicationLifecycleLoggingTests` | skutečný server: `ApplicationStarting` → `Started` → požadavky → `Stopping` → `Stopped` se zapíšou do souboru; selhání startu = `ApplicationFailed` |
-| `LogSanitizerTests`, `TitleLogInjectionTests` | escapování řídicích znaků; `Title` s `\r\n` u `POST /api/todos` a `POST /api/todos/repeat` nezaloží v textové zprávě nový řádek, uložený název zůstane beze změny |
-| `JsonFileLoggerProviderBackpressureTests` | při plné frontě se zahozené záznamy spočítají a zapíšou jako `LogEntriesDropped`; každý záznam je buď v souboru, nebo v počtu |
-| `FileLoggingEnabledOverrideTests` | `FileLogging:Enabled` přepsané přes `ConfigureAppConfiguration` platí (`false` = žádný soubor, `true` = soubor) |
+| `JsonFileLoggerProviderTests` | Required fields, UTC timestamps, UTF-8 characters, `result` derivation, exception fields, log-injection protection, ordering, concurrent multi-thread writes, midnight rollover, retention, unwritable-directory resilience |
+| `RequestLoggingMiddlewareTests` | 2xx/4xx/5xx logging, exception capture and rethrow, aborted requests, `Route` capture, excluded paths, query string omission, CR/LF path escaping |
+| `LogFileNamingTests`, `JsonFileLoggerProviderInstanceTests` | Instance ID filename suffixing, filename sanitization, isolation across two instances, per-instance retention |
+| `ApplicationLifecycleLoggingTests` | Full host lifecycle (`ApplicationStarting` -> `Started` -> requests -> `Stopping` -> `Stopped`) and startup failure (`ApplicationFailed`) |
+| `LogSanitizerTests`, `TitleLogInjectionTests` | Control-character escaping in `Title` for `POST /api/todos` and `POST /api/todos/repeat` while keeping stored task titles intact |
+| `JsonFileLoggerProviderBackpressureTests` | Bounded queue drop accounting and `LogEntriesDropped` emission (every entry is either persisted or counted) |
+| `FileLoggingEnabledOverrideTests` | Overriding `FileLogging:Enabled` via `ConfigureAppConfiguration` (`false` = no files created, `true` = files created) |
 
-## Omezení
+## Limitations
 
-- Při násilném ukončení procesu (`kill -9`, `docker kill`, pád procesu, výpadek stroje) se
-  `ApplicationStopping`/`ApplicationStopped` nezapíšou – aplikace o ukončení nemá šanci vědět.
-  Po neukončeném `ApplicationStarting` bez navazujícího `ApplicationStopped` poznáte, že běh skončil nečistě.
-- Více replik zapisujících do **téhož** souboru (sdílený svazek) se v zápisu prolíná; každá replika
-  by měla mít vlastní složku, vlastní název souboru (`FileLogging__IncludeInstanceId=true`
-  + `Instance__Id`), nebo se má logovat na `stdout` a sbírat Dockerem.
-- Při přeplnění fronty (výchozí 10 000 záznamů, tj. disk stojí) se nejnovější záznamy zahazují.
-  Zahození ale není tiché: počet se zapíše jako událost `LogEntriesDropped` (1005) a na `stderr`.
-  Pokud zbytek fronty nestihne odejít na disk do 5 s po ukončení aplikace, ohlásí se to na `stderr`.
+- Abrupt process termination (`kill -9`, `docker kill`, power loss) bypasses `ApplicationStopping`/`ApplicationStopped`.
+  An unclosed `ApplicationStarting` entry indicates an unclean exit.
+- Multiple replicas writing to the **same** log file on a shared volume would interleave lines; give each replica its
+  own directory or enable `FileLogging__IncludeInstanceId=true` + `Instance__Id`, or collect `stdout` via Docker.
+- When the bounded queue (default 10,000 entries) fills up because disk I/O stalls, newest records are dropped and
+  counted in `LogEntriesDropped` (`1005`) plus `stderr`. Unflushed entries beyond the 5-second shutdown drain budget
+  are also reported to `stderr`.

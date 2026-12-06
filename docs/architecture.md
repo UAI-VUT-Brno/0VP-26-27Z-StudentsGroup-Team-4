@@ -76,11 +76,18 @@ implementation is used depends on the `JsonPersistence` configuration section:
 | `true` | `false` (default) | `InMemoryTodoRepository` | Data lives in memory. `TodoPersistenceHostedService` loads `todos.json` at startup and saves it on shutdown. |
 | `true` | `true` | `SharedJsonFileTodoRepository` | The file is the single source of truth. Every operation takes a file lock (`todos.json.lock`), reads the file, applies the change and writes it back. |
 
-All writes to `todos.json` are atomic: the content goes to a temporary file in
-the same folder, which then replaces the original. When the in-memory mode finds
-a corrupted file at startup, it copies it to `todos.json.corrupt-<UTC time>`
-before starting with an empty state. Configuration, seeding and the startup
-behavior are described in the [README](../README.md#úložiště-dat).
+All writes to `todos.json` are atomic: content is written to a unique temporary file in
+the same directory (`PhysicalFileStorage` pairs `FileOptions.Asynchronous` with
+`FileOptions.WriteThrough` when flush-to-disk durability is enabled, trading extra write-through
+overhead for crash durability) and then replaces the original. When non-shared in-memory mode
+finds a corrupted file at startup, it copies it to `todos.json.corrupt-<UTC time>` before starting
+empty; in `SharedJsonFile` mode, corrupted data is copied to content-addressed
+`todos.json.corrupt-<sha256>`, and if creating that backup fails, mutating writes are suspended
+with bounded backoff (`IOException`) while reads return empty until recovery. When JSON persistence
+is enabled, `/health` (`JsonPersistenceDirectoryHealthCheck`) verifies directory write permissions.
+Cross-process lock-contention codes match Windows, Linux, and macOS `.NET` behavior, whereas NFS/SMB
+shares may surface distinct errno codes and are unsupported for shared file locking.
+Configuration, seeding, and startup behavior are described in the [README](../README.md#data-storage).
 
 `ITodoRepository.UpdateAsync(item, expectedVersion)` writes a task only if
 `expectedVersion` still matches the version currently stored (optimistic
@@ -102,12 +109,12 @@ answered.
 
 - **Localhost:** `scripts/run-instances.sh` / `run-instances.ps1` start
   several instances on consecutive ports with a shared `todos.json`.
-  See the [README](../README.md#více-instancí-na-localhostu).
+  See the [README](../README.md#multiple-instances-on-localhost).
 - **Docker Compose:** `docker-compose.yml` runs a `storage` service that owns
   the `todo-data` volume, three `api` replicas that all use
   `/data/todos.json` in shared mode, and an nginx `gateway` that load-balances
   requests on port `5258` and retries a different replica on connection errors.
-  See the [README](../README.md#spuštění-v-dockeru-docker-compose).
+  See the [README](../README.md#running-with-docker).
 
 ```mermaid
 flowchart LR

@@ -1,70 +1,75 @@
-# UAI.ZeroVP – ukázkové API pro výuku Dockeru
+# UAI.ZeroVP - Sample ToDo API for Teaching Docker
 
-Jednoduché REST API pro správu úkolů (ToDo), rozdělené do tří projektů.
-Slouží jako výchozí bod pro navazující lekce o kontejnerizaci.
+A lightweight REST API for managing ToDo tasks, split across three .NET 10 projects.
+It serves as the baseline application for follow-up containerization lessons.
 
-## Struktura repozitáře
+## Repository structure
 
 ```text
-UAI.ZeroVP.sln                 solution – zůstává v kořeni
-src/                           zdrojový kód aplikace
-├─ UAI.ZeroVP.DTO/             kontrakt API
-├─ UAI.ZeroVP.Data/            entita, úložiště a perzistence do JSON
-└─ UAI.ZeroVP.API/             webové API, kontrolery, mapování, logování, MCP
-tests/UAI.ZeroVP.Tests/        unit a integrační testy
-docs/                          dokumentace (architektura, logování, MCP, CI, benchmark)
-scripts/                       spuštění více instancí, bezpečnostní sken, synchronizace skillů
-SOUL.md                        identita a pravidla AI agentů (odkazuje na rules/, nic nekopíruje)
-skills/issue-to-pr/            AI agent /issue-to-pr (zdroj pravdy, kopie v .claude/ a .github/skills/)
-skills/review-pr/              AI agent /review-pr – C# reviewer PR (zdroj pravdy, kopie v .claude/ a .github/skills/)
-nginx/                         konfigurace brány pro docker-compose
-Dockerfile, docker-compose.yml kontejnerizace
+UAI.ZeroVP.sln                 solution (stays at repository root)
+src/                           application source code
+├─ UAI.ZeroVP.DTO/             API contracts
+├─ UAI.ZeroVP.Data/            entity, repositories, and JSON persistence
+└─ UAI.ZeroVP.API/             web API, controllers, mapping, logging, MCP
+tests/UAI.ZeroVP.Tests/        unit, integration, and performance tests
+docs/                          documentation (architecture, logging, MCP, CI, benchmark)
+scripts/                       multi-instance launcher, security scan, skill sync
+SOUL.md                        AI agent identity and rules (references rules/, no duplication)
+skills/issue-to-pr/            AI agent /issue-to-pr (source of truth; synced to .claude/ and .github/skills/)
+skills/review-pr/              AI agent /review-pr - C# PR reviewer (source of truth; synced to .claude/ and .github/skills/)
+nginx/                         reverse-proxy configuration for docker-compose
+Dockerfile, docker-compose.yml containerization setup
 ```
 
-Aplikace se **sestavuje vždy z kořene repozitáře** – jak `dotnet build`, tak `docker build`.
-Výukové case studies k Dockeru jsou na samostatné větvi `case-study`
-(viz [Výukové materiály k Dockeru](#výukové-materiály-k-dockeru)).
+Always build the application **from the repository root** - both `dotnet build` and `docker build`.
+Docker hands-on case studies live on a separate `case-study` branch
+(see [Docker learning materials](#docker-learning-materials)).
 
-| Projekt | Typ | Obsah | Závislosti |
+| Project | Type | Contents | Dependencies |
 |---|---|---|---|
-| `UAI.ZeroVP.DTO` | Class library | Kontrakt API – `TodoItemDto`, `CreateTodoItemRequest`, `CreateWeeklyTodoItemsRequest`, `UpdateTodoItemRequest`, `InstanceInfoDto`, `StorageInfoDto`, výčet `TodoPriority` | žádné |
-| `UAI.ZeroVP.Data` | Class library | Entita `TodoItem`, rozhraní `ITodoRepository`, implementace `InMemoryTodoRepository` (paměť + načtení/uložení souboru) a `SharedJsonFileTodoRepository` (sdílený soubor pro více instancí), přístup k souborům (`IFileStorage`), ukázková data, registrace do DI | `DTO` |
-| `UAI.ZeroVP.API` | ASP.NET Core Web API | Kontrolery, mapování entita ↔ DTO, `TodoPersistenceHostedService`, identita instance, souborové logování, MCP server, OpenAPI/Swagger, konfigurace pipeline | `DTO`, `Data` |
-| `UAI.ZeroVP.Tests` | xUnit | Unit, integrační a výkonnostní testy, viz [README_TESTS.md](tests/UAI.ZeroVP.Tests/README_TESTS.md) | `API` |
+| `UAI.ZeroVP.DTO` | Class library | API contracts - `TodoItemDto`, `CreateTodoItemRequest`, `CreateWeeklyTodoItemsRequest`, `UpdateTodoItemRequest`, `InstanceInfoDto`, `StorageInfoDto`, enum `TodoPriority` | none |
+| `UAI.ZeroVP.Data` | Class library | `TodoItem` entity, `ITodoRepository` abstraction, `InMemoryTodoRepository` (memory + startup/shutdown file load/save) and `SharedJsonFileTodoRepository` (shared multi-instance JSON file), file access (`IFileStorage`), sample data, DI registration | `DTO` |
+| `UAI.ZeroVP.API` | ASP.NET Core Web API | Controllers, entity <-> DTO mapping, `TodoPersistenceHostedService`, instance identity, file logging, MCP server, OpenAPI/Swagger, middleware pipeline | `DTO`, `Data` |
+| `UAI.ZeroVP.Tests` | xUnit | Unit, integration, and performance tests, see [README_TESTS.md](tests/UAI.ZeroVP.Tests/README_TESTS.md) | `API` |
 
-Závislosti tvoří jednosměrný řetěz **DTO → Data → API**. Kontroler zná jen rozhraní
-`ITodoRepository`, takže výměna úložiště se ho nedotkne. Podrobný přehled architektury
-(vrstvy, průběh požadavku, volba úložiště, více instancí) je v [docs/architecture.md](docs/architecture.md).
+Dependencies form a strict one-way chain: **DTO -> Data -> API**. Controllers depend only on
+`ITodoRepository`, so swapping storage implementations does not touch controller code.
+See [docs/architecture.md](docs/architecture.md) for layers, request flow, storage selection, and multi-instance architecture.
 
-## Dokumentace
+## Documentation
 
-| Téma | Kde |
+| Topic | Location |
 |---|---|
-| Architektura | [docs/architecture.md](docs/architecture.md) |
-| Spuštění a endpointy | [Spuštění](#spuštění), [Endpointy](#endpointy) |
-| OpenAPI / Swagger | [Swagger](#swagger) – živě na `/swagger` a `/openapi/v1.json` |
-| Úložiště a perzistence | [Úložiště dat](#úložiště-dat) |
-| Více instancí na localhostu | [Více instancí na localhostu](#více-instancí-na-localhostu) |
-| Docker a Docker Compose | [Spuštění v Dockeru (Docker Compose)](#spuštění-v-dockeru-docker-compose) |
-| Testy | [tests/UAI.ZeroVP.Tests/README_TESTS.md](tests/UAI.ZeroVP.Tests/README_TESTS.md) |
-| Logování | [docs/logging.md](docs/logging.md) |
+| Architecture | [docs/architecture.md](docs/architecture.md) |
+| Running and endpoints | [Running](#running), [Endpoints](#endpoints) |
+| OpenAPI / Swagger | [Swagger](#swagger) - live at `/swagger` and `/openapi/v1.json` |
+| Data storage and persistence | [Data storage](#data-storage) |
+| Multiple instances on localhost | [Multiple instances on localhost](#multiple-instances-on-localhost) |
+| Docker and Docker Compose | [Running with Docker](#running-with-docker) |
+| Tests | [tests/UAI.ZeroVP.Tests/README_TESTS.md](tests/UAI.ZeroVP.Tests/README_TESTS.md) |
+| Logging | [docs/logging.md](docs/logging.md) |
 | MCP server | [docs/mcp.md](docs/mcp.md) |
-| Týdenní opakované úkoly | [docs/weekly-recurring-todos.md](docs/weekly-recurring-todos.md) |
-| CI pipeline a bezpečnostní sken | [docs/ci-pipeline.md](docs/ci-pipeline.md), [Bezpečnostní skenování](#bezpečnostní-skenování) |
+| Weekly recurring tasks | [docs/weekly-recurring-todos.md](docs/weekly-recurring-todos.md) |
+| CI pipeline and security scan | [docs/ci-pipeline.md](docs/ci-pipeline.md), [Security scanning](#security-scanning) |
 | AI agent `/issue-to-pr` | [skills/issue-to-pr/SKILL.md](skills/issue-to-pr/SKILL.md), [docs/benchmark/](docs/benchmark/) |
-| Vyhodnocení `/issue-to-pr` (report a demo běhy) | [docs/issue-to-pr.md](docs/issue-to-pr.md) |
-| Identita a pravidla AI agentů | [SOUL.md](SOUL.md) |
+| `/issue-to-pr` evaluation & remediation runs | [docs/issue-to-pr.md](docs/issue-to-pr.md) |
+| AI agent identity and rules | [SOUL.md](SOUL.md) |
 | AI agent `/review-pr` (C# reviewer) | [skills/review-pr/SKILL.md](skills/review-pr/SKILL.md), [skills/review-pr/agents/csharp-reviewer.md](skills/review-pr/agents/csharp-reviewer.md) |
 
-## Úložiště dat
+## Data storage
 
-Data žijí v paměťovém úložišti procesu (`ConcurrentDictionary`), které je při běžném chodu aplikace doplněno o perzistenci do souboru JSON (`JsonPersistence`). Při startu aplikace se úkoly načtou ze souboru a při ukončení se do něj automaticky uloží (`TodoPersistenceHostedService`). Zápis je atomický: obsah se zapíše do dočasného souboru ve stejné složce a ten pak nahradí `todos.json`, takže pád nebo souběžné uložení nikdy nenechá napůl zapsaný soubor.
+Data lives in a process-local in-memory repository (`ConcurrentDictionary`), backed by JSON file
+persistence (`JsonPersistence`) by default. On startup, tasks are loaded from the file; on graceful
+shutdown, they are persisted back (`TodoPersistenceHostedService`). Writes are atomic: content is
+written to a unique temporary file in the same directory and then replaces `todos.json`, so crashes
+or concurrent saves never leave a half-written file.
 
-Soubor `todos.json` na disku používá výchozí serializaci `TodoJson.Options` s názvy vlastností v `PascalCase` a výčtovými hodnotami jako řetězce (na rozdíl od HTTP API a MCP, které vracejí `camelCase`).
+On disk, `todos.json` uses `TodoJson.Options` serialization with `PascalCase` property names and
+string enum values (unlike the HTTP API and MCP, which serialize as `camelCase`).
 
-### Konfigurace perzistence (JsonPersistence)
+### Persistence configuration
 
-Ukládání a načítání z disku se konfiguruje v sekci `JsonPersistence`:
+Disk persistence is configured under the `JsonPersistence` section:
 
 ```jsonc
 // appsettings.json
@@ -74,169 +79,156 @@ Ukládání a načítání z disku se konfiguruje v sekci `JsonPersistence`:
 }
 ```
 
-- `Enabled` (`bool`, výchozí `true`) – povoluje nebo zakazuje diskovou perzistenci.
-- `FilePath` (`string`, výchozí `data/todos.json`) – relativní nebo absolutní cesta k souboru s úkoly.
-- `Shared` (`bool`, výchozí `false`) – sdílený režim pro více souběžných instancí, viz [Sdílené úložiště](#sdílené-úložiště-více-instancí-jedna-databáze).
-- `LockTimeoutMilliseconds` (`int`, výchozí `10000`) – jak dlouho se ve sdíleném režimu čeká na zámek souboru.
+- `Enabled` (`bool`, default `true`) - enables or disables disk persistence.
+- `FilePath` (`string`, default `data/todos.json`) - relative or absolute path to the JSON file.
+- `Shared` (`bool`, default `false`) - shared mode for concurrent instances; see [Shared storage](#shared-storage).
+- `LockTimeoutMilliseconds` (`int`, default `10000`) - maximum wait time for acquiring the file lock in shared mode.
 
-Nastavení lze přepsat proměnnými prostředí (oddělovač sekcí `__`):
+Settings can be overridden via environment variables (`__` separates sections):
+
 ```bash
 JsonPersistence__Enabled=true
 JsonPersistence__FilePath=data/todos.json
 ```
 
-Při startu ve výchozím (nesdíleném) režimu:
+Startup behavior in default (non-shared) in-memory mode:
 
-- chybějící soubor není chyba: aplikace začne s ukázkovými daty (`Todo__SeedSampleData=true`) nebo prázdná
-  a soubor vytvoří při ukončení; log uvádí skutečný počet úkolů v paměti;
-- prázdné položky (`null`) v poli se přeskočí s varováním, ostatní úkoly ze souboru se načtou;
-- poškozený soubor (neplatný JSON) se zaloguje (`corrupted`), zkopíruje do `todos.json.corrupt-<čas>`
-  a aplikace začne s prázdným stavem. Uložení při ukončení pak původní data nezničí, zůstanou v kopii.
-  Když se kopie nepovede (např. složka jen pro čtení), aplikace soubor **nepřepíše** ani při ukončení,
-  aby šla data obnovit ručně; v logu je chyba „Tasks were not saved“;
-- soubor, který nejde přečíst (zamčený jiným procesem nebo antivirem, odepřený přístup), aplikace
-  při ukončení také **nepřepíše**: na disku je v pořádku a prázdný stav z paměti by ho zničil.
-  Změny z takového běhu se neuloží, v logu je opět „Tasks were not saved“.
+- a missing file is not an error: the app starts with sample data (`Todo__SeedSampleData=true`) or empty
+  and creates the file on shutdown; logs record the actual in-memory task count;
+- `null` entries inside the JSON array are skipped with a warning while valid tasks are loaded;
+- a corrupted file (invalid JSON) is logged (`corrupted`), backed up to `todos.json.corrupt-<UTC time>`,
+  and the app starts with an empty state so shutdown saves preserve the backup copy. If creating the backup fails
+  (e.g., read-only directory), the app **refuses to overwrite** the file on shutdown so manual recovery remains possible
+  and logs `"Tasks were not saved"`;
+- an unreadable file (locked by another process or access denied) is likewise **never overwritten** on shutdown
+  so valid on-disk data is not destroyed by an empty in-memory state.
 
-### Sdílené úložiště (více instancí, jedna databáze)
+### Shared storage
 
-Ve výchozím režimu drží každý proces data v paměti a do souboru je zapíše až při ukončení, takže dvě
-instance se stejným souborem by si data přepisovaly. Pro souběžné instance proto existuje **sdílený režim**
-(`JsonPersistence__Shared=true`), kde je **soubor jediným zdrojem pravdy**:
+In non-shared mode each process keeps data in memory and saves on shutdown, so two instances sharing
+one file would overwrite each other. For concurrent instances, **shared mode** (`JsonPersistence__Shared=true`)
+makes the **JSON file the single source of truth**:
 
-- každá operace (čtení i zápis) soubor krátce **zamkne** (soubor `todos.json.lock`; v rámci procesu navíc
-  semafor), přečte aktuální obsah, provede změnu a zapíše ji do dočasného souboru, který **atomicky nahradí**
-  `todos.json`. Úkol vytvořený jednou instancí je tedy hned vidět všem ostatním;
-- současné zápisy z více instancí se **serializují**: nic se neztratí, soubor se nepoškodí a nevznikají
-  chyby „soubor je používán jiným procesem“ (zámek se opakuje s krátkou prodlevou jen při přechodném
-  souběhu zámku, nejdéle `LockTimeoutMilliseconds`, pak operace skončí chybou `TimeoutException`;
-  trvalé chyby oprávnění nebo cesty, např. `UnauthorizedAccessException` či `DirectoryNotFoundException`,
-  selžou okamžitě bez čekání);
-- při ukončení se nic neukládá, protože se zapisuje po každé změně;
-- při startu více instancí najednou vytvoří chybějící soubor s ukázkovými daty jen první; ostatní ho najdou hotový;
-- poškozený soubor se zaloguje (`corrupted`), zkopíruje do `todos.json.corrupt-<sha256>` (podle hashe obsahu,
-  aby více instancí nevytvářelo duplicitní zálohy) a instance začne s prázdným stavem; první další zápis
-  soubor opraví. Pokud se zálohu nepodaří vytvořit, čtení dál vrací prázdný stav, ale měnící zápisy
-  se pozastaví a skončí chybou `IOException` (původní poškozený soubor se nepřepíše).
+- every read and write acquires a short-lived cross-process lock (`todos.json.lock`, paired with an in-process
+  semaphore), reads the latest file content, applies any change, and writes to a temporary file that **atomically
+  replaces** `todos.json` (`FileOptions.WriteThrough` when flushing durability is required);
+- concurrent writes across instances are **serialized**: no update is lost and transient lock contention retries
+  with short backoff up to `LockTimeoutMilliseconds` before failing with `TimeoutException`. Permanent path/permission
+  errors (e.g., `UnauthorizedAccessException` or `DirectoryNotFoundException`) fail immediately without waiting;
+- nothing extra is flushed at shutdown because every mutation is already persisted;
+- when multiple instances start simultaneously without an existing file, only the first seeds sample tasks;
+- when `SharedJsonFileTodoRepository` encounters a corrupted file, it logs the error and backs up the corrupted
+  content to `todos.json.corrupt-<sha256>` (content-addressed hash so multiple instances do not duplicate backups),
+  allowing reads to return an empty list while the next write heals the file. If creating the backup copy fails,
+  reads continue returning empty, while **mutating writes are suspended** with bounded backoff (throwing `IOException`)
+  so the original corrupted file is never overwritten, recovering automatically once backoff expires or file content changes;
+- when JSON persistence is enabled, `GET /health` verifies write accessibility in the persistence directory.
 
 ```bash
 JsonPersistence__Enabled=true
 JsonPersistence__Shared=true
-JsonPersistence__FilePath=/absolutni/cesta/data/todos.json   # u všech instancí stejná, nejlépe absolutní
+JsonPersistence__FilePath=/absolute/path/data/todos.json   # identical path across all instances, preferably absolute
 ```
 
-Skripty `scripts/run-instances.ps1` a `.sh` to nastavují samy (soubor `<repo>/data/todos.json`, lze změnit
-parametrem `-DataFile` / proměnnou `DATA_FILE`). Formát souboru je stejný jako v režimu bez sdílení.
+`scripts/run-instances.ps1` and `.sh` configure this automatically (`<repo>/data/todos.json`, overridable via
+`-DataFile` / `DATA_FILE`). The file schema is identical between shared and non-shared modes.
 
-Omezení: zámek souboru spolehlivě funguje na lokálním disku. Na síťových úložištích (NFS/SMB) a mezi hostitelskými
-stroji se na něj spoléhat nelze; pro takové nasazení je potřeba skutečná databáze.
+Limitations: OS lock contention handling targets Windows, Linux, and macOS `.NET` semantics on local disks.
+Network shares (NFS/SMB) may report different errno values and cannot be relied upon for cross-host file locking;
+multi-host deployments should use a real database.
 
-`GET /api/info` ukazuje použité úložiště (bez tajemství):
+`GET /api/info` exposes the active storage configuration (without secrets):
 
 ```json
 "storage": { "type": "SharedJsonFile", "persistent": true, "shared": true, "location": "/repo/data/todos.json" }
 ```
 
-`type` je `InMemory`, `JsonFile` (jedna instance) nebo `SharedJsonFile`. Instance se stejným `location` a `shared: true`
-vidí stejná data.
+`type` is `InMemory`, `JsonFile` (single instance), or `SharedJsonFile`. Instances with the same `location` and
+`shared: true` observe the same data.
 
-### Chování při startu a ukázková data (Seeding)
+### Startup behavior and seeding
 
-Při startu aplikace bez existujícího souboru se vkládají čtyři ukázkové úkoly (pokud je `Todo:SeedSampleData` zapnuto). Pokud soubor s perzistovanými úkoly existuje, data ze souboru mají přednost a ukázková data se přepíší obsahem souboru.
+When the application starts without an existing persistence file, four sample tasks are seeded if
+`Todo:SeedSampleData` is enabled. When a persisted file already exists, loaded tasks take precedence and
+sample data is discarded.
 
-Ukázková data lze vypnout nastavením:
+Disable sample seeding via configuration or environment variable:
 
 ```jsonc
 // appsettings.json
 "Todo": { "SeedSampleData": false }
 ```
 
-nebo proměnnou prostředí `Todo__SeedSampleData=false`.
+or `Todo__SeedSampleData=false`.
 
-## Spuštění
+## Running
 
 ```bash
 dotnet run --project src/UAI.ZeroVP.API
 ```
 
-API naslouchá na `http://localhost:5258`. Kořen `/` přesměruje na Swagger UI
-(nebo na seznam úkolů, pokud je Swagger vypnutý).
+The API listens on `http://localhost:5258`. `/` redirects to Swagger UI (or `/api/todos` when Swagger is disabled).
+No port is hardcoded in application code; URLs are controlled entirely by configuration
+(see [Multiple instances on localhost](#multiple-instances-on-localhost)).
 
-Port žádná část kódu nepředepisuje – určuje ho konfigurace (viz [Více instancí na localhostu](#více-instancí-na-localhostu)).
+## Endpoints
 
-## Endpointy
-
-| Metoda | Cesta | Popis |
+| Method | Path | Description |
 |---|---|---|
-| `GET` | `/api/todos` | Seznam úkolů; volitelné filtry `?isCompleted=true\|false` a `?userId=anna` |
-| `GET` | `/api/todos/overdue` | Nedokončené úkoly s termínem před aktuálním UTC časem; volitelné `?asOfUtc=2026-11-18T10:00:00Z` (ISO 8601 s povinným offsetem `Z` nebo `±HH:MM`, jinak `400`; `+` v URL zapisujte jako `%2B`, nezakódované `+` se dekóduje na mezeru a vede na `400`) a `?userId=anna`; řazení podle termínu vzestupně a priority sestupně |
-| `GET` | `/api/todos/{id}` | Detail úkolu |
-| `POST` | `/api/todos` | Založení úkolu → `201 Created` + hlavička `Location`; duplicitní ID → `409 ProblemDetails` |
-| `POST` | `/api/todos/repeat` | Creates a weekly sequence of the same task (`repeatCount` + 1 tasks, seven days apart) → `201 Created` + list of tasks, see [docs/weekly-recurring-todos.md](docs/weekly-recurring-todos.md); duplicitní ID → `409 ProblemDetails` |
-| `PUT` | `/api/todos/{id}` | Úplná aktualizace úkolu včetně volitelného `dueAtUtc` (vynechané nebo `null` termín smaže, zadaná hodnota vyžaduje explicitní offset `Z` nebo `±HH:MM`); vyžaduje `version` (optimistická souběžnost, viz níže) → jinak `400`/`409` |
-| `POST` | `/api/todos/{id}/complete` | Označení úkolu za dokončený (optimistická souběžnost, viz níže) |
-| `DELETE` | `/api/todos/{id}` | Smazání úkolu → `204 No Content` |
-| `GET` | `/api/info` | Identita instance (`instanceId`, `urls`, `port`), použité úložiště (`storage`), hostname, prostředí, doba běhu, počet úkolů |
-| `GET` | `/health` | Kontrola zdraví – u zapnuté JSON perzistence ověřuje zápis do jejího adresáře; použije ji `healthcheck` v docker-compose.yml |
-| `GET` | `/swagger` | Interaktivní dokumentace Swagger UI |
-| `GET` | `/openapi/v1.json` | Popis API ve formátu OpenAPI |
+| `GET` | `/api/todos` | List tasks; optional filters `?isCompleted=true\|false` and `?userId=anna` |
+| `GET` | `/api/todos/overdue` | Incomplete tasks due before current UTC time; optional `?asOfUtc=2026-11-18T10:00:00Z` (ISO 8601 with explicit offset `Z` or `±HH:MM`, otherwise `400`; encode `+` as `%2B` in URLs because unencoded `+` decodes as space and returns `400`) and `?userId=anna`; ordered by due date ascending, then priority descending |
+| `GET` | `/api/todos/{id}` | Get task by ID |
+| `POST` | `/api/todos` | Create task -> `201 Created` + `Location` header; duplicate ID -> `409 ProblemDetails` |
+| `POST` | `/api/todos/repeat` | Create a weekly sequence of tasks (`repeatCount` + 1 items, 7 days apart) -> `201 Created` + task list, see [docs/weekly-recurring-todos.md](docs/weekly-recurring-todos.md); duplicate ID -> `409 ProblemDetails` |
+| `PUT` | `/api/todos/{id}` | Full update including optional `dueAtUtc` (omitted or `null` clears due date; non-null requires explicit offset `Z` or `±HH:MM`); requires `version` (optimistic concurrency) -> `400`/`409` on validation/conflict |
+| `POST` | `/api/todos/{id}/complete` | Mark task completed (idempotent if already completed; enforces optimistic concurrency on open tasks) |
+| `DELETE` | `/api/todos/{id}` | Delete task -> `204 No Content` |
+| `GET` | `/api/info` | Instance identity (`instanceId`, `urls`, `port`), active `storage`, machine name, environment, uptime, task count |
+| `GET` | `/health` | Health probe - verifies write capability in the persistence directory when JSON persistence is enabled; used by `docker-compose.yml` |
+| `GET` | `/swagger` | Interactive Swagger UI |
+| `GET` | `/openapi/v1.json` | Machine-readable OpenAPI 3.1 document |
 
-Chybové odpovědi mají jednotný tvar `ProblemDetails` (RFC 9457).
-Připravené požadavky k odzkoušení jsou v souboru `src/UAI.ZeroVP.API/UAI.ZeroVP.API.http`.
+Error responses use `ProblemDetails` (RFC 9457). Sample requests are included in `src/UAI.ZeroVP.API/UAI.ZeroVP.API.http`.
 
-## Více instancí na localhostu
+## Multiple instances on localhost
 
-Vedle sebe může běžet několik instancí API. Každá musí mít **vlastní port**, dá se rozlišit
-podle **ID instance**, zapisuje do **vlastního log souboru** a všechny **sdílejí jedno úložiště dat**:
-úkol vytvořený přes jednu instanci je hned vidět přes kteroukoli jinou
-(viz [Sdílené úložiště](#sdílené-úložiště-více-instancí-jedna-databáze)).
+Multiple API instances can run side by side. Each instance gets its **own port**, a distinct **instance ID**,
+its **own log file**, and shares **one JSON storage file** so tasks created on one instance are immediately visible
+everywhere else (see [Shared storage](#shared-storage)).
 
-### Spuštění skriptem
+### Running with helper scripts
 
 ```bash
-# Linux / macOS / Git Bash: 3 instance na portech 5258, 5259, 5260
+# Linux / macOS / Git Bash: 3 instances on ports 5258, 5259, 5260
 bash scripts/run-instances.sh 3 5258
 ```
 
 ```powershell
-# Windows (PowerShell): totéž
+# Windows (PowerShell): equivalent
 powershell -ExecutionPolicy Bypass -File scripts/run-instances.ps1 -Count 3 -BasePort 5258
 ```
 
-Skript projekt jednou sestaví, spustí `N` procesů na po sobě jdoucích portech a ukončíte je všechny
-pomocí Ctrl+C. Každé instanci nastaví port (`--urls`), ID `api-1`, `api-2`, … (`Instance__Id`) a vlastní
-log soubor (`FileLogging__IncludeInstanceId=true`). Všechny instance dostanou stejný soubor s daty
-(`JsonPersistence__Shared=true`, `JsonPersistence__FilePath`). Volitelné parametry:
+The script builds the project once, launches `N` processes on consecutive ports, and terminates all of them on Ctrl+C.
+Each instance receives `--urls`, an instance ID `api-1`, `api-2`, ... (`Instance__Id`), its own log file
+(`FileLogging__IncludeInstanceId=true`), and the shared data path (`JsonPersistence__Shared=true`, `JsonPersistence__FilePath`).
 
-| Nastavení | `run-instances.sh` | `run-instances.ps1` | Výchozí |
+| Setting | `run-instances.sh` | `run-instances.ps1` | Default |
 |---|---|---|---|
-| Počet instancí | 1. argument | `-Count` | `3` |
-| Port první instance | 2. argument | `-BasePort` | `5258` |
-| Předpona ID instance | `ID_PREFIX=node` | `-IdPrefix node` | `api` |
-| Prostředí | `ASPNETCORE_ENVIRONMENT=Production` | `-EnvironmentName Production` | `Development` |
-| Soubor s daty (sdílený) | `DATA_FILE=/cesta/todos.json` | `-DataFile` | `<repo>/data/todos.json` |
-| Bez sestavení | `NO_BUILD=1` | `-NoBuild` | sestaví se |
+| Instance count | 1st argument | `-Count` | `3` |
+| First port | 2nd argument | `-BasePort` | `5258` |
+| Instance ID prefix | `ID_PREFIX=node` | `-IdPrefix node` | `api` |
+| Environment | `ASPNETCORE_ENVIRONMENT=Production` | `-EnvironmentName Production` | `Development` |
+| Shared data file | `DATA_FILE=/path/todos.json` | `-DataFile` | `<repo>/data/todos.json` |
+| Skip build | `NO_BUILD=1` | `-NoBuild` | builds first |
 
-### Ruční spuštění
+### Running manually
 
-Port se předává přepínačem `--urls` (nebo proměnnou `ASPNETCORE_URLS`, nebo klíčem `urls` v konfiguraci).
-Každou instanci spusťte v samostatném terminálu:
-
-```bash
-dotnet run --project src/UAI.ZeroVP.API --no-launch-profile --urls http://localhost:5258
-dotnet run --project src/UAI.ZeroVP.API --no-launch-profile --urls http://localhost:5259
-```
-
-Přepínač `--no-launch-profile` vynechá `launchSettings.json`, který by jinak nastavil prostředí
-`Development`. Druhou instanci spouštějte až po dokončení sestavení první, jinak se obě sestavení
-potkají na stejných souborech (skript sestaví jednou a spouští už hotové binárky).
-
-Při ručním spuštění nastavte každé instanci vlastní ID a log soubor (jinak píšou obě do téhož) a všem
-**stejný sdílený soubor s daty** (jinak by každá pracovala se svými daty):
+Pass the port via `--urls` (or `ASPNETCORE_URLS` / `urls`) in separate terminals. Start the second instance only after
+the first build finishes, and pass distinct instance IDs and log settings alongside the **same shared data file**:
 
 ```bash
 export JsonPersistence__Enabled=true JsonPersistence__Shared=true
-export JsonPersistence__FilePath=/absolutni/cesta/data/todos.json
+export JsonPersistence__FilePath=/absolute/path/data/todos.json
 
 Instance__Id=api-1 FileLogging__IncludeInstanceId=true \
   dotnet run --project src/UAI.ZeroVP.API --no-launch-profile --urls http://localhost:5258
@@ -244,78 +236,71 @@ Instance__Id=api-2 FileLogging__IncludeInstanceId=true \
   dotnet run --project src/UAI.ZeroVP.API --no-launch-profile --urls http://localhost:5259
 ```
 
-Port `0` (`--urls http://127.0.0.1:0`) nechá výběr volného portu na systému; skutečný port pak ukazuje
-`/api/info` a řádek `Now listening on` v konzoli.
+Using port `0` (`--urls http://127.0.0.1:0`) lets the OS pick a free port; the assigned port appears in `/api/info` and
+the console `ApplicationStarted` event.
 
-### Jak instance rozeznat
+### Identifying instances
 
-1. **`GET /api/info`** – každá instance vrací vlastní `instanceId`, `urls` (adresy, na kterých opravdu
-   naslouchá), `port` a `storage` (použité úložiště). Původní pole (`machineName`, `environment`, `version`,
-   `utcNow`, `uptime`, `todoCount`) zůstávají beze změny.
+1. **`GET /api/info`** returns `instanceId`, `urls`, `port`, `storage`, `machineName`, `environment`, `version`,
+   `utcNow`, `uptime`, and `todoCount`:
 
    ```bash
    curl http://localhost:5258/api/info   # "instanceId": "api-1", "port": 5258, "storage": {...}
-   curl http://localhost:5259/api/info   # "instanceId": "api-2", "port": 5259, stejné "storage.location"
+   curl http://localhost:5259/api/info   # "instanceId": "api-2", "port": 5259, same "storage.location"
    ```
 
-2. **Log soubory** – `src/UAI.ZeroVP.API/logs/zerovp-api-1-yyyyMMdd.log`, `zerovp-api-2-yyyyMMdd.log`, …
-3. **Konzole** – událost `ApplicationStarted` uvádí adresu, na které instance naslouchá.
+2. **Log files** - `src/UAI.ZeroVP.API/logs/zerovp-api-1-yyyyMMdd.log`, `zerovp-api-2-yyyyMMdd.log`, ...
+3. **Console** - `ApplicationStarted` logs the bound listening URLs.
 
-### Vyzkoušení sdílení dat
+### Verifying shared data
 
 ```bash
-# vytvoření úkolu přes instanci 1 …
-curl -X POST http://localhost:5258/api/todos -H "Content-Type: application/json" -d '{"title":"Z první instance"}'
-# … a jeho přečtení přes instanci 2
+# Create task via instance 1 ...
+curl -X POST http://localhost:5258/api/todos -H "Content-Type: application/json" -d '{"title":"From the first instance"}'
+# ... and read it via instance 2
 curl http://localhost:5259/api/todos
 ```
 
-### ID instance a port – nastavení
+### Instance ID and port settings
 
-| Co | Jak se nastaví | Výchozí hodnota |
+| Setting | Configured via | Default |
 |---|---|---|
-| Port / adresa | `--urls`, `ASPNETCORE_URLS`, klíč `urls` (dále `ASPNETCORE_HTTP_PORTS`, `Kestrel:Endpoints`) | `http://localhost:5258` při `dotnet run` s `launchSettings.json`, jinak výchozí port Kestrelu `5000` |
-| ID instance | `Instance__Id` (v `appsettings.json` `Instance:Id`) | `{MachineName}-{port}`, např. `PC-5258` (při portu `0` místo portu ID procesu) |
-| ID instance v názvu log souboru | `FileLogging__IncludeInstanceId=true` | `false` – název je jako dřív, `zerovp-yyyyMMdd.log` |
+| Port / address | `--urls`, `ASPNETCORE_URLS`, `urls` (`ASPNETCORE_HTTP_PORTS`, `Kestrel:Endpoints`) | `http://localhost:5258` with `launchSettings.json`, otherwise Kestrel default `5000` |
+| Instance ID | `Instance__Id` (`Instance:Id` in `appsettings.json`) | `{MachineName}-{port}` (uses process ID if port is `0`) |
+| Instance ID in log filename | `FileLogging__IncludeInstanceId=true` | `false` (`zerovp-yyyyMMdd.log`) |
 
-Zapnutá volba změní název na `zerovp-{instanceId}-yyyyMMdd.log`. Znaky nevhodné do názvu souboru
-(lomítka, dvojtečky, mezery) se v ID nahradí podtržítkem. Retence (`RetainedFileCount`) maže jen soubory
-**vlastní instance**, logy ostatních instancí ve stejné složce nechá být.
+When enabled, log filenames become `zerovp-{instanceId}-yyyyMMdd.log`. Characters invalid in filenames are sanitized to
+`_`. Log retention (`RetainedFileCount`) removes old files belonging only to the **same instance**.
 
-Jedna instance s výchozím nastavením se chová přesně jako dřív: stejný port, stejný název logu.
+## Logging
 
-## Logování
-
-Aplikace zapisuje do trvalého logu start a zastavení, každý HTTP požadavek a chyby – vždy s časem,
-identifikací události, výsledkem a případným popisem chyby. Záznamy jsou JSON Lines v denních souborech
-`logs/zerovp-yyyyMMdd.log` (při souběžném běhu více instancí `zerovp-{instanceId}-yyyyMMdd.log`,
-viz [Více instancí na localhostu](#více-instancí-na-localhostu)). Podrobnosti, katalog událostí a příklady jsou v [docs/logging.md](docs/logging.md).
-Vlastnosti logů zapisují konečné hodnoty `float` jako JSON čísla a `DateTimeOffset` jako řetězce ISO 8601.
+The application writes structured JSON Lines logs for lifecycle events (`ApplicationStarting` / `Stopped` / `Failed`),
+HTTP requests, and errors to daily files `logs/zerovp-yyyyMMdd.log` (or `zerovp-{instanceId}-yyyyMMdd.log` when
+`FileLogging__IncludeInstanceId=true`; see [Multiple instances on localhost](#multiple-instances-on-localhost)).
+Full schema, event catalog, and examples are in [docs/logging.md](docs/logging.md).
+Log properties write finite `float` values as JSON numbers and `DateTimeOffset` values as ISO 8601 strings.
 
 ## MCP server (read-only, local development only)
 
-The API can expose the ToDo queries to MCP clients (MCP Inspector, GitHub Copilot, Gemini) at `/mcp`
+The API can expose ToDo queries to MCP clients (MCP Inspector, GitHub Copilot, Gemini) at `/mcp`
 with two read-only tools, `list_todos` and `get_todo`. They use the existing `ITodoRepository`; the REST API is unchanged.
 
 **The endpoint has no authentication and is not safe to expose publicly.** It is served only when
 `Mcp:Enabled` is `true`: `appsettings.Development.json` turns it on and `appsettings.json` keeps it
 off by default. `docker-compose.yml` runs the `api` service with `ASPNETCORE_ENVIRONMENT=Development`,
 so it sets `Mcp__Enabled=false` explicitly for that service - without it, every replica behind nginx
-would expose `/mcp` on the published gateway port. Tools, manual testing with MCP Inspector and client
-configuration: [docs/mcp.md](docs/mcp.md).
+would expose `/mcp` on the published gateway port. Tools, manual testing with MCP Inspector, and client
+configuration are in [docs/mcp.md](docs/mcp.md).
 
 ## Swagger
 
-Dokument OpenAPI generuje vestavěná knihovna .NET 10 (`Microsoft.AspNetCore.OpenApi`)
-a vystavuje ho na `/openapi/v1.json`. Balíček `Swashbuckle.AspNetCore.SwaggerUI`
-nad ním přidává jen interaktivní uživatelské rozhraní na `/swagger` – druhý generátor
-dokumentu se tedy nepoužívá.
+The OpenAPI document is generated by .NET 10 built-in OpenAPI support (`Microsoft.AspNetCore.OpenApi`)
+and exposed at `/openapi/v1.json`. `Swashbuckle.AspNetCore.SwaggerUI` serves only the interactive UI at
+`/swagger` - no second document generator is used.
 
-Popisy operací a vlastností ve Swaggeru pocházejí z XML komentářů v kódu;
-proto mají všechny tři projekty zapnuté `<GenerateDocumentationFile>`.
-
-Swagger je zapnutý v prostředí Development a vypnutý v Production.
-Přepnout ho lze nastavením nebo proměnnou prostředí:
+Operation and schema descriptions come from XML documentation comments (`<GenerateDocumentationFile>` is
+enabled in all three source projects). Swagger is enabled in `Development` and disabled in `Production`,
+controllable via config or environment variable:
 
 ```jsonc
 // appsettings.json
@@ -323,239 +308,201 @@ Přepnout ho lze nastavením nebo proměnnou prostředí:
 ```
 
 ```bash
-# například při spuštění kontejneru
 ASPNETCORE_ENVIRONMENT=Production Swagger__Enabled=true dotnet UAI.ZeroVP.API.dll
 ```
 
-### Co OpenAPI dokumentace obsahuje
+### What the OpenAPI documentation covers
 
-U každého endpointu popisuje dokument cestu a HTTP metodu, vstupní parametry
-s datovými typy (v cestě, v query řetězci i v těle požadavku) a všechny
-odpovědi s JSON schématem:
-
-| Kód | Význam | Schéma odpovědi | Kde |
+| Status | Meaning | Response schema | Where |
 |---|---|---|---|
-| `200` / `201` / `204` | úspěch | `TodoItemDto`, seznam `TodoItemDto`, `InstanceInfoDto`, nebo bez těla u `204` | podle endpointu |
-| `400` | neplatný vstup (validace těla včetně chybějící/neplatné `version`, špatná hodnota filtru `isCompleted`, nebo `asOfUtc`/`dueAtUtc`/`firstDueAtUtc` bez offsetu či v neplatném formátu) | `ValidationProblemDetails` | `POST`, `PUT`, `GET /api/todos`, `GET /api/todos/overdue`, `POST /api/todos/repeat` |
-| `404` | úkol se zadaným `id` neexistuje | `ProblemDetails` | endpointy s `{id}` |
-| `409` | konflikt stavu: uložená verze úkolu (optimistická souběžnost, viz níže) se liší od verze v požadavku, nebo při zakládání již existuje úkol se stejným ID | `ProblemDetails` | `PUT`, `POST /api/todos/{id}/complete`, `POST /api/todos`, `POST /api/todos/repeat` |
-| `500` | neočekávaná chyba serveru | `ProblemDetails` | všechny endpointy |
+| `200` / `201` / `204` | success | `TodoItemDto`, array of `TodoItemDto`, `InstanceInfoDto`, or empty body (`204`) | per endpoint |
+| `400` | invalid input (body validation, missing/invalid `version`, invalid `isCompleted`, missing offset or bad format in `asOfUtc`/`dueAtUtc`/`firstDueAtUtc`) | `ValidationProblemDetails` | `POST`, `PUT`, `GET /api/todos`, `GET /api/todos/overdue`, `POST /api/todos/repeat` |
+| `404` | task with `id` does not exist | `ProblemDetails` | endpoints taking `{id}` |
+| `409` | state conflict: stored `version` differs from requested version (optimistic concurrency) or duplicate task ID on create | `ProblemDetails` | `PUT`, `POST /api/todos/{id}/complete`, `POST /api/todos`, `POST /api/todos/repeat` |
+| `500` | unhandled server error | `ProblemDetails` | all endpoints |
 
-Priorita úkolu se v požadavcích i odpovědích posílá jako řetězec
-(`Low`, `Normal`, `High`). Schémata mají ukázkové hodnoty, které Swagger UI
-předvyplní v **Example Value** a při **Try it out**.
+`priority` is serialized as a string (`Low`, `Normal`, `High`). OpenAPI schemas carry example values used by
+Swagger UI.
 
-Úkol může mít volitelný `userId` (libovolný řetězec do 200 znaků, např. jméno nebo e-mail).
-Zatím slouží jen jako štítek a neověřuje se; počítá se s ním pro pozdější přihlašování.
-Filtr `?userId=` porovnává hodnotu bez ohledu na velikost písmen; prázdná hodnota
-`?userId=` nevrátí žádný úkol. `PUT` je úplná aktualizace: vynechané nebo prázdné
-`userId` úkol od uživatele odhlásí (nastaví se na `null`) a vynechané nebo `null` `dueAtUtc` smaže termín splnění (zadané `dueAtUtc` i `firstDueAtUtc` v `POST /api/todos/repeat` vyžadují explicitní offset `Z` nebo `±HH:MM` a normalizují se do UTC). Pro zachování stávajícího
-přiřazení nebo termínu je potřeba v těle požadavku poslat jeho aktuální hodnotu znovu.
+A task can carry an optional `userId` (any string up to 200 characters, e.g., username or email) as a future
+authentication placeholder. Filtering with `?userId=` is case-insensitive; an empty `?userId=` matches no tasks.
+`PUT` performs a full replacement: omitted or empty `userId` clears assignment (`null`), and omitted or `null`
+`dueAtUtc` clears the due date (provided `dueAtUtc` and `firstDueAtUtc` in `POST /api/todos/repeat` require
+an explicit `Z` or `±HH:MM` offset and normalize to UTC).
 
-#### Optimistická souběžnost (`version`)
+#### Optimistic concurrency (`version`)
 
-Každý úkol má číselnou `version`, kterou vrací `TodoItemDto` (nový úkol začíná na `1`
-a při každé úspěšné `PUT`/`complete` se zvýší o jedna). `PUT /api/todos/{id}` v těle
-požadavku vyžaduje pole `version` s hodnotou, kterou klient naposledy přečetl –
-chybějící nebo nekladná hodnota vrátí `400`. `POST /api/todos/{id}/complete` žádné
-tělo nemá, verzi si repozitář ověří sám vůči tomu, co právě přečetl. Pokud mezi
-přečtením a zápisem úkol změnil někdo jiný (soutěží dva souběžné `PUT`/`complete`
-požadavky na stejný úkol), API vrátí `409 Conflict` a nic nezmění – klient si má
-úkol znovu načíst a akci zopakovat s aktuální verzí. Tím se předchází tichému
-"last write wins" přepsání souběžné změny.
+Every task carries a numeric `version` returned by `TodoItemDto` (starts at `1` on creation and increments by `1` on
+every state-changing `PUT`/`complete`). `PUT /api/todos/{id}` requires `version` (`400` if missing or non-positive);
+`POST /api/todos/{id}/complete` reads the current item and compares its version atomically in the repository.
+Concurrent updates from a stale read return `409 Conflict` without modifying data, preventing silent last-write-wins overwrites.
 
-Dokumentaci otevřete takto:
+1. Start the API: `dotnet run --project src/UAI.ZeroVP.API`.
+2. Open interactive docs: `http://localhost:5258/swagger`.
+3. Machine-readable spec (OpenAPI 3.1): `http://localhost:5258/openapi/v1.json`.
 
-1. Spusťte aplikaci: `dotnet run --project src/UAI.ZeroVP.API`.
-2. Interaktivní stránka je na `http://localhost:5258/swagger`.
-3. Strojově čitelný dokument (OpenAPI 3.1) je na `http://localhost:5258/openapi/v1.json`.
-
-Mimo prostředí Development je Swagger ve výchozím stavu vypnutý (viz výše).
-
-### Rychlý test
+### Quick test
 
 ```bash
 curl http://localhost:5258/api/todos
 curl -X POST http://localhost:5258/api/todos \
   -H "Content-Type: application/json" \
-  -d '{"title":"Napsat Dockerfile","priority":"High"}'
+  -d '{"title":"Write a Dockerfile","priority":"High"}'
 curl "http://localhost:5258/api/todos?userId=anna"
-curl -X POST http://localhost:5258/api/todos -H "Content-Type: application/json" -d '{"title":"Úkol pro Annu","userId":"anna"}'
+curl -X POST http://localhost:5258/api/todos -H "Content-Type: application/json" -d '{"title":"Task for Anna","userId":"anna"}'
 curl http://localhost:5258/api/info
 ```
 
-## Bezpečnostní skenování
+## Security scanning
 
-Repozitář má automatickou bezpečnostní kontrolu (zranitelné balíčky, statická analýza, detekce secretů). Lokálně ji spustíš příkazem `powershell -ExecutionPolicy Bypass -File scripts/security-scan.ps1`, v GitHub Actions běží jako job `security-scan`. Podrobnosti jsou v [docs/ci-pipeline.md](docs/ci-pipeline.md).
+The repository includes automated security checks (vulnerable packages, static analyzers, secret detection).
+Run locally via `powershell -ExecutionPolicy Bypass -File scripts/security-scan.ps1`; in GitHub Actions this runs
+as the `security-scan` job. Details are in [docs/ci-pipeline.md](docs/ci-pipeline.md).
 
-## Poznámka ke kódování
+## Encoding note
 
-Zdrojové soubory jsou uloženy jako **UTF-8 s BOM**. Bez BOM dekóduje kompilátor C#
-na Windows zdrojový kód systémovou ANSI kódovou stránkou a diakritika v řetězcích
-se rozbije. Pravidlo hlídá `.editorconfig` (`charset = utf-8-bom`).
+C# source files are stored as **UTF-8 with BOM** (`charset = utf-8-bom` in `.editorconfig`) so the Windows C# compiler
+never falls back to system ANSI encoding for non-ASCII literals. Markdown files use UTF-8 without BOM and LF line endings.
 
-### Git blame bez formátovacích commitů
+### Git blame without formatting commits
 
-Hromadné formátovací commity jsou uvedené v `.git-blame-ignore-revs`. GitHub ho používá
-automaticky, lokálně je potřeba jednou nastavit:
+Bulk formatting commits are listed in `.git-blame-ignore-revs`. GitHub ignores them automatically; locally run:
 
 ```bash
 git config blame.ignoreRevsFile .git-blame-ignore-revs
 ```
 
-## Výukové materiály k Dockeru
+## Docker learning materials
 
-Nad touto aplikací jsou postavené tři nezávislé case studies, každá o pěti příkladech.
-Každý příklad má zadání pro studenta a komentované řešení. Náročnost stoupá
-od case study A k case study C.
+Three independent Docker case studies (each containing five exercises with student prompts and commented solutions)
+are built on top of this application, progressing from Case Study A to C on the separate **`case-study`** branch
+(`git switch case-study`):
 
-Materiály nejsou ve větvi `main`, leží na samostatné větvi **`case-study`**
-(`git switch case-study`). Odkazy níže vedou na tuto větev.
-
-| Case study | Úroveň | Téma |
+| Case study | Level | Topic |
 |---|---|---|
-| [A – vrstvení Dockerfile](https://github.com/UAI-VUT-Brno/0VP-26-27Z-StudentsGroup-Team-4/tree/case-study/case-study-a-dockerfile) | začátečníci | jeden Dockerfile, který se postupně zlepšuje: od 1,34 GB k zpevněnému image za 352 MB |
-| [B – nástroje a workflow](https://github.com/UAI-VUT-Brno/0VP-26-27Z-StudentsGroup-Team-4/tree/case-study/case-study-b-tooling) | mírně pokročilí | životní cyklus, diagnostika rozbitých kontejnerů, vrstvy, registry |
-| [C – konfigurace aplikace](https://github.com/UAI-VUT-Brno/0VP-26-27Z-StudentsGroup-Team-4/tree/case-study/case-study-c-configuration) | pokročilí | jeden image, mnoho prostředí: proměnné, soubory, priorita zdrojů, tajemství |
+| [A - Dockerfile layering](https://github.com/UAI-VUT-Brno/0VP-26-27Z-StudentsGroup-Team-4/tree/case-study/case-study-a-dockerfile) | Beginner | Progressive Dockerfile optimization from 1.34 GB down to a hardened 352 MB image |
+| [B - Tooling and workflows](https://github.com/UAI-VUT-Brno/0VP-26-27Z-StudentsGroup-Team-4/tree/case-study/case-study-b-tooling) | Intermediate | Container lifecycle, diagnosing broken containers, image layers, registries |
+| [C - Application configuration](https://github.com/UAI-VUT-Brno/0VP-26-27Z-StudentsGroup-Team-4/tree/case-study/case-study-c-configuration) | Advanced | One image across environments: env vars, config files, source precedence, secrets |
 
-Materiály case studies jsou psané **anglicky**; samotná aplikace a tento soubor zůstávají v češtině.
-
-Každá case study končí příkladem s Docker Compose. Všechny tři jsou samostatné –
-lze je probírat v libovolném pořadí nebo jen některý.
-
-### Společné pro všechny case studies
-
-Sestavuje se vždy **z kořene projektu** (na větvi `case-study`), Dockerfile se uvádí přepínačem `-f`:
+Case study materials and repository documentation are written in **English**. Always build from the repository root
+on `case-study` using `-f`:
 
 ```bash
 docker build -f case-study-a-dockerfile/02-multi-stage-build/Dockerfile -t zerovp:a02 .
 ```
 
-Ignorovací soubory jsou uložené vedle jednotlivých Dockerfile jako
-`<jméno Dockerfile>.dockerignore`, protože všechny příklady sdílejí jeden kontext.
-V běžném projektu patří `.dockerignore` do kořene repozitáře.
+Per-example `.dockerignore` files sit alongside their Dockerfiles as `<dockerfile-name>.dockerignore` because all examples
+share one build context (in regular single-Dockerfile projects, `.dockerignore` belongs at the repository root).
 
-## Spuštění v Dockeru (Docker Compose)
+## Running with Docker
 
-Celé cílové nasazení běží v kontejnerech: **několik replik API nad jedním úložištěm**.
-Soubory `Dockerfile`, `.dockerignore`, `docker-compose.yml` a `nginx/default.conf` jsou
-v repozitáři. GitHub Actions kontejnery nesestavují ani netestují, CI běží bez Dockeru.
+The target containerized deployment runs **multiple API replicas sharing one storage volume** behind nginx (`Dockerfile`,
+`.dockerignore`, `docker-compose.yml`, and `nginx/default.conf`). GitHub Actions CI runs without Docker and does not
+build container images.
 
 ```text
-klient ──> gateway (nginx, port 5258) ──> api × N (repliky, port 8080 jen uvnitř sítě)
+client ──> gateway (nginx, port 5258) ──> api x N (replicas, internal port 8080 only)
                                               │
-                                              └──> storage (svazek todo-data, soubor /data/todos.json)
+                                              └──> storage (volume todo-data, file /data/todos.json)
 ```
 
-| Služba | Role |
+| Service | Role |
 |---|---|
-| `storage` | jediné úložiště: pojmenovaný svazek `todo-data` s JSON souborem sdíleným všemi replikami; připraví práva svazku a hlásí se jako `healthy` |
-| `api` | API, škáluje se přepínačem `--scale api=N`; čeká na zdravé `storage`; bez published portu |
-| `gateway` | nginx, jediný vstup na hostiteli (`http://localhost:5258`), rozděluje požadavky mezi všechny repliky; čeká na zdravé `api` |
+| `storage` | Owns the named volume `todo-data` with the shared JSON file; prepares volume permissions and reports `healthy` |
+| `api` | API service scaled via `--scale api=N`; waits for healthy `storage`; exposes no direct host port |
+| `gateway` | nginx reverse proxy and sole host entry point (`http://localhost:5258`), load-balancing across replicas after `api` passes health checks |
 
-Úložištěm je JSON soubor ve [sdíleném režimu](#sdílené-úložiště-více-instancí-jedna-databáze)
-(`JsonPersistence__Shared=true`, `JsonPersistence__FilePath=/data/todos.json`), takže úkol vytvořený
-jednou replikou vidí hned všechny ostatní. Data leží na svazku, a proto přežijí restart i znovuvytvoření
-kontejnerů API.
+Storage uses [shared JSON mode](#shared-storage) (`JsonPersistence__Shared=true`, `JsonPersistence__FilePath=/data/todos.json`),
+so tasks persist across API restarts and container recreations.
 
-### Spuštění a škálování
+### Starting and scaling
 
 ```bash
-# sestavení image a spuštění tří replik API, jednoho úložiště a brány
+# Build image and start 3 API replicas, storage, and nginx gateway
 docker compose up --build -d --scale api=3
 
-# stav (storage, api × 3 a gateway by měly být "healthy")
+# Verify status (storage, api x 3, and gateway should be "healthy")
 docker compose ps
 
-# změna počtu replik za běhu (brána si nové repliky najde sama)
+# Scale dynamically while running (nginx discovers updated replicas automatically)
 docker compose up -d --scale api=5 --no-recreate
 docker compose up -d --scale api=2 --no-recreate
 ```
 
-Port brány na hostiteli lze změnit proměnnou `GATEWAY_PORT` (výchozí `5258`),
-např. `GATEWAY_PORT=8081 docker compose up -d --scale api=3`.
+Override the host gateway port via `GATEWAY_PORT` (default `5258`), e.g. `GATEWAY_PORT=8081 docker compose up -d --scale api=3`.
 
-### Ověření: repliky jsou rozlišitelné
+### Verifying distinct replicas
 
-Každá replika vrací v `GET /api/info` vlastní `instanceId` (jméno kontejneru + port, např. `3f9c1a2b7d10-8080`).
-Opakovaným voláním přes bránu uvidíš různé repliky; hlavička `X-Upstream-Addr` ukazuje adresu repliky,
-která požadavek obsloužila.
+Each replica returns its unique `instanceId` (container hostname + port, e.g., `3f9c1a2b7d10-8080`) in `GET /api/info`,
+and nginx sets `X-Upstream-Addr`:
 
 ```bash
 for i in 1 2 3 4 5 6; do curl -s http://localhost:5258/api/info | grep -o '"instanceId":"[^"]*"'; done
 curl -si http://localhost:5258/api/info | grep -i x-upstream-addr
 ```
 
-Všechny repliky ukazují stejné `storage` (`"type":"SharedJsonFile"`, `"shared":true`, `"location":"/data/todos.json"`).
+All replicas report `"type":"SharedJsonFile"`, `"shared":true`, `"location":"/data/todos.json"`.
 
-### Ověření: data jsou sdílená
+### Verifying shared data
 
 ```bash
-# úkol vytvořený přes bránu (libovolnou replikou) ...
+# Create a task via the gateway (handled by any replica) ...
 curl -X POST http://localhost:5258/api/todos -H "Content-Type: application/json" \
-  -d '{"title":"Úkol z první repliky"}'
+  -d '{"title":"Task from the first replica"}'
 
-# ... vidí každé volání, ať ho obslouží kterákoli replika
-for i in 1 2 3 4 5 6; do curl -s http://localhost:5258/api/todos | grep -c "Úkol z první repliky"; done
+# ... visible through every subsequent request regardless of replica
+for i in 1 2 3 4 5 6; do curl -s http://localhost:5258/api/todos | grep -c "Task from the first replica"; done
 ```
 
-Každý řádek výstupu musí být `1`.
+Each line should print `1`.
 
-### Ověření: data přežijí restart
+### Verifying persistence across restarts
 
 ```bash
-docker compose restart api                              # restart replik
-docker compose up -d --force-recreate --scale api=3 api # znovuvytvoření replik
-curl -s http://localhost:5258/api/todos                 # úkoly jsou pořád tam
+docker compose restart api                              # restart replicas
+docker compose up -d --force-recreate --scale api=3 api # recreate replicas
+curl -s http://localhost:5258/api/todos                 # tasks remain intact
 ```
 
-### Logy
+### Viewing logs
 
-Každá replika běží ve vlastním kontejneru a zapisuje do vlastního souboru
-`/app/logs/zerovp-<instanceId>-yyyyMMdd.log` (`FileLogging__IncludeInstanceId=true`), takže se logy
-replik nemíchají. Konzolový výstup všech replik:
+Each replica writes its own log file `/app/logs/zerovp-<instanceId>-yyyyMMdd.log` (`FileLogging__IncludeInstanceId=true`):
 
 ```bash
-docker compose logs api            # všechny repliky
-docker compose logs -f api         # sledování
-docker compose logs gateway        # přístupový log brány
+docker compose logs api            # all replicas
+docker compose logs -f api         # follow
+docker compose logs gateway        # nginx access log
 ```
 
-### Úklid
+### Cleanup
 
 ```bash
-docker compose down        # zastaví a odstraní kontejnery, DATA ZŮSTANOU na svazku todo-data
-docker compose down -v     # odstraní i svazek = smaže všechna data (při dalším startu se vloží ukázkové úkoly)
+docker compose down        # stop and remove containers; todo-data volume persists
+docker compose down -v     # also remove todo-data volume (next startup seeds sample tasks)
 ```
 
-### Konfigurace
+### Configuration
 
-Nastavení se předává výhradně proměnnými prostředí v `docker-compose.yml`:
+Settings are passed via environment variables in `docker-compose.yml`:
 
-| Proměnná | Význam |
+| Variable | Meaning |
 |---|---|
-| `ASPNETCORE_ENVIRONMENT` | prostředí ASP.NET Core |
-| `Swagger__Enabled` | zapnutí Swagger UI (`http://localhost:5258/swagger`) |
-| `Todo__SeedSampleData` | vložení ukázkových úkolů, když soubor s daty ještě neexistuje (při souběžném startu ho vytvoří jen první replika) |
-| `JsonPersistence__Enabled`, `JsonPersistence__Shared`, `JsonPersistence__FilePath` | sdílené úložiště: jeden soubor na svazku, u všech replik stejná cesta |
-| `FileLogging__Directory`, `FileLogging__IncludeInstanceId` | složka souborových logů a ID repliky v názvu souboru |
-| `Instance__Id` | volitelně pevné ID instance; bez něj je to `{hostname kontejneru}-{port}` |
-| `Mcp__Enabled` | zapnutí nezabezpečeného `/mcp` endpointu; `docker-compose.yml` ho nastavuje na `false` natvrdo, protože `ASPNETCORE_ENVIRONMENT=Development` by jinak zapnul `Mcp:Enabled` z `appsettings.Development.json` – **tento řádek neodstraňujte**, viz [docs/mcp.md](docs/mcp.md#turning-it-on-and-off) |
+| `ASPNETCORE_ENVIRONMENT` | ASP.NET Core hosting environment |
+| `Swagger__Enabled` | Enables Swagger UI (`http://localhost:5258/swagger`) |
+| `Todo__SeedSampleData` | Seeds sample tasks when no data file exists yet (only the first concurrent replica writes them) |
+| `JsonPersistence__Enabled`, `JsonPersistence__Shared`, `JsonPersistence__FilePath` | Shared storage path inside `todo-data`, identical across all replicas |
+| `FileLogging__Directory`, `FileLogging__IncludeInstanceId` | Log folder and per-replica filename suffix |
+| `Instance__Id` | Optional fixed instance ID; defaults to `{container-hostname}-{port}` |
+| `Mcp__Enabled` | Controls the unauthenticated `/mcp` endpoint; explicitly pinned to `false` in `docker-compose.yml` because `ASPNETCORE_ENVIRONMENT=Development` would otherwise enable `Mcp:Enabled` from `appsettings.Development.json` - **do not remove this override**, see [docs/mcp.md](docs/mcp.md#turning-it-on-and-off) |
 
-Aplikace v kontejneru běží pod uživatelem bez práv roota a naslouchá na portu `8080`. Kontrola zdraví volá `/health`
-z malého pomocného nástroje v image (runtime image nemá `curl`).
+Containers run as a non-root user listening on port `8080`. Health checks query `/health` via a built-in helper binary
+because the runtime image does not install `curl`.
 
-### Omezení
+### Limitations
 
-Zámek souboru funguje spolehlivě na lokálním svazku jednoho hostitele (viz
-[sdílené úložiště](#sdílené-úložiště-více-instancí-jedna-databáze)). Bind mount sdílené složky z Windows/macOS
-ani síťový disk (NFS/SMB) na to nepoužívejte; proto je `todo-data` pojmenovaný svazek. Repliky běží na jednom
-stroji; pro nasazení na více strojích je potřeba skutečná databáze.
+File locking works reliably only on a single-host local volume (see [Shared storage](#shared-storage)). Do not use
+Windows/macOS bind-mounted host shares or NFS/SMB; multi-host production deployments require a database.
 
-`docker compose restart api` restartuje **všechny repliky služby `api` najednou** (jsou to kontejnery
-jedné škálované služby, docker compose je rozlišuje jen číslem, ne vlastním jménem) – rolling restart
-po jedné replice tímto příkazem nejde. Po dobu, kdy jsou dole všechny, nginx nemá kam proxovat požadavky
-a dočasně vrací `502 Bad Gateway`, než aspoň jedna replika znovu naběhne a projde health checkem. Pro
-restart bez výpadku restartujte kontejnery jednotlivě přes `docker restart <jméno/ID kontejneru>`
-(zjistíte přes `docker compose ps api`), nebo pro produkční nasazení použijte orchestrátor s podporou
-rolling update (Kubernetes, Docker Swarm apod.).
+`docker compose restart api` restarts **all `api` replicas simultaneously**, so nginx briefly returns `502 Bad Gateway`
+until at least one replica passes its health check again. For zero-downtime restarts, restart containers individually
+(`docker restart <container-name-or-id>`) or use an orchestrator with rolling updates (Kubernetes, Docker Swarm).

@@ -161,10 +161,6 @@ Use the list from Step 1. A file is a **candidate** if it matches a row below.
 | `Dockerfile`, `docker-compose.yml`, `nginx/**`, `scripts/**` | a port, environment variable, service name, command | `README.md` "Running with Docker" / "Multiple instances on localhost" |
 | `.github/workflows/**`, `.gitleaks.toml` | a job, step or trigger | `docs/ci-pipeline.md` |
 
-> Transitional note: until #140 translates README.md to English, match the
-> corresponding legacy Czech headings ("Endpointy", "Logování",
-> "Konfigurace perzistence", "Spuštění v Dockeru", "Více instancí na localhostu") when updating README.md.
-
 Not a public change, whatever the path: anything under `tests/`, method bodies, private
 members, comments, formatting, renames of internal types.
 
@@ -181,8 +177,7 @@ members, comments, formatting, renames of internal types.
 - Edit only the passages that describe the changed item. Do not reformat, reorder or
   rewrite unrelated text. Do not delete documentation of things that still exist.
 - Keep the language and style of the file you edit (repository documentation is
-  standardized in English; if an untouched legacy file is still in Czech prior to
-  translation, match that file's existing language, tables, headings and code-block
+  standardized in English; match the file's existing tables, headings and code-block
   style). Files are UTF-8 **without** BOM, LF line
   endings, no trailing whitespace, exactly one final newline (`.editorconfig`).
 - State only facts visible in the diff or in `stage1.plan`. If an exact value (default,

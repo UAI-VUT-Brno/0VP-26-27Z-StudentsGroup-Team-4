@@ -86,6 +86,9 @@ tests/UAI.ZeroVP.Tests/ xUnit tests                         (references API)
 - **Genuine async I/O & cancellation:** Inside `*Async` methods, never call
   synchronous disk I/O or block on `.Wait()` / `.Result` (open streams with
   `FileOptions.Asynchronous`, use async stream/file APIs and `IAsyncDisposable`).
+  Where crash durability is required on atomic temp-file writes (`flushToDisk`),
+  `PhysicalFileStorage` pairs `FileOptions.Asynchronous` with `FileOptions.WriteThrough`,
+  trading extra write-through flush overhead for durable persistence.
   Never swallow `OperationCanceledException` in a blanket `catch (Exception)` block;
   write `catch (OperationCanceledException) { throw; }` before `catch (Exception)`,
   or use `catch (Exception ex) when (ex is not OperationCanceledException)`.
