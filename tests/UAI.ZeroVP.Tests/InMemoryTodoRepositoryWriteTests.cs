@@ -122,7 +122,7 @@ public class InMemoryTodoRepositoryWriteTests
         });
 
         Assert.Null(call);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => task!);
+        await Assert.ThrowsAsync<TodoAlreadyExistsException>(() => task!);
     }
 
     [Fact]

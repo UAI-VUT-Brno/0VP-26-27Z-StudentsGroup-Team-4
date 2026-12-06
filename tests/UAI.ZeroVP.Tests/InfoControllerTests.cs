@@ -1,11 +1,16 @@
-﻿using Microsoft.AspNetCore.Hosting.Server;
+﻿using System.Net.Http.Json;
+using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using UAI.ZeroVP.API.Controllers;
 using UAI.ZeroVP.API.Instances;
+using UAI.ZeroVP.API.Logging;
 using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.Data.InMemory;
 using UAI.ZeroVP.Data.Persistence;
@@ -196,6 +201,34 @@ public class InfoControllerTests
         };
 
         Assert.Equal(expected, info);
+    }
+
+    [Fact]
+    public async Task DiRegistration_ResolvesSingletonsAndInitializesIdentityAtStartupEvenWhenFileLoggingIsDisabled()
+    {
+        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            builder
+                .DisableJsonPersistence()
+                .ConfigureAppConfiguration((_, configuration) =>
+                    configuration.AddInMemoryCollection(new Dictionary<string, string?>
+                    {
+                        ["FileLogging:Enabled"] = "false"
+                    })));
+
+        using var client = factory.CreateClient();
+        await Task.Delay(40);
+
+        var concrete = factory.Services.GetRequiredService<InstanceIdentity>();
+        var interfaceIdentity = factory.Services.GetRequiredService<IInstanceIdentity>();
+        var lifecycleFirst = factory.Services.GetRequiredService<IApplicationLifecycleLogger>();
+        var lifecycleSecond = factory.Services.GetRequiredService<IApplicationLifecycleLogger>();
+
+        Assert.Same(concrete, interfaceIdentity);
+        Assert.Same(lifecycleFirst, lifecycleSecond);
+
+        var info = await client.GetFromJsonAsync<InstanceInfoDto>("/api/info");
+        Assert.NotNull(info);
+        Assert.True(info.Uptime > TimeSpan.Zero);
     }
 
     /// <summary>Server that only reports the given addresses (like Kestrel after it has started).</summary>

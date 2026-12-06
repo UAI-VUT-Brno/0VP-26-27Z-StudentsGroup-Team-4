@@ -108,12 +108,16 @@ instance se stejným souborem by si data přepisovaly. Pro souběžné instance 
   semafor), přečte aktuální obsah, provede změnu a zapíše ji do dočasného souboru, který **atomicky nahradí**
   `todos.json`. Úkol vytvořený jednou instancí je tedy hned vidět všem ostatním;
 - současné zápisy z více instancí se **serializují**: nic se neztratí, soubor se nepoškodí a nevznikají
-  chyby „soubor je používán jiným procesem“ (zámek se opakuje s krátkou prodlevou, nejdéle
-  `LockTimeoutMilliseconds`, pak operace skončí chybou `TimeoutException`);
+  chyby „soubor je používán jiným procesem“ (zámek se opakuje s krátkou prodlevou jen při přechodném
+  souběhu zámku, nejdéle `LockTimeoutMilliseconds`, pak operace skončí chybou `TimeoutException`;
+  trvalé chyby oprávnění nebo cesty, např. `UnauthorizedAccessException` či `DirectoryNotFoundException`,
+  selžou okamžitě bez čekání);
 - při ukončení se nic neukládá, protože se zapisuje po každé změně;
 - při startu více instancí najednou vytvoří chybějící soubor s ukázkovými daty jen první; ostatní ho najdou hotový;
-- poškozený soubor se zaloguje (`corrupted`), zkopíruje do `todos.json.corrupt-<čas>` a instance začne s prázdným
-  stavem; první další zápis soubor opraví.
+- poškozený soubor se zaloguje (`corrupted`), zkopíruje do `todos.json.corrupt-<sha256>` (podle hashe obsahu,
+  aby více instancí nevytvářelo duplicitní zálohy) a instance začne s prázdným stavem; první další zápis
+  soubor opraví. Pokud se zálohu nepodaří vytvořit, čtení dál vrací prázdný stav, ale měnící zápisy
+  se pozastaví a skončí chybou `IOException` (původní poškozený soubor se nepřepíše).
 
 ```bash
 JsonPersistence__Enabled=true
@@ -167,13 +171,13 @@ Port žádná část kódu nepředepisuje – určuje ho konfigurace (viz [Více
 | `GET` | `/api/todos` | Seznam úkolů; volitelné filtry `?isCompleted=true\|false` a `?userId=anna` |
 | `GET` | `/api/todos/overdue` | Nedokončené úkoly s termínem před aktuálním UTC časem; volitelné `?asOfUtc=2026-11-18T10:00:00Z` (ISO 8601 s povinným offsetem `Z` nebo `±HH:MM`, jinak `400`; `+` v URL zapisujte jako `%2B`, nezakódované `+` se dekóduje na mezeru a vede na `400`) a `?userId=anna`; řazení podle termínu vzestupně a priority sestupně |
 | `GET` | `/api/todos/{id}` | Detail úkolu |
-| `POST` | `/api/todos` | Založení úkolu → `201 Created` + hlavička `Location` |
-| `POST` | `/api/todos/repeat` | Creates a weekly sequence of the same task (`repeatCount` + 1 tasks, seven days apart) → `201 Created` + list of tasks, see [docs/weekly-recurring-todos.md](docs/weekly-recurring-todos.md) |
+| `POST` | `/api/todos` | Založení úkolu → `201 Created` + hlavička `Location`; duplicitní ID → `409 ProblemDetails` |
+| `POST` | `/api/todos/repeat` | Creates a weekly sequence of the same task (`repeatCount` + 1 tasks, seven days apart) → `201 Created` + list of tasks, see [docs/weekly-recurring-todos.md](docs/weekly-recurring-todos.md); duplicitní ID → `409 ProblemDetails` |
 | `PUT` | `/api/todos/{id}` | Úplná aktualizace úkolu včetně volitelného `dueAtUtc` (vynechané nebo `null` termín smaže, zadaná hodnota vyžaduje explicitní offset `Z` nebo `±HH:MM`); vyžaduje `version` (optimistická souběžnost, viz níže) → jinak `400`/`409` |
 | `POST` | `/api/todos/{id}/complete` | Označení úkolu za dokončený (optimistická souběžnost, viz níže) |
 | `DELETE` | `/api/todos/{id}` | Smazání úkolu → `204 No Content` |
 | `GET` | `/api/info` | Identita instance (`instanceId`, `urls`, `port`), použité úložiště (`storage`), hostname, prostředí, doba běhu, počet úkolů |
-| `GET` | `/health` | Kontrola zdraví – použije ji `healthcheck` v docker-compose.yml |
+| `GET` | `/health` | Kontrola zdraví – u zapnuté JSON perzistence ověřuje zápis do jejího adresáře; použije ji `healthcheck` v docker-compose.yml |
 | `GET` | `/swagger` | Interaktivní dokumentace Swagger UI |
 | `GET` | `/openapi/v1.json` | Popis API ve formátu OpenAPI |
 
@@ -334,7 +338,7 @@ odpovědi s JSON schématem:
 | `200` / `201` / `204` | úspěch | `TodoItemDto`, seznam `TodoItemDto`, `InstanceInfoDto`, nebo bez těla u `204` | podle endpointu |
 | `400` | neplatný vstup (validace těla včetně chybějící/neplatné `version`, špatná hodnota filtru `isCompleted`, nebo `asOfUtc`/`dueAtUtc`/`firstDueAtUtc` bez offsetu či v neplatném formátu) | `ValidationProblemDetails` | `POST`, `PUT`, `GET /api/todos`, `GET /api/todos/overdue`, `POST /api/todos/repeat` |
 | `404` | úkol se zadaným `id` neexistuje | `ProblemDetails` | endpointy s `{id}` |
-| `409` | uložená verze úkolu (optimistická souběžnost, viz níže) se liší od verze v požadavku – úkol mezitím změnil někdo jiný | `ProblemDetails` | `PUT`, `POST /api/todos/{id}/complete` |
+| `409` | konflikt stavu: uložená verze úkolu (optimistická souběžnost, viz níže) se liší od verze v požadavku, nebo při zakládání již existuje úkol se stejným ID | `ProblemDetails` | `PUT`, `POST /api/todos/{id}/complete`, `POST /api/todos`, `POST /api/todos/repeat` |
 | `500` | neočekávaná chyba serveru | `ProblemDetails` | všechny endpointy |
 
 Priorita úkolu se v požadavcích i odpovědích posílá jako řetězec
