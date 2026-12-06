@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -26,6 +27,7 @@ namespace UAI.ZeroVP.Data.Persistence;
 public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
 {
     private static readonly byte[] Utf8Bom = [0xEF, 0xBB, 0xBF];
+    private static readonly TimeSpan FailedBackupRetryInterval = TimeSpan.FromSeconds(30);
 
     private readonly string _filePath;
     private readonly string _lockPath;
@@ -37,6 +39,9 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
     private readonly Func<string, FileStream> _openLockFile;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private string? _reportedCorruptionStamp;
+    private string? _failedBackupStamp;
+    private Exception? _lastBackupFailure;
+    private DateTimeOffset _nextBackupRetryAtUtc;
 
     /// <summary>Creates a repository backed by the file specified in <see cref="JsonPersistenceOptions.FilePath"/>.</summary>
     public SharedJsonFileTodoRepository(
@@ -433,13 +438,19 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
         }
         catch (Exception)
         {
-            stamp = $"{exception.LineNumber}:{exception.BytePositionInLine}";
+            stamp = $"{exception.LineNumber}-{exception.BytePositionInLine}";
         }
 
         // Report and back up a corrupted file only once rather than on every read.
         if (_reportedCorruptionStamp == stamp)
         {
             return null;
+        }
+
+        var now = _timeProvider.GetUtcNow();
+        if (_failedBackupStamp == stamp && _lastBackupFailure is not null && now < _nextBackupRetryAtUtc)
+        {
+            return _lastBackupFailure;
         }
 
         var backup = $"{_filePath}.corrupt-{stamp}";
@@ -462,7 +473,8 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
                 }
                 catch (FileNotFoundException)
                 {
-                    throw copyAttemptException;
+                    ExceptionDispatchInfo.Capture(copyAttemptException).Throw();
+                    throw;
                 }
 
                 if (!string.Equals(existingStamp, stamp, StringComparison.Ordinal))
@@ -475,10 +487,18 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
         {
             throw;
         }
-        catch (Exception copyException) when (copyException is IOException or UnauthorizedAccessException)
+        catch (Exception copyException) when (copyException is IOException or UnauthorizedAccessException or NotSupportedException)
         {
+            _logger.LogError(
+                exception,
+                "Shared storage file '{FilePath}' contains corrupted JSON and could not be backed up to '{BackupPath}'. Starting with an empty state; writes are suspended until backup succeeds.",
+                _filePath,
+                backup);
             _logger.LogWarning(copyException, "Could not back up the corrupted file '{FilePath}'.", _filePath);
             _reportedCorruptionStamp = null;
+            _failedBackupStamp = stamp;
+            _lastBackupFailure = copyException;
+            _nextBackupRetryAtUtc = now + FailedBackupRetryInterval;
             return copyException;
         }
 
@@ -490,6 +510,9 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
 
         // Remember the file only after the backup attempt: a failed or cancelled copy must be retried by the next operation.
         _reportedCorruptionStamp = stamp;
+        _failedBackupStamp = null;
+        _lastBackupFailure = null;
+        _nextBackupRetryAtUtc = default;
         return null;
     }
 
@@ -514,5 +537,8 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
             flushToDisk: true,
             cancellationToken).ConfigureAwait(false);
         _reportedCorruptionStamp = null;
+        _failedBackupStamp = null;
+        _lastBackupFailure = null;
+        _nextBackupRetryAtUtc = default;
     }
 }

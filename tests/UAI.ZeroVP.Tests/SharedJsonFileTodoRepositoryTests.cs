@@ -27,7 +27,8 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
         bool seed = false,
         ILogger<SharedJsonFileTodoRepository>? logger = null,
         int lockTimeoutMilliseconds = 10_000,
-        IFileStorage? fileStorage = null) =>
+        IFileStorage? fileStorage = null,
+        TimeProvider? timeProvider = null) =>
         new(
             new JsonPersistenceOptions
             {
@@ -37,7 +38,7 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
                 LockTimeoutMilliseconds = lockTimeoutMilliseconds
             },
             new InMemoryTodoOptions { SeedSampleData = seed },
-            TimeProvider.System,
+            timeProvider ?? TimeProvider.System,
             logger,
             fileStorage);
 
@@ -269,36 +270,18 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
     }
 
     [Fact]
-    public async Task CorruptedFile_WhenBackupFails_PreservesOriginalAndRejectsWrites()
+    public async Task CorruptedFile_WhenBackupFails_LogsOriginalErrorBacksOffAllowsReadsAndRecovers()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
         const string corruptedContent = "<<<not json>>>";
         await File.WriteAllTextAsync(FilePath, corruptedContent);
+        var time = new ManualTimeProvider(new DateTimeOffset(2026, 1, 15, 12, 0, 0, TimeSpan.Zero));
+        var logger = new ListLogger();
         var storage = new RecordingFileStorage
         {
             CopyFailure = new UnauthorizedAccessException("Access denied.")
         };
-        var repository = Create(fileStorage: storage);
-
-        var exception = await Assert.ThrowsAsync<IOException>(() => repository.AddAsync(NewItem("must not be lost")));
-
-        Assert.Contains("writes are suspended", exception.Message);
-        Assert.Equal(corruptedContent, await File.ReadAllTextAsync(FilePath));
-        Assert.Equal(0, storage.WriteCount);
-        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(FilePath)!, "todos.json.corrupt-*"));
-    }
-
-    [Fact]
-    public async Task CorruptedFile_WhenBackupFails_AllowsReadsAsEmptyAndRejectsWrites()
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-        const string corruptedContent = "<<<not json>>>";
-        await File.WriteAllTextAsync(FilePath, corruptedContent);
-        var storage = new RecordingFileStorage
-        {
-            CopyFailure = new UnauthorizedAccessException("Access denied.")
-        };
-        var repository = Create(fileStorage: storage);
+        var repository = Create(logger: logger, fileStorage: storage, timeProvider: time);
 
         Assert.Equal(0, await repository.CountAsync());
         Assert.Empty(await repository.GetAllAsync());
@@ -308,10 +291,20 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
         Assert.Contains("writes are suspended", exception.Message);
         Assert.Equal(corruptedContent, await File.ReadAllTextAsync(FilePath));
         Assert.Equal(0, storage.WriteCount);
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(FilePath)!, "todos.json.corrupt-*"));
+
+        // Repeated reads and failed writes during the backoff interval must not spam logs or copy retries,
+        // and the original JsonException must still be logged once even when backup failed.
+        Assert.Equal(1, storage.CopyCount);
+        var error = Assert.Single(logger.Entries, entry => entry.Level == LogLevel.Error);
+        Assert.IsType<JsonException>(error.Exception);
+        Assert.Single(logger.Entries, entry => entry.Level == LogLevel.Warning);
 
         storage.CopyFailure = null;
+        time.Set(time.GetUtcNow().AddSeconds(31));
         await repository.AddAsync(NewItem("recovered after backup becomes writable"));
 
+        Assert.Equal(2, storage.CopyCount);
         Assert.Equal(1, await repository.CountAsync());
         Assert.Single(Directory.GetFiles(Path.GetDirectoryName(FilePath)!, "todos.json.corrupt-*"));
     }
@@ -661,6 +654,46 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task AcquireFileLock_WhenContentionResolvesOnRetry_Succeeds()
+    {
+        var openAttempts = 0;
+        var lockDirectory = Path.GetDirectoryName(FilePath)!;
+        Directory.CreateDirectory(lockDirectory);
+
+        using var repository = new SharedJsonFileTodoRepository(
+            new JsonPersistenceOptions
+            {
+                Enabled = true,
+                Shared = true,
+                FilePath = FilePath,
+                LockTimeoutMilliseconds = 5_000
+            },
+            new InMemoryTodoOptions { SeedSampleData = false },
+            TimeProvider.System,
+            null,
+            null,
+            lockPath =>
+            {
+                openAttempts++;
+                if (openAttempts == 1)
+                {
+                    throw new IOException("The process cannot access the file.", unchecked((int)0x80070020));
+                }
+
+                return new FileStream(
+                    lockPath,
+                    FileMode.OpenOrCreate,
+                    FileAccess.ReadWrite,
+                    FileShare.None,
+                    bufferSize: 1,
+                    FileOptions.Asynchronous);
+            });
+
+        Assert.Equal(0, await repository.CountAsync());
+        Assert.Equal(2, openAttempts);
+    }
+
+    [Fact]
     public async Task LockIsReleased_AfterEveryOperation_EvenWhenItFails()
     {
         var repository = Create();
@@ -717,9 +750,9 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
     private sealed class ListLogger : ILogger<SharedJsonFileTodoRepository>
     {
         private readonly object _lock = new();
-        private readonly List<(LogLevel Level, string Message)> _entries = new();
+        private readonly List<(LogLevel Level, string Message, Exception? Exception)> _entries = new();
 
-        public IReadOnlyList<(LogLevel Level, string Message)> Entries
+        public IReadOnlyList<(LogLevel Level, string Message, Exception? Exception)> Entries
         {
             get
             {
@@ -743,7 +776,7 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
         {
             lock (_lock)
             {
-                _entries.Add((logLevel, formatter(state, exception)));
+                _entries.Add((logLevel, formatter(state, exception), exception));
             }
         }
     }
