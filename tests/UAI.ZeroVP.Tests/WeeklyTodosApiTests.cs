@@ -5,7 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Mvc.Testing;
 using UAI.ZeroVP.DTO;
-using UAI.ZeroVP.Tests.Logging; // Přidáno pro LogTestHelpers
+using UAI.ZeroVP.Tests.Logging; // Required for LogTestHelpers.
 
 namespace UAI.ZeroVP.Tests;
 

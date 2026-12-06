@@ -9,7 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc.Testing;
 using UAI.ZeroVP.DTO;
-using UAI.ZeroVP.Tests.Logging; // Přidáno pro LogTestHelpers
+using UAI.ZeroVP.Tests.Logging; // Required for LogTestHelpers.
 using Xunit;
 using Xunit.Abstractions;
 
@@ -24,23 +24,23 @@ namespace UAI.ZeroVP.Tests
         private readonly ITestOutputHelper _output;
         private const int MaxResponseTimeMs = 500;
 
-        // Výchozí hodnota 2500 odpovídá původnímu zadání. Lze ji přepsat proměnnou
-        // prostředí PERFORMANCE_CONCURRENT_USERS, např. kdyby to na konkrétním
-        // runneru nestíhalo v limitu 500 ms i po paralelizaci přípravy dat.
+        // The default value of 2500 matches the original requirement. It can be overridden with
+        // the PERFORMANCE_CONCURRENT_USERS environment variable if a specific runner cannot
+        // meet the 500 ms limit even after parallelizing data preparation.
         private static readonly int ConcurrentUsers =
             int.TryParse(Environment.GetEnvironmentVariable("PERFORMANCE_CONCURRENT_USERS"), out var concurrentUsersFromEnv)
                 ? concurrentUsersFromEnv
                 : 2500;
 
-        // Maximální počet souběžných příprav dat (PrepareIdAsync), aby se
-        // nezahltilo úložiště (zejména souborový repozitář) najednou.
+        // Maximum number of concurrent data preparations (PrepareIdAsync) to avoid
+        // overwhelming the storage, especially the file repository.
         private const int MaxConcurrentPreparations = 50;
 
         public FullApiPerformanceTests(WebApplicationFactory<Program> factory, ITestOutputHelper output)
         {
-            // Zápis do souboru přesměrujeme do vlastní dočasné složky, aby testy nepsaly logy
-            // do repozitáře; po testu se smaže. (RedirectLogsTo mění jen cílovou složku
-            // souborového loggeru – logování jako takové je stejné jako v Program.cs.)
+            // Redirect file output to a dedicated temporary directory so tests do not write logs
+            // into the repository; the directory is deleted after the test. (RedirectLogsTo only
+            // changes the file logger's target directory; logging itself matches Program.cs.)
             _factory = factory.WithWebHostBuilder(builder => builder.RedirectLogsTo(_logs.FullPath).DisableJsonPersistence());
             _client = _factory.CreateClient();
 
@@ -49,14 +49,14 @@ namespace UAI.ZeroVP.Tests
 
         public void Dispose()
         {
-            // Nejdřív factory (vyprázdní a zavře soubor s logem), potom složku.
+            // Dispose the factory first (it flushes and closes the log file), then the directory.
             _client.Dispose();
             _factory.Dispose();
             _logs.Dispose();
             GC.SuppressFinalize(this);
         }
 
-        // Všechny endpointy z issue. {id} se při testu nahradí id skutečně vytvořeného úkolu.
+        // All endpoints from the issue. The test replaces {id} with the id of a task it creates.
         public static IEnumerable<object[]> AllEndpoints => new List<object[]>
         {
             new object[] { "GET",    "/api/info" },
@@ -70,7 +70,7 @@ namespace UAI.ZeroVP.Tests
             new object[] { "DELETE", "/api/todos/{id}" },
         };
 
-        // --- 1. TESTY PRO JEDNOHO UŽIVATELE ---
+        // --- 1. SINGLE-USER TESTS ---
 
         [Theory]
         [MemberData(nameof(AllEndpoints))]
@@ -80,7 +80,7 @@ namespace UAI.ZeroVP.Tests
 
             try
             {
-                // Warm-up na vlastním úkolu, aby se nespotřeboval ten měřený (např. u DELETE).
+                // Warm up with a separate task so the measured task is not consumed (for example, by DELETE).
                 var (warmupId, warmupVersion) = await PrepareIdAsync(uriTemplate);
                 using (var warmup = BuildRequest(method, uriTemplate, warmupId, warmupVersion))
                 {
@@ -95,15 +95,15 @@ namespace UAI.ZeroVP.Tests
                 stopwatch.Stop();
 
                 _output.WriteLine("");
-                _output.WriteLine("--- TEST: 1 UŽIVATEL ---");
+                _output.WriteLine("--- TEST: 1 USER ---");
                 _output.WriteLine($"Endpoint:     {method} {uriTemplate}");
-                _output.WriteLine($"Čas odpovědi: {stopwatch.ElapsedMilliseconds} ms");
+                _output.WriteLine($"Response time: {stopwatch.ElapsedMilliseconds} ms");
 
                 LogResult(method, uriTemplate, stopwatch.ElapsedMilliseconds, 1);
 
                 response.EnsureSuccessStatusCode();
                 Assert.True(stopwatch.ElapsedMilliseconds <= MaxResponseTimeMs,
-                    $"Pomalá odpověď: {stopwatch.ElapsedMilliseconds} ms.");
+                    $"Slow response: {stopwatch.ElapsedMilliseconds} ms.");
             }
             finally
             {
@@ -111,7 +111,7 @@ namespace UAI.ZeroVP.Tests
             }
         }
 
-        // --- 2. ZÁTĚŽOVÝ TEST PRO VÍCE UŽIVATELŮ ---
+        // --- 2. MULTI-USER LOAD TEST ---
 
         [Theory]
         [MemberData(nameof(AllEndpoints))]
@@ -128,11 +128,11 @@ namespace UAI.ZeroVP.Tests
                     (await _client.SendAsync(warmup)).Dispose();
                 }
 
-                // Příprava dat MIMO měření: každý uživatel má svůj vlastní úkol
-                // (jinak by např. druhé DELETE na stejné id vrátilo 404).
-                // Paralelizováno přes SemaphoreSlim místo sekvenčního volání -
-                // s vyšším ConcurrentUsers by sekvenční příprava trvala déle
-                // než samotné měřené volání a zbytečně by prodlužovala test.
+                // Prepare data outside the measurement: each user gets a separate task
+                // (otherwise, for example, a second DELETE for the same id would return 404).
+                // Use SemaphoreSlim to prepare data in parallel instead of sequentially; with a
+                // higher ConcurrentUsers value, sequential preparation would take longer than
+                // the measured calls and unnecessarily extend the test.
                 var ids = await PrepareIdsAsync(uriTemplate, ConcurrentUsers);
 
                 var tasks = new List<Task<long>>();
@@ -160,16 +160,16 @@ namespace UAI.ZeroVP.Tests
                 var minTime = results.Min();
 
                 _output.WriteLine("");
-                _output.WriteLine($"--- ZÁTĚŽOVÝ TEST: {ConcurrentUsers} UŽIVATELŮ ---");
+                _output.WriteLine($"--- LOAD TEST: {ConcurrentUsers} USERS ---");
                 _output.WriteLine($"Endpoint:     {method} {uriTemplate}");
-                _output.WriteLine($"Celkový čas:  {overallStopwatch.ElapsedMilliseconds} ms (zpracování všech dotazů)");
-                _output.WriteLine($"Nejrychlejší: {minTime} ms");
-                _output.WriteLine($"Průměr:       {avgTime:F1} ms");
+                _output.WriteLine($"Total time:   {overallStopwatch.ElapsedMilliseconds} ms (all requests processed)");
+                _output.WriteLine($"Fastest:      {minTime} ms");
+                _output.WriteLine($"Average:      {avgTime:F1} ms");
 
                 LogResult($"{method} (Max)", uriTemplate, maxTime, ConcurrentUsers);
 
                 Assert.True(maxTime <= MaxResponseTimeMs,
-                    $"API při zátěži selhalo. Nejdelší request trval: {maxTime} ms");
+                    $"The API failed under load. The longest request took: {maxTime} ms");
             }
             finally
             {
@@ -177,11 +177,11 @@ namespace UAI.ZeroVP.Tests
             }
         }
 
-        // --- POMOCNÉ METODY ---
+        // --- HELPER METHODS ---
 
-        // Vytvoří úkol a vrátí jeho id a verzi, pokud je endpoint potřebuje. Jinak vrátí null.
-        // Verze je potřeba pro PUT: UpdateTodoItemRequest.Version je povinné pole pro optimistickou
-        // souběžnost (architecture.md §4.1, 0VP-T4-F13), bez něj by server vracel 400.
+        // Create a task and return its id and version if the endpoint needs them; otherwise, return null.
+        // PUT requires the version: UpdateTodoItemRequest.Version is mandatory for optimistic
+        // concurrency (architecture.md §4.1, 0VP-T4-F13), and the server returns 400 without it.
         private async Task<(string? Id, int? Version)> PrepareIdAsync(string uriTemplate)
         {
             if (!uriTemplate.Contains("{id}"))
@@ -194,9 +194,8 @@ namespace UAI.ZeroVP.Tests
             return (ReadId(json), ReadVersion(json));
         }
 
-        // Paralelně připraví 'count' úkolů (nebo vrátí 'count' prázdných dvojic, pokud endpoint
-        // žádné id nepotřebuje) a omezí počet souběžných požadavků semaforem, aby
-        // se úložiště nezahltilo najednou.
+        // Prepare 'count' tasks in parallel (or return 'count' empty pairs if the endpoint does
+        // not need an id) and use a semaphore to limit concurrent requests and avoid overwhelming storage.
         private async Task<List<(string? Id, int? Version)>> PrepareIdsAsync(string uriTemplate, int count)
         {
             using var semaphore = new SemaphoreSlim(MaxConcurrentPreparations);
@@ -229,8 +228,8 @@ namespace UAI.ZeroVP.Tests
             var uri = id is null ? uriTemplate : uriTemplate.Replace("{id}", id);
             var request = new HttpRequestMessage(new HttpMethod(method), uri);
 
-            // Tělo potřebuje POST /api/todos (vytvoření), POST /api/todos/repeat
-            // (hromadné vytvoření) a PUT (úprava).
+            // A request body is needed for POST /api/todos (create), POST /api/todos/repeat
+            // (create multiple tasks), and PUT (update).
             if (method == "POST" && uriTemplate == "/api/todos")
                 request.Content = JsonContent.Create(CreateBody());
             else if (method == "POST" && uriTemplate == "/api/todos/repeat")
@@ -244,14 +243,14 @@ namespace UAI.ZeroVP.Tests
         private static CreateTodoItemRequest CreateBody() => new()
         {
             Title = "Perf test",
-            Description = "Úkol vytvořený výkonnostním testem.",
+            Description = "Task created by the performance test.",
             Priority = TodoPriority.Normal
         };
 
         private static CreateWeeklyTodoItemsRequest CreateWeeklyBody() => new()
         {
-            Title = "Perf test (opakování)",
-            Description = "Úkoly vytvořené výkonnostním testem přes /api/todos/repeat.",
+            Title = "Perf test (repeat)",
+            Description = "Tasks created by the performance test through /api/todos/repeat.",
             Priority = TodoPriority.Normal,
             FirstDueAtUtc = DateTimeOffset.UtcNow.AddDays(1),
             RepeatCount = 1
@@ -259,14 +258,14 @@ namespace UAI.ZeroVP.Tests
 
         private static UpdateTodoItemRequest UpdateBody(int version) => new()
         {
-            Title = "Perf test (upraveno)",
-            Description = "Úkol upravený výkonnostním testem.",
+            Title = "Perf test (updated)",
+            Description = "Task updated by the performance test.",
             Priority = TodoPriority.High,
             IsCompleted = false,
             Version = version
         };
 
-        // Odpověď API posílá enum jako string, proto se čte přes JsonDocument, ne přes TodoItemDto.
+        // The API returns enums as strings, so read the response with JsonDocument rather than TodoItemDto.
         private static string ReadId(string json)
         {
             using var doc = JsonDocument.Parse(json);
@@ -290,8 +289,8 @@ namespace UAI.ZeroVP.Tests
                 .ToHashSet();
         }
 
-        // Smaže úkoly, které test vytvořil. Bez toho by se mezi testy (sdílený hostitel)
-        // seznam úkolů zvětšoval a další testy by měřily jiná data.
+        // Delete tasks created by the test. Otherwise, the task list would grow between tests
+        // (the host is shared), and later tests would measure different data.
         private async Task CleanupAsync(HashSet<string> baseline)
         {
             var current = await GetAllIdsAsync();
@@ -304,7 +303,7 @@ namespace UAI.ZeroVP.Tests
         private void LogResult(string method, string uri, long elapsedMs, int users)
         {
             string statusIcon = elapsedMs <= MaxResponseTimeMs ? "🟢 PASS" : "🔴 FAIL";
-            string userText = users == 1 ? "1 uživatel " : $"{users} uživatelů";
+            string userText = users == 1 ? "1 user " : $"{users} users";
 
             _output.WriteLine($"[{statusIcon}] {method,-12} | {uri,-28} | {elapsedMs,4} ms | {userText}");
         }

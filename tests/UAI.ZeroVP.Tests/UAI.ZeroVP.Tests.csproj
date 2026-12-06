@@ -17,7 +17,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Testy sestavují malý webový hostitel a volají middleware, potřebují ASP.NET Core. -->
+    <!-- Tests build a small web host and invoke middleware, so they require ASP.NET Core. -->
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 

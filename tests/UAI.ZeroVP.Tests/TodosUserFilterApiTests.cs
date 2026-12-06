@@ -4,7 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Mvc.Testing;
 using UAI.ZeroVP.DTO;
-using UAI.ZeroVP.Tests.Logging; // Přidáno pro LogTestHelpers
+using UAI.ZeroVP.Tests.Logging; // Required for LogTestHelpers.
 
 namespace UAI.ZeroVP.Tests;
 
@@ -28,14 +28,14 @@ public class TodosUserFilterApiTests : IClassFixture<WebApplicationFactory<Progr
 
     public TodosUserFilterApiTests(WebApplicationFactory<Program> factory)
     {
-        // Logy tohoto testu jdou do vlastní dočasné složky, která se po testu smaže.
+        // This test's logs go to a dedicated temporary directory, which is deleted after the test.
         _factory = factory.WithWebHostBuilder(builder => builder.RedirectLogsTo(_logs.FullPath).DisableJsonPersistence());
         _client = _factory.CreateClient();
     }
 
     public void Dispose()
     {
-        // Nejdřív factory (vyprázdní a zavře soubor s logem), potom složku.
+        // Dispose the factory first (it flushes and closes the log file), then the directory.
         _client.Dispose();
         _factory.Dispose();
         _logs.Dispose();

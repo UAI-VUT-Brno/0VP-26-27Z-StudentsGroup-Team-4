@@ -8,7 +8,7 @@ using UAI.ZeroVP.API.Logging;
 
 namespace UAI.ZeroVP.Tests.Logging;
 
-/// <summary>Middleware logující HTTP požadavky – volané přímo nad <see cref="DefaultHttpContext"/>.</summary>
+/// <summary>Middleware that logs HTTP requests, invoked directly with <see cref="DefaultHttpContext"/>.</summary>
 public sealed class RequestLoggingMiddlewareTests
 {
     [Fact]

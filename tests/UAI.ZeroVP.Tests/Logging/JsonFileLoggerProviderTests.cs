@@ -5,7 +5,7 @@ using UAI.ZeroVP.API.Logging;
 
 namespace UAI.ZeroVP.Tests.Logging;
 
-/// <summary>Zápis záznamů do souboru: pole, formát, rolování, retence, odolnost.</summary>
+/// <summary>Writes log entries to a file: fields, format, rotation, retention, and resilience.</summary>
 public sealed class JsonFileLoggerProviderTests
 {
     [Fact]
@@ -15,28 +15,28 @@ public sealed class JsonFileLoggerProviderTests
         var id = Guid.NewGuid();
 
         harness.CreateLogger("Test.Category")
-            .LogInformation(LogEvents.TodoCreated, "Vytvořen úkol {TodoId} ({Title}).", id, "Napsat Dockerfile");
+            .LogInformation(LogEvents.TodoCreated, "Created task {TodoId} ({Title}).", id, "Write Dockerfile");
 
         var entry = Assert.Single(harness.Flush());
 
-        // datum a čas
+        // Date and time.
         var timestamp = entry.Str("timestamp")!;
         Assert.Matches(@"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$", timestamp);
         var parsed = DateTimeOffset.Parse(timestamp, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal);
         Assert.InRange((DateTimeOffset.UtcNow - parsed).Duration(), TimeSpan.Zero, TimeSpan.FromMinutes(1));
 
-        // identifikace události, výsledek, chyba
+        // Event identity, result, and error.
         Assert.Equal("Information", entry.Str("level"));
         Assert.Equal(3000, entry.Id());
         Assert.Equal("TodoCreated", entry.Str("event"));
         Assert.Equal("Success", entry.Str("result"));
         Assert.Equal(JsonValueKind.Null, entry.GetProperty("error").ValueKind);
 
-        // zpráva a doplňující údaje
-        Assert.Equal($"Vytvořen úkol {id} (Napsat Dockerfile).", entry.Str("message"));
+        // Message and additional properties.
+        Assert.Equal($"Created task {id} (Write Dockerfile).", entry.Str("message"));
         Assert.Equal("Test.Category", entry.Str("category"));
         Assert.Equal(id.ToString(), entry.Props().GetProperty("TodoId").GetString());
-        Assert.Equal("Napsat Dockerfile", entry.Props().GetProperty("Title").GetString());
+        Assert.Equal("Write Dockerfile", entry.Props().GetProperty("Title").GetString());
     }
 
     [Fact]
@@ -44,10 +44,10 @@ public sealed class JsonFileLoggerProviderTests
     {
         using var harness = new LogHarness();
 
-        harness.CreateLogger("T").LogInformation("Příliš žluťoučký kůň");
+        harness.CreateLogger("T").LogInformation("A café crème brûlée");
         harness.Flush();
 
-        Assert.Contains("Příliš žluťoučký kůň", harness.RawText);
+        Assert.Contains("A café crème brûlée", harness.RawText);
         Assert.DoesNotContain("\\u", harness.RawText);
     }
 
@@ -56,7 +56,7 @@ public sealed class JsonFileLoggerProviderTests
     {
         using var harness = new LogHarness();
 
-        harness.CreateLogger("T").LogInformation("bez identifikátoru");
+        harness.CreateLogger("T").LogInformation("without an identifier");
 
         var entry = Assert.Single(harness.Flush());
         Assert.Equal(0, entry.Id());
@@ -72,7 +72,7 @@ public sealed class JsonFileLoggerProviderTests
     {
         using var harness = new LogHarness();
 
-        harness.CreateLogger("T").Log(level, "zpráva");
+        harness.CreateLogger("T").Log(level, "message");
 
         var entry = Assert.Single(harness.Flush());
         Assert.Equal(expectedResult, entry.Str("result"));
@@ -92,7 +92,7 @@ public sealed class JsonFileLoggerProviderTests
             exception = caught;
         }
 
-        harness.CreateLogger("T").LogError(LogEvents.RequestFailed, exception, "Selhalo");
+        harness.CreateLogger("T").LogError(LogEvents.RequestFailed, exception, "Failed");
 
         var entry = Assert.Single(harness.Flush());
         Assert.Equal("Failure", entry.Str("result"));
@@ -106,12 +106,12 @@ public sealed class JsonFileLoggerProviderTests
     {
         using var harness = new LogHarness();
 
-        harness.CreateLogger("T").LogWarning("Zrušeno {Result} {Error}", "Cancelled", "Klient odešel");
+        harness.CreateLogger("T").LogWarning("Cancelled {Result} {Error}", "Cancelled", "Client disconnected");
 
         var entry = Assert.Single(harness.Flush());
         Assert.Equal("Cancelled", entry.Str("result"));
-        Assert.Equal("Klient odešel", entry.Str("error"));
-        Assert.False(entry.TryGetProperty("properties", out _), "Result a Error se nemají opakovat v properties.");
+        Assert.Equal("Client disconnected", entry.Str("error"));
+        Assert.False(entry.TryGetProperty("properties", out _), "Result and Error must not be repeated in properties.");
     }
 
     [Fact]
@@ -122,7 +122,7 @@ public sealed class JsonFileLoggerProviderTests
 
         harness.CreateLogger("T").LogInformation("Cesta {Path}", malicious);
 
-        var entry = Assert.Single(harness.Flush()); // jeden záznam = jeden řádek
+        var entry = Assert.Single(harness.Flush()); // One entry equals one line.
         Assert.Equal(malicious, entry.Props().GetProperty("Path").GetString());
         Assert.NotEqual(9999, entry.Id());
     }
@@ -135,7 +135,7 @@ public sealed class JsonFileLoggerProviderTests
 
         for (var i = 0; i < 500; i++)
         {
-            logger.LogInformation("Záznam {N}", i);
+            logger.LogInformation("Log entry {N}", i);
         }
 
         var entries = harness.Flush();
@@ -172,9 +172,9 @@ public sealed class JsonFileLoggerProviderTests
         using var harness = new LogHarness();
         var logger = harness.CreateLogger("T");
 
-        Parallel.For(0, 1600, i => logger.LogInformation(LogEvents.RequestCompleted, "Záznam {N}", i));
+        Parallel.For(0, 1600, i => logger.LogInformation(LogEvents.RequestCompleted, "Log entry {N}", i));
 
-        var entries = harness.Flush(); // ReadEntries by při poškozeném řádku vyhodil JsonException
+        var entries = harness.Flush(); // ReadEntries would throw JsonException if a line were malformed.
 
         Assert.Equal(1600, entries.Count);
         Assert.Equal(1600, entries.Select(entry => entry.Props().GetProperty("N").GetInt32()).Distinct().Count());
@@ -188,11 +188,11 @@ public sealed class JsonFileLoggerProviderTests
         var logger = harness.CreateLogger("T");
         var day1 = Path.Combine(harness.Dir, "zerovp-20261007.log");
 
-        logger.LogInformation("první");
+        logger.LogInformation("first");
         await LogFiles.WaitUntilAsync(() => File.Exists(day1) && LogFiles.ReadLines(day1).Length == 1);
 
         clock.Set(new DateTimeOffset(2026, 10, 8, 0, 1, 0, TimeSpan.Zero));
-        logger.LogInformation("druhý");
+        logger.LogInformation("second");
         harness.Flush();
 
         var names = Directory.GetFiles(harness.Dir).Select(file => Path.GetFileName(file)!).OrderBy(name => name).ToArray();
@@ -213,7 +213,7 @@ public sealed class JsonFileLoggerProviderTests
             File.WriteAllText(Path.Combine(harness.Dir, $"zerovp-{day}.log"), "{}\n");
         }
 
-        File.WriteAllText(Path.Combine(harness.Dir, "other.log"), "cizí soubor");
+        File.WriteAllText(Path.Combine(harness.Dir, "other.log"), "foreign file");
 
         harness.CreateLogger("T").LogInformation("dnes");
         harness.Flush();
@@ -227,13 +227,13 @@ public sealed class JsonFileLoggerProviderTests
     {
         using var temp = new TempDir();
         var blocker = Path.Combine(temp.FullPath, "blocker");
-        File.WriteAllText(blocker, "soubor místo složky");
+        File.WriteAllText(blocker, "file instead of a directory");
         var options = new FileLoggingOptions { Directory = Path.Combine(blocker, "logs") };
 
         var exception = Record.Exception(() =>
         {
             using var provider = new JsonFileLoggerProvider(options, temp.FullPath);
-            provider.CreateLogger("T").LogInformation("nejde zapsat");
+            provider.CreateLogger("T").LogInformation("cannot write");
         });
 
         Assert.Null(exception);

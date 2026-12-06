@@ -295,10 +295,10 @@ public class TodosControllerUpdateTests
     }
 
     /// <summary>
-    /// Obal nad skutečným repozitářem, který pozastaví <see cref="GetByIdAsync"/> hned po přečtení -
-    /// dokud test nezavolá <see cref="ReleaseRead"/> - aby šlo deterministicky (bez spoléhání na
-    /// náhodné časování vláken) reprodukovat přesně to okno mezi čtením a zápisem, kde dřív mohlo
-    /// dojít k tichému přepsání souběžné změny (0VP-T4-F13).
+    /// A wrapper around the real repository that pauses <see cref="GetByIdAsync"/> immediately after
+    /// reading until the test calls <see cref="ReleaseRead"/>. This deterministically reproduces
+    /// (without relying on thread timing) the exact window between read and write where a concurrent
+    /// change could previously be silently overwritten (0VP-T4-F13).
     /// </summary>
     private sealed class ReadGateRepository : ITodoRepository
     {
@@ -343,7 +343,7 @@ public class TodosControllerUpdateTests
             _inner.CountAsync(cancellationToken);
     }
 
-    /// <summary>Repozitar, ktery ukol najde, ale ulozeni selze (jako by ho mezitim nekdo smazal).</summary>
+    /// <summary>A repository that finds a task but fails to save it, as if it had been deleted in the meantime.</summary>
     private sealed class VanishingRepository : ITodoRepository
     {
         private readonly TodoItem _item;
