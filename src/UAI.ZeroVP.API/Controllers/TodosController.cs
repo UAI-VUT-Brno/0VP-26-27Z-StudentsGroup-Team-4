@@ -5,6 +5,7 @@ using UAI.ZeroVP.API.Logging;
 using UAI.ZeroVP.API.Mapping;
 using UAI.ZeroVP.API.ModelBinding;
 using UAI.ZeroVP.Data.Abstractions;
+using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.DTO;
 
 namespace UAI.ZeroVP.API.Controllers;
@@ -87,9 +88,11 @@ public sealed class TodosController : ControllerBase
     /// <summary>Creates a new task.</summary>
     /// <response code="201">The task was created; the <c>Location</c> header points to the new resource.</response>
     /// <response code="400">The input data failed validation.</response>
+    /// <response code="409">A task with the generated identifier already exists.</response>
     [HttpPost]
     [ProducesResponseType(typeof(TodoItemDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<TodoItemDto>> Create(
         [FromBody] CreateTodoItemRequest request,
         CancellationToken cancellationToken)
@@ -101,7 +104,15 @@ public sealed class TodosController : ControllerBase
         }
 
         var entity = request.ToEntity(_timeProvider.GetUtcNow());
-        var created = await _repository.AddAsync(entity, cancellationToken);
+        TodoItem created;
+        try
+        {
+            created = await _repository.AddAsync(entity, cancellationToken);
+        }
+        catch (TodoAlreadyExistsException exception)
+        {
+            return ConflictDuplicateTodo(exception.TodoId);
+        }
 
         _logger.LogInformation(LogEvents.TodoCreated, "Created task {TodoId} ({Title}).", created.Id, LogSanitizer.ForLog(created.Title));
 
@@ -126,9 +137,11 @@ public sealed class TodosController : ControllerBase
     /// The task fields, the first due date or the repeat count (1-52) did not pass validation.
     /// No task is created.
     /// </response>
+    /// <response code="409">A task identifier in the requested batch already exists.</response>
     [HttpPost("repeat")]
     [ProducesResponseType(typeof(IReadOnlyList<TodoItemDto>), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<IReadOnlyList<TodoItemDto>>> CreateWeekly(
         [FromBody] CreateWeeklyTodoItemsRequest request,
         CancellationToken cancellationToken)
@@ -140,7 +153,15 @@ public sealed class TodosController : ControllerBase
         }
 
         var entities = request.ToEntities(_timeProvider.GetUtcNow());
-        var created = await _repository.AddRangeAsync(entities, cancellationToken);
+        IReadOnlyList<TodoItem> created;
+        try
+        {
+            created = await _repository.AddRangeAsync(entities, cancellationToken);
+        }
+        catch (TodoAlreadyExistsException exception)
+        {
+            return ConflictDuplicateTodo(exception.TodoId);
+        }
 
         if (created.Count > 0)
         {
@@ -300,4 +321,10 @@ public sealed class TodosController : ControllerBase
         statusCode: StatusCodes.Status409Conflict,
         title: "Concurrent modification",
         detail: $"Task '{id}' was changed by someone else. Reload it and retry with the current version.");
+
+    /// <summary>Uniform 409 ProblemDetails response when a task identifier already exists.</summary>
+    private ObjectResult ConflictDuplicateTodo(Guid id) => Problem(
+        statusCode: StatusCodes.Status409Conflict,
+        title: "Task already exists",
+        detail: $"Task '{id}' already exists.");
 }

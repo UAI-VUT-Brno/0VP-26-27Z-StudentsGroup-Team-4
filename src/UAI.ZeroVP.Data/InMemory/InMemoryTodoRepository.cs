@@ -122,7 +122,7 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
             if (!_items.TryAdd(stored.Id, stored))
             {
                 return Task.FromException<TodoItem>(
-                    new InvalidOperationException($"A task with id {stored.Id} already exists."));
+                    new TodoAlreadyExistsException(stored.Id));
             }
         }
 
@@ -189,7 +189,7 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
                 if (_items.ContainsKey(item.Id) || !seenIds.Add(item.Id))
                 {
                     return Task.FromException<IReadOnlyList<TodoItem>>(
-                        new InvalidOperationException($"A task with id {item.Id} already exists."));
+                        new TodoAlreadyExistsException(item.Id));
                 }
             }
 
