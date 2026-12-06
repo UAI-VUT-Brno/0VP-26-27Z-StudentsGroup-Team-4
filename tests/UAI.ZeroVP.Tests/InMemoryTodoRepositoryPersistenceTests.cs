@@ -30,7 +30,34 @@ public sealed class InMemoryTodoRepositoryPersistenceTests
         Assert.Equal(4, await repository.CountAsync());
         Assert.Contains(logger.Entries, entry =>
             entry.Level == LogLevel.Information && entry.Message.Contains("was not found"));
-        Assert.True(storage.Files.ContainsKey(path));
+        var persisted = JsonSerializer.Deserialize<TodoItem[]>(storage.Files[path], TodoJson.Options);
+        Assert.NotNull(persisted);
+        Assert.Equal(4, persisted!.Length);
+    }
+
+    [Fact]
+    public async Task LoadAsync_WhenDirectoryDoesNotExist_WithoutSeedData_SavesEmptyArray()
+    {
+        const string path = "missing-dir/todos.json";
+        var storage = new AsyncBackupFileStorage(path, "[123]")
+        {
+            ReadFailure = new DirectoryNotFoundException("Directory not found.")
+        };
+        var logger = new RecordingLogger<InMemoryTodoRepository>();
+        var repository = new InMemoryTodoRepository(
+            new InMemoryTodoOptions { SeedSampleData = false },
+            TimeProvider.System,
+            storage,
+            new JsonPersistenceOptions { Enabled = true, FilePath = path },
+            logger);
+
+        await repository.LoadAsync();
+        await repository.SaveAsync();
+
+        Assert.Equal(0, await repository.CountAsync());
+        var persisted = JsonSerializer.Deserialize<TodoItem[]>(storage.Files[path], TodoJson.Options);
+        Assert.NotNull(persisted);
+        Assert.Empty(persisted!);
     }
 
     [Fact]
