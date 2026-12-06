@@ -77,8 +77,8 @@ builder.Services.AddOpenApi(options =>
             {
                 new JsonObject
                 {
-                    ["title"] = "Napsat Dockerfile",
-                    ["description"] = "Připravit Dockerfile pro ToDo API.",
+                    ["title"] = "Write Dockerfile",
+                    ["description"] = "Prepare a Dockerfile for the ToDo API.",
                     ["priority"] = "High",
                     ["userId"] = "anna"
                 }
@@ -90,8 +90,8 @@ builder.Services.AddOpenApi(options =>
             {
                 new JsonObject
                 {
-                    ["title"] = "Napsat Dockerfile",
-                    ["description"] = "Připravit Dockerfile pro ToDo API.",
+                    ["title"] = "Write Dockerfile",
+                    ["description"] = "Prepare a Dockerfile for the ToDo API.",
                     ["priority"] = "Normal",
                     ["isCompleted"] = false,
                     ["userId"] = "anna",
@@ -120,8 +120,8 @@ builder.Services.AddOpenApi(options =>
                 new JsonObject
                 {
                     ["id"] = "3fa85f64-5717-4562-b3fc-2c963f66afa6",
-                    ["title"] = "Napsat Dockerfile",
-                    ["description"] = "Připravit Dockerfile pro ToDo API.",
+                    ["title"] = "Write Dockerfile",
+                    ["description"] = "Prepare a Dockerfile for the ToDo API.",
                     ["priority"] = "High",
                     ["isCompleted"] = false,
                     ["createdAtUtc"] = "2026-10-07T08:18:26+00:00",

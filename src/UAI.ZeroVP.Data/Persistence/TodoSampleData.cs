@@ -9,10 +9,10 @@ internal static class TodoSampleData
     /// <summary>Creates sample tasks relative to the specified timestamp.</summary>
     internal static IReadOnlyList<TodoItem> Create(DateTimeOffset now) =>
     [
-        Item("Připravit ukázkové API", "Tři projekty: DTO, Data, API.", TodoPriority.High, isCompleted: true, now.AddDays(-2), "anna"),
-        Item("Napsat Dockerfile", "Vícefázový build nad SDK a runtime image.", TodoPriority.High, isCompleted: false, now.AddDays(-1), "anna"),
-        Item("Vyzkoušet docker compose", "Spustit API ve dvou replikách.", TodoPriority.Normal, isCompleted: false, now.AddHours(-3), "petr"),
-        Item("Uklidit nepoužité image", "docker image prune", TodoPriority.Low, isCompleted: false, now.AddMinutes(-30), "petr")
+        Item("Prepare sample API", "Three projects: DTO, Data, and API.", TodoPriority.High, isCompleted: true, now.AddDays(-2), "anna"),
+        Item("Write Dockerfile", "Build a multi-stage image with the SDK and runtime images.", TodoPriority.High, isCompleted: false, now.AddDays(-1), "anna"),
+        Item("Try Docker Compose", "Run the API with two replicas.", TodoPriority.Normal, isCompleted: false, now.AddHours(-3), "petr"),
+        Item("Remove unused images", "docker image prune", TodoPriority.Low, isCompleted: false, now.AddMinutes(-30), "petr")
     ];
 
     private static TodoItem Item(string title, string description, TodoPriority priority, bool isCompleted, DateTimeOffset createdAtUtc, string? userId) =>

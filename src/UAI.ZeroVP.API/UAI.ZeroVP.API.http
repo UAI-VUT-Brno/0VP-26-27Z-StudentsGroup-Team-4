@@ -1,54 +1,54 @@
 @UAI.ZeroVP.API_HostAddress = http://localhost:5258
 
-### Popis API ve formátu OpenAPI (Swagger UI ho čte z této adresy)
+### OpenAPI description (Swagger UI reads it from this address)
 GET {{UAI.ZeroVP.API_HostAddress}}/openapi/v1.json
 Accept: application/json
 
-### Informace o běžící instanci (v Dockeru ukáže hostname kontejneru)
+### Information about the running instance (Docker shows the container hostname)
 GET {{UAI.ZeroVP.API_HostAddress}}/api/info
 Accept: application/json
 
-### Kontrola zdraví – tento endpoint volá i HEALTHCHECK v Dockerfile
+### Health check - this endpoint is also called by the HEALTHCHECK in the Dockerfile
 GET {{UAI.ZeroVP.API_HostAddress}}/health
 
-### Všechny úkoly
+### All tasks
 GET {{UAI.ZeroVP.API_HostAddress}}/api/todos
 Accept: application/json
 
-### Jen nedokončené úkoly
+### Incomplete tasks only
 GET {{UAI.ZeroVP.API_HostAddress}}/api/todos?isCompleted=false
 Accept: application/json
 
-### Jen úkoly uživatele anna ("My Tasks"); userId se ořezává, takže funguje i s mezerami kolem
+### Tasks for user anna only ("My Tasks"); userId is trimmed, so surrounding spaces are allowed
 GET {{UAI.ZeroVP.API_HostAddress}}/api/todos?userId=anna
 Accept: application/json
 
-### Úkoly po termínu k určenému okamžiku, jen pro uživatele anna
+### Tasks overdue as of the specified time, for user anna only
 GET {{UAI.ZeroVP.API_HostAddress}}/api/todos/overdue?asOfUtc=2026-11-18T10:00:00Z&userId=anna
 Accept: application/json
 
-### Nový úkol
+### Create a task
 POST {{UAI.ZeroVP.API_HostAddress}}/api/todos
 Content-Type: application/json
 
 {
-  "title": "Vyzkoušet docker build",
-  "description": "Postavit image z vícefázového Dockerfile.",
+  "title": "Try Docker build",
+  "description": "Build an image from a multi-stage Dockerfile.",
   "priority": "High"
 }
 
-### Nový úkol s vlastníkem (userId); vynechání znamená bez vlastníka
+### Create a task with an owner (userId); omitting it leaves the task unassigned
 POST {{UAI.ZeroVP.API_HostAddress}}/api/todos
 Content-Type: application/json
 
 {
-  "title": "Napsat týdenní report",
-  "description": "Shrnutí uplynulého týdne pro tým.",
+  "title": "Write a weekly report",
+  "description": "Summary of the past week for the team.",
   "priority": "Normal",
   "userId": "anna"
 }
 
-### Neplatný vstup – vrátí 400 s ValidationProblemDetails
+### Invalid input - returns 400 with ValidationProblemDetails
 POST {{UAI.ZeroVP.API_HostAddress}}/api/todos
 Content-Type: application/json
 
@@ -89,6 +89,6 @@ Content-Type: application/json
   "repeatCount": 3
 }
 
-### Neexistující úkol – vrátí 404 s ProblemDetails
+### Task not found - returns 404 with ProblemDetails
 GET {{UAI.ZeroVP.API_HostAddress}}/api/todos/00000000-0000-0000-0000-000000000000
 Accept: application/json
