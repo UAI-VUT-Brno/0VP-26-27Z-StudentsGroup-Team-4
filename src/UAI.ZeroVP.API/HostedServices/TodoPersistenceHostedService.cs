@@ -10,10 +10,11 @@ namespace UAI.ZeroVP.API.HostedServices;
 /// to initialize the task repository from file and save tasks before process termination.
 /// <para>
 /// Shutdown performs a single final flush in <see cref="StopAsync"/> after the server has drained
-/// in-flight requests, bounded by an independent persistence timeout (5 seconds by default, leaving
-/// margin before the default 10-second container stop grace period) so an expired host shutdown
-/// token does not abort saving. Shutdown flushing is skipped when persistence is disabled or
-/// handled immediately per write (<c>SharedJsonFile</c>).
+/// in-flight requests, bounded by an independent persistence timeout (5 seconds by default, shorter
+/// than a typical 10-second container stop grace period; configure <c>stop_grace_period</c> in
+/// Compose if shutdown steps need more time) so an expired host shutdown token does not abort
+/// saving. Shutdown flushing is skipped when persistence is disabled or handled immediately per
+/// write (<c>SharedJsonFile</c>).
 /// </para>
 /// </summary>
 public sealed class TodoPersistenceHostedService : IHostedLifecycleService
