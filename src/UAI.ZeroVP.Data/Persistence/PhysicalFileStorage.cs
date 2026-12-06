@@ -21,6 +21,7 @@ public sealed class PhysicalFileStorage : IFileStorage
     {
     }
 
+    // Test seam for unit tests; DI resolves the public parameterless constructor.
     internal PhysicalFileStorage(
         Action<string> deleteFile,
         Func<Stream, Stream, CancellationToken, Task>? copyStreamsAsync = null)
@@ -52,12 +53,16 @@ public sealed class PhysicalFileStorage : IFileStorage
     /// <summary>
     /// Atomically replaces <paramref name="path"/> with <paramref name="content"/> (UTF-8 without BOM).
     /// <para>
-    /// The content is written to a temporary file in the same directory and moved over the target with
-    /// <see cref="File.Move(string, string, bool)"/>. The stream uses <see cref="FileOptions.Asynchronous"/>
-    /// and, when requested, <see cref="FileOptions.WriteThrough"/> (<c>FILE_FLAG_WRITE_THROUGH</c> on Windows,
-    /// <c>O_SYNC</c> on Unix) so disk writes do not require a separate blocking flush call. On Unix, .NET
-    /// still emulates async file I/O on the thread pool, and write-through per write has different
-    /// device-cache guarantees than an explicit <c>fsync</c>/<c>FlushFileBuffers</c>.
+    /// The content is written to a unique temporary file in the same directory and moved over the target with
+    /// <see cref="File.Move(string, string, bool)"/>: concurrent writers do not clobber each other (last move wins),
+    /// readers and crash recovery see either the complete old file or the complete new file, and any failed or
+    /// cancelled write leaves the target untouched and removes its temporary file in <c>finally</c>.
+    /// </para>
+    /// <para>
+    /// The stream uses <see cref="FileOptions.Asynchronous"/> and, when requested, <see cref="FileOptions.WriteThrough"/>
+    /// (<c>FILE_FLAG_WRITE_THROUGH</c> on Windows, <c>O_SYNC</c> on Unix) so disk writes do not require a separate
+    /// blocking flush call. On Unix, .NET still emulates async file I/O on the thread pool, and write-through per
+    /// write has different device-cache guarantees than an explicit <c>fsync</c>/<c>FlushFileBuffers</c>.
     /// </para>
     /// </summary>
     public Task WriteAllTextAsync(string path, string content, CancellationToken cancellationToken = default) =>

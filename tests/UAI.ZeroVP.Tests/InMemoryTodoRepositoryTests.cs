@@ -60,4 +60,29 @@ public class InMemoryTodoRepositoryTests
 
         Assert.False(deleted);
     }
+
+    [Fact]
+    public async Task ReadAndDeleteOperations_WhenPreCancelled_ReturnCanceledTasks()
+    {
+        var repository = CreateEmptyRepository();
+        using var cancellationSource = new CancellationTokenSource();
+        await cancellationSource.CancelAsync();
+
+        var getAllTask = repository.GetAllAsync(cancellationToken: cancellationSource.Token);
+        var getOverdueTask = repository.GetOverdueAsync(DateTimeOffset.UtcNow, cancellationToken: cancellationSource.Token);
+        var getByIdTask = repository.GetByIdAsync(Guid.NewGuid(), cancellationSource.Token);
+        var deleteTask = repository.DeleteAsync(Guid.NewGuid(), cancellationSource.Token);
+        var countTask = repository.CountAsync(cancellationSource.Token);
+
+        Assert.True(getAllTask.IsCanceled);
+        Assert.True(getOverdueTask.IsCanceled);
+        Assert.True(getByIdTask.IsCanceled);
+        Assert.True(deleteTask.IsCanceled);
+        Assert.True(countTask.IsCanceled);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => getAllTask);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => getOverdueTask);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => getByIdTask);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => deleteTask);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => countTask);
+    }
 }

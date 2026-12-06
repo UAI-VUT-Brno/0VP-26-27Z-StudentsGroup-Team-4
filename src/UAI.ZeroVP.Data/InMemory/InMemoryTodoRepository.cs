@@ -15,6 +15,11 @@ namespace UAI.ZeroVP.Data.InMemory;
 /// <summary>
 /// Process-local in-memory task repository with optional JSON file persistence.
 /// </summary>
+/// <remarks>
+/// In-memory CRUD operations intentionally return already-completed, faulted, or canceled <see cref="Task"/>
+/// instances directly (without wrapping synchronous dictionary work in <c>Task.Run</c>) to avoid
+/// unnecessary thread-pool scheduling overhead.
+/// </remarks>
 public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
 {
     private readonly ConcurrentDictionary<Guid, TodoItem> _items = new();
