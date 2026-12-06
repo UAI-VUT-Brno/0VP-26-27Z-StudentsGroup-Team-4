@@ -1,6 +1,7 @@
 ﻿using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Microsoft.OpenApi;
+using UAI.ZeroVP.API.HealthChecks;
 using UAI.ZeroVP.API.HostedServices;
 using UAI.ZeroVP.API.Instances;
 using UAI.ZeroVP.API.Logging;
@@ -45,7 +46,8 @@ builder.Services.AddInMemoryTodoData(
 
 builder.Services.AddHostedService<TodoPersistenceHostedService>();
 
-builder.Services.AddHealthChecks();
+builder.Services.AddHealthChecks()
+    .AddCheck<JsonPersistenceDirectoryHealthCheck>("json-persistence-directory");
 
 // Read-only MCP server (tools list_todos and get_todo). The endpoint is mapped below only when Mcp:Enabled=true.
 // Local development only: it has no authentication, see docs/mcp.md.
