@@ -3,106 +3,185 @@ using UAI.ZeroVP.API.HostedServices;
 using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.Data.InMemory;
 using UAI.ZeroVP.Data.Persistence;
+using UAI.ZeroVP.Tests.Helpers;
 
 namespace UAI.ZeroVP.Tests;
 
 public sealed class TodoPersistenceHostedServiceTests
 {
+    private const string VirtualDataFile = "virtual/todos.json";
+
     [Fact]
     public async Task StopAsync_WhenSaveExceedsShutdownTimeout_LogsWarningAndCompletesWithoutThrowing()
     {
-        var tempDirectory = Path.Combine(Path.GetTempPath(), $"zerovp-hosted-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(tempDirectory);
+        var storage = new FakeFileStorage(TimeSpan.FromSeconds(10));
+        using var repository = new InMemoryTodoRepository(
+            new InMemoryTodoOptions { SeedSampleData = false },
+            TimeProvider.System,
+            storage,
+            new JsonPersistenceOptions { Enabled = true, FilePath = VirtualDataFile });
 
-        try
+        await repository.AddAsync(new TodoItem
         {
-            var dataFile = Path.Combine(tempDirectory, "todos.json");
-            var storage = new DelayedSaveFileStorage(TimeSpan.FromSeconds(10));
-            using var repository = new InMemoryTodoRepository(
-                new InMemoryTodoOptions { SeedSampleData = false },
-                TimeProvider.System,
-                storage,
-                new JsonPersistenceOptions { Enabled = true, FilePath = dataFile });
+            Id = Guid.NewGuid(),
+            Title = "Pending task",
+            CreatedAtUtc = new DateTimeOffset(2026, 11, 2, 9, 0, 0, TimeSpan.Zero)
+        });
 
-            await repository.AddAsync(new TodoItem
-            {
-                Id = Guid.NewGuid(),
-                Title = "Pending task",
-                CreatedAtUtc = DateTimeOffset.UtcNow
-            });
+        var logger = new TestLogger<TodoPersistenceHostedService>();
+        var descriptor = new TodoStorageDescriptor(
+            TodoStorageDescriptor.JsonFile,
+            Persistent: true,
+            Shared: false,
+            Location: VirtualDataFile);
+        var service = new TodoPersistenceHostedService(
+            repository,
+            logger,
+            descriptor,
+            shutdownPersistenceTimeout: TimeSpan.FromMilliseconds(50));
 
-            var logger = new RecordingLogger();
-            var descriptor = new TodoStorageDescriptor(
-                TodoStorageDescriptor.JsonFile,
-                Persistent: true,
-                Shared: false,
-                Location: dataFile);
-            var service = new TodoPersistenceHostedService(
-                repository,
-                logger,
-                descriptor,
-                shutdownPersistenceTimeout: TimeSpan.FromMilliseconds(50));
+        using var hostCts = new CancellationTokenSource();
+        hostCts.Cancel();
 
-            using var hostCts = new CancellationTokenSource();
-            hostCts.Cancel();
+        var stopException = await Record.ExceptionAsync(() => service.StopAsync(hostCts.Token));
 
-            var stopException = await Record.ExceptionAsync(() => service.StopAsync(hostCts.Token));
-
-            Assert.Null(stopException);
-            Assert.Contains(
-                logger.Entries,
-                entry => entry.Level == LogLevel.Warning &&
-                         entry.Message.Contains("timed out", StringComparison.OrdinalIgnoreCase));
-        }
-        finally
-        {
-            if (Directory.Exists(tempDirectory))
-            {
-                Directory.Delete(tempDirectory, recursive: true);
-            }
-        }
+        Assert.Null(stopException);
+        Assert.Contains(
+            logger.Logs,
+            entry => entry.Level == LogLevel.Warning &&
+                     entry.Message.Contains("timed out", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
     public async Task StopAsync_WhenSaveThrowsUnrelatedOperationCanceledException_Rethrows()
     {
-        var tempDirectory = Path.Combine(Path.GetTempPath(), $"zerovp-hosted-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(tempDirectory);
+        var storage = new FakeFileStorage(
+            TimeSpan.Zero,
+            writeFailure: new OperationCanceledException("Unrelated cancellation."));
+        using var repository = new InMemoryTodoRepository(
+            new InMemoryTodoOptions { SeedSampleData = false },
+            TimeProvider.System,
+            storage,
+            new JsonPersistenceOptions { Enabled = true, FilePath = VirtualDataFile });
 
-        try
+        var logger = new TestLogger<TodoPersistenceHostedService>();
+        var descriptor = new TodoStorageDescriptor(
+            TodoStorageDescriptor.JsonFile,
+            Persistent: true,
+            Shared: false,
+            Location: VirtualDataFile);
+        var service = new TodoPersistenceHostedService(
+            repository,
+            logger,
+            descriptor,
+            shutdownPersistenceTimeout: TimeSpan.FromSeconds(5));
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => service.StopAsync(CancellationToken.None));
+        Assert.DoesNotContain(logger.Logs, entry => entry.Level >= LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task StopAsync_WhenSaveThrowsNonCancellationException_LogsErrorAndCompletesWithoutThrowing()
+    {
+        var storage = new FakeFileStorage(
+            TimeSpan.Zero,
+            writeFailure: new IOException("Disk full."));
+        using var repository = new InMemoryTodoRepository(
+            new InMemoryTodoOptions { SeedSampleData = false },
+            TimeProvider.System,
+            storage,
+            new JsonPersistenceOptions { Enabled = true, FilePath = VirtualDataFile });
+
+        var logger = new TestLogger<TodoPersistenceHostedService>();
+        var descriptor = new TodoStorageDescriptor(
+            TodoStorageDescriptor.JsonFile,
+            Persistent: true,
+            Shared: false,
+            Location: VirtualDataFile);
+        var service = new TodoPersistenceHostedService(
+            repository,
+            logger,
+            descriptor,
+            shutdownPersistenceTimeout: TimeSpan.FromSeconds(5));
+
+        var stopException = await Record.ExceptionAsync(() => service.StopAsync(CancellationToken.None));
+
+        Assert.Null(stopException);
+        Assert.Contains(
+            logger.Logs,
+            entry => entry.Level == LogLevel.Error && entry.Exception is IOException);
+    }
+
+    [Fact]
+    public async Task StopAsync_WhenSaveSucceeds_FlushesRepositoryAndLogsInformation()
+    {
+        var storage = new FakeFileStorage(TimeSpan.Zero);
+        using var repository = new InMemoryTodoRepository(
+            new InMemoryTodoOptions { SeedSampleData = false },
+            TimeProvider.System,
+            storage,
+            new JsonPersistenceOptions { Enabled = true, FilePath = VirtualDataFile });
+
+        await repository.AddAsync(new TodoItem
         {
-            var dataFile = Path.Combine(tempDirectory, "todos.json");
-            var storage = new DelayedSaveFileStorage(
-                TimeSpan.Zero,
-                writeFailure: new OperationCanceledException("Unrelated cancellation."));
-            using var repository = new InMemoryTodoRepository(
-                new InMemoryTodoOptions { SeedSampleData = false },
-                TimeProvider.System,
-                storage,
-                new JsonPersistenceOptions { Enabled = true, FilePath = dataFile });
+            Id = Guid.NewGuid(),
+            Title = "Flush on shutdown",
+            CreatedAtUtc = new DateTimeOffset(2026, 11, 2, 9, 0, 0, TimeSpan.Zero)
+        });
 
-            var logger = new RecordingLogger();
-            var descriptor = new TodoStorageDescriptor(
-                TodoStorageDescriptor.JsonFile,
-                Persistent: true,
-                Shared: false,
-                Location: dataFile);
-            var service = new TodoPersistenceHostedService(
-                repository,
-                logger,
-                descriptor,
-                shutdownPersistenceTimeout: TimeSpan.FromSeconds(5));
+        var logger = new TestLogger<TodoPersistenceHostedService>();
+        var descriptor = new TodoStorageDescriptor(
+            TodoStorageDescriptor.JsonFile,
+            Persistent: true,
+            Shared: false,
+            Location: VirtualDataFile);
+        var service = new TodoPersistenceHostedService(
+            repository,
+            logger,
+            descriptor,
+            shutdownPersistenceTimeout: TimeSpan.FromSeconds(5));
 
-            await Assert.ThrowsAsync<OperationCanceledException>(() => service.StopAsync(CancellationToken.None));
-            Assert.DoesNotContain(logger.Entries, entry => entry.Level >= LogLevel.Warning);
-        }
-        finally
-        {
-            if (Directory.Exists(tempDirectory))
-            {
-                Directory.Delete(tempDirectory, recursive: true);
-            }
-        }
+        await service.StopAsync(CancellationToken.None);
+
+        Assert.Equal(1, storage.WriteCount);
+        Assert.Contains(
+            logger.Logs,
+            entry => entry.Level == LogLevel.Information &&
+                     entry.Message.Contains("Persisting final tasks", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(logger.Logs, entry => entry.Level >= LogLevel.Warning);
+    }
+
+    [Theory]
+    [InlineData(TodoStorageDescriptor.InMemory, false, false)]
+    [InlineData(TodoStorageDescriptor.SharedJsonFile, true, true)]
+    public async Task StopAsync_WhenPersistenceDisabledOrShared_SkipsShutdownFlush(
+        string storageType,
+        bool persistent,
+        bool shared)
+    {
+        var storage = new FakeFileStorage(TimeSpan.Zero);
+        using var repository = new InMemoryTodoRepository(
+            new InMemoryTodoOptions { SeedSampleData = false },
+            TimeProvider.System,
+            storage,
+            new JsonPersistenceOptions { Enabled = true, FilePath = VirtualDataFile });
+
+        var logger = new TestLogger<TodoPersistenceHostedService>();
+        var descriptor = new TodoStorageDescriptor(
+            storageType,
+            Persistent: persistent,
+            Shared: shared,
+            Location: persistent ? VirtualDataFile : null);
+        var service = new TodoPersistenceHostedService(
+            repository,
+            logger,
+            descriptor,
+            shutdownPersistenceTimeout: TimeSpan.FromSeconds(5));
+
+        await service.StopAsync(CancellationToken.None);
+
+        Assert.Equal(0, storage.WriteCount);
+        Assert.Empty(logger.Logs);
     }
 
     [Theory]
@@ -111,7 +190,7 @@ public sealed class TodoPersistenceHostedServiceTests
     public void Constructor_NonPositiveShutdownTimeout_ThrowsArgumentOutOfRangeException(int milliseconds)
     {
         using var repository = new InMemoryTodoRepository(new InMemoryTodoOptions { SeedSampleData = false });
-        var logger = new RecordingLogger();
+        var logger = new TestLogger<TodoPersistenceHostedService>();
 
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             new TodoPersistenceHostedService(
@@ -120,13 +199,17 @@ public sealed class TodoPersistenceHostedServiceTests
                 shutdownPersistenceTimeout: TimeSpan.FromMilliseconds(milliseconds)));
     }
 
-    private sealed class DelayedSaveFileStorage(TimeSpan writeDelay, Exception? writeFailure = null) : IFileStorage
+    private sealed class FakeFileStorage(TimeSpan writeDelay, Exception? writeFailure = null) : IFileStorage
     {
+        public int WriteCount { get; private set; }
+
         public Task<string> ReadAllTextAsync(string path, CancellationToken cancellationToken = default) =>
             Task.FromException<string>(new FileNotFoundException("Missing file.", path));
 
         public async Task WriteAllTextAsync(string path, string content, CancellationToken cancellationToken = default)
         {
+            WriteCount++;
+
             if (writeFailure is not null)
             {
                 throw writeFailure;
@@ -144,24 +227,5 @@ public sealed class TodoPersistenceHostedServiceTests
 
         public Task CopyAsync(string sourcePath, string destinationPath, bool overwrite, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
-    }
-
-    private sealed class RecordingLogger : ILogger<TodoPersistenceHostedService>
-    {
-        public List<(LogLevel Level, string Message)> Entries { get; } = [];
-
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(
-            LogLevel logLevel,
-            EventId eventId,
-            TState state,
-            Exception? exception,
-            Func<TState, Exception?, string> formatter)
-        {
-            Entries.Add((logLevel, formatter(state, exception)));
-        }
     }
 }

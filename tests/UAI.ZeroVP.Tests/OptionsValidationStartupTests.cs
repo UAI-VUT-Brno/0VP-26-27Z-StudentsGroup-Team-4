@@ -83,17 +83,18 @@ public sealed class OptionsValidationStartupTests
     }
 
     [Fact]
-    public async Task ProgramStartup_WithDefaultAppSettings_PassesOptionsValidation()
+    public async Task ProgramStartup_WithDefaultDevelopmentConfiguration_PassesOptionsValidation()
     {
         using var tempDirectory = new TempDir();
 
         await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-            builder.ConfigureAppConfiguration((_, configuration) =>
-                configuration.AddInMemoryCollection(new Dictionary<string, string?>
-                {
-                    ["FileLogging:Directory"] = Path.Combine(tempDirectory.FullPath, "logs"),
-                    ["JsonPersistence:FilePath"] = Path.Combine(tempDirectory.FullPath, "todos.json")
-                })));
+            builder
+                .RedirectLogsTo(Path.Combine(tempDirectory.FullPath, "logs"))
+                .ConfigureAppConfiguration((_, configuration) =>
+                    configuration.AddInMemoryCollection(new Dictionary<string, string?>
+                    {
+                        ["JsonPersistence:FilePath"] = Path.Combine(tempDirectory.FullPath, "todos.json")
+                    })));
 
         using var client = factory.CreateClient();
         using var response = await client.GetAsync("/health");
@@ -101,9 +102,6 @@ public sealed class OptionsValidationStartupTests
         response.EnsureSuccessStatusCode();
     }
 
-    // AddApplicationLogging resolves IOptions<FileLoggingOptions>.Value inside builder.Build() when
-    // constructing its ILoggerProvider, whereas JsonPersistenceOptions and RequestLoggingOptions
-    // are validated during app.StartAsync() via ValidateOnStart().
     private static Task AssertStartupValidationFailsAsync(
         Dictionary<string, string?> settings,
         Action<IServiceCollection>? configureServices = null) =>
@@ -138,6 +136,10 @@ public sealed class OptionsValidationStartupTests
             configurePersistence: options => builder.Configuration
                 .GetSection(JsonPersistenceOptions.SectionName)
                 .Bind(options));
+        // AddApplicationLogging resolves IOptions<FileLoggingOptions>.Value inside builder.Build() when
+        // constructing its ILoggerProvider, whereas JsonPersistenceOptions and RequestLoggingOptions
+        // are validated during app.StartAsync() via ValidateOnStart(). Both execute inside the
+        // AssertStartupValidationFailsAsync lambda above.
         builder.AddApplicationLogging();
         configureServices?.Invoke(builder.Services);
 
