@@ -316,7 +316,7 @@ public class TodosControllerUpdateTests
             _inner.AddAsync(item, cancellationToken);
 
         public Task<IReadOnlyList<TodoItem>> AddRangeAsync(IEnumerable<TodoItem> items, CancellationToken cancellationToken = default) =>
-            Task.FromException<IReadOnlyList<TodoItem>>(new TodoAlreadyExistsException(items.First().Id));
+            _inner.AddRangeAsync(items, cancellationToken);
 
         public Task<TodoUpdateResult> UpdateAsync(TodoItem item, int expectedVersion, CancellationToken cancellationToken = default) =>
             _inner.UpdateAsync(item, expectedVersion, cancellationToken);

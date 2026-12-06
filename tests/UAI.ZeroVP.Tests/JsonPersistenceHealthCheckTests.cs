@@ -68,4 +68,22 @@ public sealed class JsonPersistenceHealthCheckTests
         Assert.True(task.IsCanceled);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
     }
+
+    [Fact]
+    public async Task CheckHealthAsync_WhenPersistenceDirectoryIsInaccessible_ReturnsUnhealthyWithException()
+    {
+        using var tempDirectory = new TempDir();
+        var blockingFile = Path.Combine(tempDirectory.FullPath, "not-a-directory");
+        await File.WriteAllTextAsync(blockingFile, "block");
+        var check = new JsonPersistenceDirectoryHealthCheck(new JsonPersistenceOptions
+        {
+            Enabled = true,
+            FilePath = Path.Combine(blockingFile, "todos.json")
+        });
+
+        var result = await check.CheckHealthAsync(new HealthCheckContext());
+
+        Assert.Equal(HealthStatus.Unhealthy, result.Status);
+        Assert.IsAssignableFrom<IOException>(result.Exception);
+    }
 }

@@ -57,7 +57,7 @@ public sealed class JsonPersistenceDirectoryHealthCheck : IHealthCheck
         catch (Exception exception) when (
             exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException)
         {
-            return HealthCheckResult.Unhealthy("JSON persistence directory is not accessible.");
+            return HealthCheckResult.Unhealthy("JSON persistence directory is not accessible.", exception);
         }
     }
 }

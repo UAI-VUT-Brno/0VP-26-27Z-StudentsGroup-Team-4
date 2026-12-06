@@ -289,6 +289,51 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task CorruptedFile_WhenBackupFails_AllowsReadsAsEmptyAndRejectsWrites()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+        const string corruptedContent = "<<<not json>>>";
+        await File.WriteAllTextAsync(FilePath, corruptedContent);
+        var storage = new RecordingFileStorage
+        {
+            CopyFailure = new UnauthorizedAccessException("Access denied.")
+        };
+        var repository = Create(fileStorage: storage);
+
+        Assert.Equal(0, await repository.CountAsync());
+        Assert.Empty(await repository.GetAllAsync());
+        Assert.Null(await repository.GetByIdAsync(Guid.NewGuid()));
+
+        var exception = await Assert.ThrowsAsync<IOException>(() => repository.AddAsync(NewItem("must not be lost")));
+        Assert.Contains("writes are suspended", exception.Message);
+        Assert.Equal(corruptedContent, await File.ReadAllTextAsync(FilePath));
+        Assert.Equal(0, storage.WriteCount);
+
+        storage.CopyFailure = null;
+        await repository.AddAsync(NewItem("recovered after backup becomes writable"));
+
+        Assert.Equal(1, await repository.CountAsync());
+        Assert.Single(Directory.GetFiles(Path.GetDirectoryName(FilePath)!, "todos.json.corrupt-*"));
+    }
+
+    [Fact]
+    public async Task CorruptedFile_WhenDeterministicBackupIsTruncated_OverwritesItWithCompleteCopy()
+    {
+        var directory = Path.GetDirectoryName(FilePath)!;
+        Directory.CreateDirectory(directory);
+        const string corruptedContent = "<<<not json>>>";
+        await File.WriteAllTextAsync(FilePath, corruptedContent);
+        var stamp = Convert.ToHexString(
+            System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(corruptedContent)));
+        var backupPath = $"{FilePath}.corrupt-{stamp}";
+        await File.WriteAllTextAsync(backupPath, "<<<not");
+
+        Assert.Equal(0, await Create().CountAsync());
+
+        Assert.Equal(corruptedContent, await File.ReadAllTextAsync(backupPath));
+    }
+
+    [Fact]
     public async Task CorruptedFile_ReadByMultipleRepositories_UsesOneBackupWithoutOverwritingIt()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
@@ -557,6 +602,60 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
             });
 
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => repository.CountAsync());
+
+        Assert.Equal(1, openAttempts);
+    }
+
+    [Fact]
+    public async Task AcquireFileLock_WhenDirectoryIsMissing_FailsWithoutRetrying()
+    {
+        var openAttempts = 0;
+        using var repository = new SharedJsonFileTodoRepository(
+            new JsonPersistenceOptions
+            {
+                Enabled = true,
+                Shared = true,
+                FilePath = FilePath,
+                LockTimeoutMilliseconds = 10_000
+            },
+            new InMemoryTodoOptions { SeedSampleData = false },
+            TimeProvider.System,
+            null,
+            null,
+            _ =>
+            {
+                openAttempts++;
+                throw new DirectoryNotFoundException("Directory not found.");
+            });
+
+        await Assert.ThrowsAsync<DirectoryNotFoundException>(() => repository.CountAsync());
+
+        Assert.Equal(1, openAttempts);
+    }
+
+    [Fact]
+    public async Task AcquireFileLock_WhenPermanentIOExceptionOccurs_FailsWithoutRetrying()
+    {
+        var openAttempts = 0;
+        using var repository = new SharedJsonFileTodoRepository(
+            new JsonPersistenceOptions
+            {
+                Enabled = true,
+                Shared = true,
+                FilePath = FilePath,
+                LockTimeoutMilliseconds = 10_000
+            },
+            new InMemoryTodoOptions { SeedSampleData = false },
+            TimeProvider.System,
+            null,
+            null,
+            _ =>
+            {
+                openAttempts++;
+                throw new IOException("There is not enough space on the disk.", unchecked((int)0x80070070));
+            });
+
+        await Assert.ThrowsAsync<IOException>(() => repository.CountAsync());
 
         Assert.Equal(1, openAttempts);
     }

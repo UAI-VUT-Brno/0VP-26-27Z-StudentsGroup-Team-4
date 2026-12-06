@@ -108,12 +108,16 @@ instance se stejným souborem by si data přepisovaly. Pro souběžné instance 
   semafor), přečte aktuální obsah, provede změnu a zapíše ji do dočasného souboru, který **atomicky nahradí**
   `todos.json`. Úkol vytvořený jednou instancí je tedy hned vidět všem ostatním;
 - současné zápisy z více instancí se **serializují**: nic se neztratí, soubor se nepoškodí a nevznikají
-  chyby „soubor je používán jiným procesem“ (zámek se opakuje s krátkou prodlevou, nejdéle
-  `LockTimeoutMilliseconds`, pak operace skončí chybou `TimeoutException`);
+  chyby „soubor je používán jiným procesem“ (zámek se opakuje s krátkou prodlevou jen při přechodném
+  souběhu zámku, nejdéle `LockTimeoutMilliseconds`, pak operace skončí chybou `TimeoutException`;
+  trvalé chyby oprávnění nebo cesty, např. `UnauthorizedAccessException` či `DirectoryNotFoundException`,
+  selžou okamžitě bez čekání);
 - při ukončení se nic neukládá, protože se zapisuje po každé změně;
 - při startu více instancí najednou vytvoří chybějící soubor s ukázkovými daty jen první; ostatní ho najdou hotový;
-- poškozený soubor se zaloguje (`corrupted`), zkopíruje do `todos.json.corrupt-<čas>` a instance začne s prázdným
-  stavem; první další zápis soubor opraví.
+- poškozený soubor se zaloguje (`corrupted`), zkopíruje do `todos.json.corrupt-<sha256>` (podle hashe obsahu,
+  aby více instancí nevytvářelo duplicitní zálohy) a instance začne s prázdným stavem; první další zápis
+  soubor opraví. Pokud se zálohu nepodaří vytvořit, čtení dál vrací prázdný stav, ale měnící zápisy
+  se pozastaví a skončí chybou `IOException` (původní poškozený soubor se nepřepíše).
 
 ```bash
 JsonPersistence__Enabled=true
@@ -173,7 +177,7 @@ Port žádná část kódu nepředepisuje – určuje ho konfigurace (viz [Více
 | `POST` | `/api/todos/{id}/complete` | Označení úkolu za dokončený (optimistická souběžnost, viz níže) |
 | `DELETE` | `/api/todos/{id}` | Smazání úkolu → `204 No Content` |
 | `GET` | `/api/info` | Identita instance (`instanceId`, `urls`, `port`), použité úložiště (`storage`), hostname, prostředí, doba běhu, počet úkolů |
-| `GET` | `/health` | Kontrola zdraví – u zapnuté JSON perzistence ověřuje i přístupnost jejího adresáře; použije ji `healthcheck` v docker-compose.yml |
+| `GET` | `/health` | Kontrola zdraví – u zapnuté JSON perzistence ověřuje zápis do jejího adresáře; použije ji `healthcheck` v docker-compose.yml |
 | `GET` | `/swagger` | Interaktivní dokumentace Swagger UI |
 | `GET` | `/openapi/v1.json` | Popis API ve formátu OpenAPI |
 
@@ -334,7 +338,7 @@ odpovědi s JSON schématem:
 | `200` / `201` / `204` | úspěch | `TodoItemDto`, seznam `TodoItemDto`, `InstanceInfoDto`, nebo bez těla u `204` | podle endpointu |
 | `400` | neplatný vstup (validace těla včetně chybějící/neplatné `version`, špatná hodnota filtru `isCompleted`, nebo `asOfUtc`/`dueAtUtc`/`firstDueAtUtc` bez offsetu či v neplatném formátu) | `ValidationProblemDetails` | `POST`, `PUT`, `GET /api/todos`, `GET /api/todos/overdue`, `POST /api/todos/repeat` |
 | `404` | úkol se zadaným `id` neexistuje | `ProblemDetails` | endpointy s `{id}` |
-| `409` | uložená verze úkolu (optimistická souběžnost, viz níže) se liší od verze v požadavku – úkol mezitím změnil někdo jiný | `ProblemDetails` | `PUT`, `POST /api/todos/{id}/complete` |
+| `409` | konflikt stavu: uložená verze úkolu (optimistická souběžnost, viz níže) se liší od verze v požadavku, nebo při zakládání již existuje úkol se stejným ID | `ProblemDetails` | `PUT`, `POST /api/todos/{id}/complete`, `POST /api/todos`, `POST /api/todos/repeat` |
 | `500` | neočekávaná chyba serveru | `ProblemDetails` | všechny endpointy |
 
 Priorita úkolu se v požadavcích i odpovědích posílá jako řetězec
