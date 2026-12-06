@@ -45,7 +45,7 @@ repository root; in the synchronized copies the same files live under
 | `git add <explicit paths under src/ or tests/>` | ✅ | Stage the files of one repair. |
 | `git commit -m "<message>" -- <paths>` | ✅ | One commit per repair, limited to the explicit paths of that repair; message per `repo-conventions.md` §2. |
 | `git status --porcelain --branch`, `git log -1 --format=%h` | ✅ (read-only) | Confirm branch, empty index, staged set and the sha of your commit. |
-| `dotnet format` in fix mode without `--include` | ❌ | Would rewrite files outside the failure. |
+| mutating `dotnet format` without `--verify-no-changes` and without `--include` | ❌ | Would rewrite files outside the failure. |
 | `git add .` / `-A`, `git commit -a`, `git commit` without `-- <paths>` | ❌ | Could pull files outside your scope into a repair commit. |
 | `git checkout`, `git switch`, `git branch`, `git reset`, `git revert`, `git stash`, `git rebase`, `git commit --amend` | ❌ | No branch management and no rewriting of history: the repair history must stay auditable. |
 | `git push` | ❌ | Remote writes belong to Stage 4. |
@@ -60,11 +60,12 @@ reason `ERR_TOOL_OUT_OF_SCOPE`. Do not look for a workaround.
 ### 2.1 Why the table goes beyond the issue
 
 The issue allows `dotnet build`/`dotnet test`, file access in `src/` and `tests/`, and
-`git commit`. Three read-only or tightly limited additions are needed to do that job
+`git commit`. Four read-only or tightly limited additions are needed to do that job
 properly: `git add` (a commit needs a staged set), `git status`/`git log -1` (confirm
-the staged set and report the sha), and `dotnet format --include <own files>` (CI
+the staged set and report the sha), `dotnet format --include <own files>` (CI
 verifies formatting, so a repair that breaks `.editorconfig` would turn a green test run
-into a red pipeline).
+into a red pipeline), and read-only `dotnet format UAI.ZeroVP.sln --verify-no-changes --no-restore`
+to verify whole-solution formatting conformance without modifying unrelated files.
 
 ### 2.2 Enforcement
 
@@ -200,7 +201,7 @@ Let `<files>` be the files you changed in this attempt.
 
 ```bash
 dotnet format UAI.ZeroVP.sln --include <files>
-dotnet format UAI.ZeroVP.sln --verify-no-changes --include <files>
+dotnet format UAI.ZeroVP.sln --verify-no-changes --no-restore
 ```
 
 Then commit **this attempt on its own**, before re-running the tests (so a repair that
