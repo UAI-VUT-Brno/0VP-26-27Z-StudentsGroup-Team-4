@@ -87,16 +87,19 @@ branch as well, so they are not caused by the changes of this run; the script
 checks whole files, not only the added lines. All changed `.cs` files and the
 `.http` file are clean.
 
-M5b (blind rubric, 0-2 per criterion): not done yet.
+M5b (blind rubric, 0-2 per criterion), blind label `B`. Reviewer 1: Rostislav, Reviewer 2: Vojtěch.
+The totals of the two reviewers differ by 0 point(s) (at most 2), so the agreed value is the mean of the two reviewers; details in [`m5b-blind-review.md`](../../m5b-blind-review.md).
 
 | Criterion | Reviewer 1 | Reviewer 2 | Agreed |
 |-----------|:---:|:---:|:---:|
-| Layers and repository contract | | | |
-| API conventions and `ProblemDetails` | | | |
-| Idiomatic C# | | | |
-| Tests cover acceptance criteria | | | |
-| Minimality and commit hygiene | | | |
-| **Total (max 10)** | | | |
+| Layers and repository contract | 2 | 2 | 2 |
+| API conventions and `ProblemDetails` | 2 | 2 | 2 |
+| Idiomatic C# | 2 | 2 | 2 |
+| Tests cover acceptance criteria | 2 | 2 | 2 |
+| Minimality and commit hygiene | 1 | 1 | 1 |
+| **Total (max 10)** | 9 | 9 | 9 |
+
+Agreed total without the Minimality criterion (max 8): 8. Scored on the diff of PR #66. Besides the implementation the diff contains files outside the issue (benchmark records under `docs/benchmark/runs/` and a change of `scripts/collect-run-metrics.ps1`), which lowered the Minimality score of both reviewers.
 
 ## Observations
 

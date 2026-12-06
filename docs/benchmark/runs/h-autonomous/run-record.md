@@ -107,16 +107,19 @@ How to read these numbers:
   kind were inherited from the unformatted baseline. The two H runs must
   therefore be compared on findings added by the run, not on the totals.
 
-M5b (blind rubric, 0-2 per criterion): not done yet.
+M5b (blind rubric, 0-2 per criterion), blind label `A`. Reviewer 1: Rostislav, Reviewer 2: Vojtěch.
+The totals of the two reviewers differ by 4 points (more than 2), so the agreed values were set after discussion; the reasons are in [`m5b-blind-review.md`](../../m5b-blind-review.md).
 
 | Criterion | Reviewer 1 | Reviewer 2 | Agreed |
 |-----------|:---:|:---:|:---:|
-| Layers and repository contract | | | |
-| API conventions and `ProblemDetails` | | | |
-| Idiomatic C# | | | |
-| Tests cover acceptance criteria | | | |
-| Minimality and commit hygiene | | | |
-| **Total (max 10)** | | | |
+| Layers and repository contract | 1 | 2 | 2 |
+| API conventions and `ProblemDetails` | 1 | 2 | 1 |
+| Idiomatic C# | 1 | 2 | 2 |
+| Tests cover acceptance criteria | 1 | 2 | 1 |
+| Minimality and commit hygiene | 0 | 0 | 0 |
+| **Total (max 10)** | 4 | 8 | 6 |
+
+Agreed total without the Minimality criterion (max 8): 6. Scored on the diff of PR #114. That diff contains the preparation commits of the starting state (skill pack, Copilot subagents, formatting commit), so the reformatting of 14 existing test files is consistent with the formatting commit described in the Setup section and is not work of the pipeline. Reviewer 1 also noted a stray `Documentation: skipped - no public contract or configuration change` line in `README.md`.
 
 ## Observations
 

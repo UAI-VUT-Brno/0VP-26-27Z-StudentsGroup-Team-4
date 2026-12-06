@@ -130,16 +130,19 @@ How to read these numbers:
   `WHITESPACE` diagnostics of `dotnet format` are indentation findings that the
   script does not check.
 
-M5b (blind rubric, 0-2 per criterion): not done yet.
+M5b (blind rubric, 0-2 per criterion), blind label `D`. Reviewer 1: Rostislav, Reviewer 2: Vojtěch.
+The totals of the two reviewers differ by 1 point(s) (at most 2), so the agreed value is the mean of the two reviewers; details in [`m5b-blind-review.md`](../../m5b-blind-review.md).
 
 | Criterion | Reviewer 1 | Reviewer 2 | Agreed |
 |-----------|:---:|:---:|:---:|
-| Layers and repository contract | | | |
-| API conventions and `ProblemDetails` | | | |
-| Idiomatic C# | | | |
-| Tests cover acceptance criteria | | | |
-| Minimality and commit hygiene | | | |
-| **Total (max 10)** | | | |
+| Layers and repository contract | 2 | 2 | 2 |
+| API conventions and `ProblemDetails` | 2 | 1 | 1.5 |
+| Idiomatic C# | 2 | 2 | 2 |
+| Tests cover acceptance criteria | 2 | 2 | 2 |
+| Minimality and commit hygiene | 2 | 2 | 2 |
+| **Total (max 10)** | 10 | 9 | 9.5 |
+
+Agreed total without the Minimality criterion (max 8): 7.5. Scored on the diff of PR #92: 436 lines in 20 related files, no unrelated files.
 
 ## Observations
 
