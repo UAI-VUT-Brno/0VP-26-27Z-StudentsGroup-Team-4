@@ -4,7 +4,7 @@
 > **Baseline analyzed:** `main` @ `cf39ac7` (71 merged PRs, 277 non-merge commits, 584/584 passing non-performance tests)
 > **Issue:** `#141` (`0VP-T4-R12`)
 
-This document summarizes the final architecture of `UAI.ZeroVP`, explains how the REST API, persistence modes, Docker topology, and CI/DevSecOps gates operate, provides a transparent Git/GitHub attribution report separating human engineering from AI agent runs, and documents the team's architectural rationale for defense review.
+This document summarizes the final architecture of `UAI.ZeroVP`, explains how the REST API, persistence modes, Docker topology, and CI/DevSecOps gates operate, provides an explicit Git/GitHub attribution breakdown separating human engineering and supervision from AI agent execution, and documents the team's architectural rationale for defense review.
 
 ---
 
@@ -50,7 +50,7 @@ The solution is organized into four `.NET 10` projects (`UAI.ZeroVP.sln`) with s
 
 | Surface | Method & Route / Tool | Behavior & Response Codes |
 |---|---|---|
-| **Todos** | `GET /api/todos?isCompleted=&userId=` | Lists tasks ordered by priority descending, then `CreatedAtUtc` (`200 OK`, `400` on empty/whitespace `?userId=` if explicitly malformed). |
+| **Todos** | `GET /api/todos?isCompleted=&userId=` | Lists tasks ordered by priority descending, then `CreatedAtUtc` (`200 OK`, `400` on invalid `?userId=` state). |
 | **Todos** | `GET /api/todos/overdue?asOfUtc=&userId=` | Returns incomplete tasks with `DueAtUtc < asOfUtc` (defaults to current UTC time when omitted; `200 OK`, `400` on invalid `asOfUtc`). |
 | **Todos** | `GET /api/todos/{id}` | Fetches single task by `Guid` (`200 OK`, `404 ProblemDetails`). |
 | **Todos** | `POST /api/todos` | Creates one task with `version = 1` (`201 Created` with `Location`, `400`, `409 Conflict` on duplicate ID). |
@@ -80,59 +80,63 @@ The solution is organized into four `.NET 10` projects (`UAI.ZeroVP.sln`) with s
 
 ## 3. Complete Development History & Attribution Report (Human vs. Agents)
 
-All figures below are derived directly from the repository export at `main` (`cf39ac7`): **277 non-merge commits on `main`** (plus **1** commit on `origin/case-study`), **85 PRs** (**71 merged**, **14 closed**), **76 issues** (**75 closed**, **1 open** `#141`), **101 formal GitHub PR review events**, and **29** `/review-pr` issue comments.
+All metrics below are derived directly from the repository Git/GitHub export at `main` (`cf39ac7`): **277 non-merge commits on `main`** (**274** team commits + **1** Dependabot commit + **2** starter-template baseline commits, plus **1** case-study commit on `origin/case-study`), **85 PRs** (**71 merged**, **14 closed**), **76 issues** (**70** team-opened + **6** starter/course-assigned; **75 closed**, **1 open** `#141`), **101 formal GitHub PR review events**, and **29** `/review-pr` issue comments.
 
-> **Why two LOC views are shown:** Raw `git log` counts include ~70k lines of archived JSON chat transcripts (`docs/benchmark/transcripts/`) and ~7.3k lines of generated skill copies (`.claude/`, `.github/skills/`). Both **Total (All Tracked Files)** and **Core (Excluding Transcripts & Synced Mirrors)** are reported so real engineering output is visible without transcript inflation.
+> **Transparency note on raw Git counts & AI execution:**
+> 1. Autonomous `/issue-to-pr` remediation runs (`12` merged `feat/t3-*` PRs) executed under `Rosta2gomntn`'s GitHub credentials, while `Rosta2gomntn` orchestrated the runs, reviewed the generated diffs, and authored follow-up fixes. To reflect this honestly, the table below splits **`Rosta2gomntn` (Human Engineering, Supervision & Orchestration)** from **Copilot / `/issue-to-pr` Agent Execution**, and likewise separates `hemalexandr`'s human work from the interactive Copilot benchmark (`#66`).
+> 2. Raw `git log` additions include ~70k lines of archived JSON chat transcripts (`docs/benchmark/transcripts/`) and ~7.3k lines of generated skill mirrors (`.claude/`, `.github/skills/`). Both **Raw Diff** and **Core Diff (Excluding Transcripts & Synced Mirrors)** are shown.
 
-### 3.1 Raw Git & GitHub Contributions per Member and Bot
+### 3.1 Contributions by Team Member & AI Agent Execution (`main` @ `cf39ac7`)
 
-| Author / Account | Commits (`main`) | Raw Diff (`+ / -`, files) | Core Diff Excl. Transcripts & Mirrors (`+ / -`, files) | Merged PRs Authored | Closed PRs Authored | Human Formal Reviews Submitted | `/review-pr` Invocations | PRs Merged (`mergedBy`) | Issues Opened |
+| Contributor / Execution Stream | Commits (`main`) | Raw Diff (`+ / -`, files) | Core Diff Excl. Transcripts & Mirrors (`+ / -`, files) | Merged PRs | Closed PRs | Human Formal Reviews Submitted | `/review-pr` Runs | PRs Merged (`mergedBy`) | Issues Opened |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **`Rosta2gomntn`** (Rostislav Černý) | 154 | `+87,790 / -4,385` (238f) | `+14,082 / -3,431` (165f) | 42 *(30 human + 12 `feat/t3-*`)* | 2 | 35 *(on 28 PRs)* | 29 *(issue comments across 20 PRs)* | 37 | 62 |
-| **`FelingerV`** (Vojtěch Felinger) | 77 | `+9,331 / -725` (119f) | `+5,529 / -658` (102f) | 18 | 1 | 57 *(on 43 PRs)* | 3 *(formal PR reviews on `#119`)* | 33 | 4 |
-| **`hemalexandr`** (Alexandr Hem) | 43 | `+8,369 / -1,142` (82f) | `+8,369 / -1,142` (82f) | 10 *(9 human + 1 benchmark `#66`)* | 4 | 6 *(on 5 PRs)* | 0 | 1 | 4 |
-| **`Jiri Kral`** (Instructor template) | 2 *(+1 on `case-study`)* | `+1,188 / -24` (46f) | `+1,188 / -24` (46f) | 0 | 0 | 0 | 0 | 0 | 6 |
-| **`dependabot[bot]`** | 1 | `+2 / -2` (1f) | `+2 / -2` (1f) | 1 (`#26`, reverted `#34`) | 7 (`#27`–`#33`) | 0 | 0 | 0 | 0 |
-| **Total (`main` @ `cf39ac7`)** | **277** | — | — | **71** | **14** | **98** *(+3 AI on `#119` = 101)* | **32** *(across 21 PRs)* | **71** | **76** |
+| **`Rosta2gomntn`** *(Human Engineering, Review Check & Orchestration)* | 104 | `+84,175 / -3,483` (221f) | **`+10,533 / -2,580`** (148f) | 30 *(human PRs + review follow-ups)* | 0 | 35 *(on 28 PRs)* | 29 *(invoked across 20 PRs)* | 37 | 62 |
+| **Copilot Agent (`/issue-to-pr`)** *(executed & checked under `Rosta2gomntn`)* | 50 *(on `feat/t3-*`)* | `+3,615 / -902` (82f) | **`+3,549 / -851`** (76f) | 12 *(`feat/t3-*` remediation PRs)* | 2 *(`#123`, `#124` demos)* | — | — | — | — |
+| *Subtotal: `Rosta2gomntn` Git account total* | *154* | *`+87,790 / -4,385` (238f)* | *`+14,082 / -3,431` (165f)* | *42* | *2* | *35* | *29* | *37* | *62* |
+| **`FelingerV`** *(Human Engineering & Primary Code Reviewer)* | 77 | `+9,331 / -725` (119f) | **`+5,529 / -658`** (102f) | 18 | 1 *(`#108` E2E)* | **57** *(on 43 PRs)* | 3 *(formal PR reviews on `#119`)* | 33 | 4 |
+| **`hemalexandr`** *(Human Engineering & Benchmark Lead)* | 40 | `+8,164 / -1,138` (78f) | **`+8,164 / -1,138`** (78f) | 9 | 3 *(`#90`, `#107`, `#114`)* | 6 *(on 5 PRs)* | 0 | 1 | 4 |
+| **Interactive Copilot Benchmark** *(under `hemalexandr`)* | 3 *(`#65` impl.)* | `+205 / -4` (10f) | **`+205 / -4`** (10f) | 1 *(`#66` `s-copilot`)* | 1 *(`#92` `h-copilot`)* | — | — | — | — |
+| *Subtotal: `hemalexandr` Git account total* | *43* | *`+8,369 / -1,142` (82f)* | *`+8,369 / -1,142` (82f)* | *10* | *4* | *6* | *0* | *1* | *4* |
+| **`dependabot[bot]`** | 1 | `+2 / -2` (1f) | `+2 / -2` (1f) | 1 *(`#26`, reverted `#34`)* | 7 *(`#27`–`#33`)* | 0 | 0 | 0 | 0 |
+| **Starter Template Baseline** | 2 *(+1 on `case-study`)* | `+1,188 / -24` (46f) | `+1,188 / -24` (46f) | 0 | 0 | 0 | 0 | 0 | 6 *(course tasks)* |
+| **Total (`main` @ `cf39ac7`)** | **277** | — | — | **71** | **14** | **98** *(+3 AI = 101)* | **32** *(across 21 PRs)* | **71** | **76** |
 
-### 3.2 Owned Feature Areas & Key Deliverables per Person
+### 3.2 Owned Subsystems & Key Deliverables per Team Member
 
-| Contributor | Owned Subsystems, Features & Key PRs |
+| Team Member | Owned Subsystems, Architectural Complexity & Key PRs |
 |---|---|
-| **`Rosta2gomntn`** | **Infrastructure, Multi-Instance & Docker/Nginx:** Parallel localhost instances & runner scripts (`#43`), shared storage between replicas (`#47`), multi-stage `Dockerfile` & `docker-compose.yml` with `nginx` gateway (`#44`, `#48`).<br>**CI/CD & Security:** Initial GitHub Actions CI (`#11`), Gitleaks/security scanning (`#25`), Dependabot recommend-only switch (`#34`, `#36`), CI fixes & `.editorconfig` alignment (`#61`, `#93`).<br>**Correctness & Hardening:** API performance (`#8`), `asOfUtc` validation & OpenAPI fixes (`#86`), unauthenticated MCP Compose guard (`#88`), `userId` filter trimming (`#89`), optimistic concurrency `PUT`/`complete` race fix (`#116`), repo cleanup (`#118`).<br>**Agentic Tooling & Remediation Orchestration:** Initial `/issue-to-pr` pack & planner (`#57`, `#58`), `SOUL.md` & `/review-pr` reviewer (`#119`), VS Code Copilot subagent unification (`#120`), `/issue-to-pr` evaluation report (`#125`), rules tightening (`#142`, `#152`), operator & follow-up PRs for Waves 1–5 (`#143`–`#151`, `#153`–`#155`, `#157`–`#159`), English docs & remediation archive (`#160`). |
-| **`FelingerV`** | **Core API, Contracts & Unit Testing:** Initial backend unit test suite (`#3`), OpenAPI/Swagger documentation (`#7`), `userId` task ownership & weekly/filter tests (`#24`, `#42`, `#46`), public-review documentation (`#111`), query/helper deduplication refactoring (`#117`).<br>**Agentic Subagents & CI Sync:** C# implementer agent (`#59`), QA self-healing agent (`#62`), Release/PR agent (`#63`), `.claude/` & `.github/skills/` registration + CI sync check + E2E verification (`#94`, `#99`, `#109`).<br>**Reliability, Security & Quality Gates:** CWE-117 log injection & dropped log fixes (`#95`), test log isolation (`#96`), corrupt `todos.json` backup preservation (`#97`), atomic non-blocking shutdown saves (`#100`), final `.editorconfig` Docker enforcement, Compose `chown -R`, orphan sync check & text format gate (`#161`).<br>**Primary Peer Reviewer:** Conducted 57 human formal PR reviews across 43 PRs and merged 33 PRs. |
-| **`hemalexandr`** | **Logging & Persistence Architecture:** Structured JSONL logging subsystem (`#4`), weekly recurring task generation (`#41`), JSON file persistence & `SharedJsonFileTodoRepository` foundation (`#45`), read-only MCP server tools (`#50`).<br>**Benchmark Methodology, Metrics & Evaluation:** Benchmark design, `collect-run-metrics.ps1`, methodology, unattended guide & technical report (`#64`), interactive Copilot benchmark runs (`#66` merged, `#92` closed), metrics script fix (`#91`), run records (`#104`, `#115`), M5b blind review & final technical report (`#156`). |
-| **`Jiri Kral`** | **Course Starter & Case Studies:** Initial `UAI.ZeroVP` `.NET` starter repository (`fdc9455`, `9c728cf`) and Docker case-study branch (`origin/case-study`: `d6a676c`), plus 6 review/milestone issues (`#138`, etc.). |
+| **`Rosta2gomntn`** | **Containerization, Multi-Instance & CI/Security:** Parallel localhost instance runners (`#43`), shared multi-replica storage (`#47`), multi-stage `Dockerfile` & `nginx` Compose setup (`#44`, `#48`), CI & Gitleaks security workflows (`#11`, `#25`, `#34`, `#36`, `#61`, `#93`).<br>**Correctness & Remediation Coordination:** API performance tuning (`#8`), `asOfUtc` validation (`#86`), unauthenticated MCP Compose guard (`#88`), `userId` trim (`#89`), optimistic concurrency race fix (`#116`), repo cleanup (`#118`), agentic pipeline scaffolding & `/review-pr` + `SOUL.md` (`#57`, `#58`, `#119`, `#120`, `#125`, `#142`, `#152`), human supervision/verification of all 12 `/issue-to-pr` remediation runs + manual follow-up PRs (`#154`, `#157`, `#158`) and final docs unification (`#160`). |
+| **`FelingerV`** | **Primary Code Reviewer & Quality Gatekeeper:** Submitted **57 human formal PR reviews across 43 PRs** (`42 APPROVED`, `10 CHANGES_REQUESTED`, `4 DISMISSED`, `1 COMMENTED`) and executed **33 PR merges**, catching concurrency, log-injection, persistence, and CI defects before merge.<br>**Core API, Security & Agent Subagents:** Foundational backend unit test suite (`#3`), OpenAPI docs (`#7`), `userId` task ownership & weekly filter tests (`#24`, `#42`, `#46`), public review documentation (`#111`), query/helper deduplication (`#117`), C# implementer / QA self-healing / release subagents & skill sync check (`#59`, `#62`, `#63`, `#94`, `#99`, `#109`), CWE-117 log-injection & dropped-log fixes (`#95`, `#96`), corrupt `todos.json` preservation & atomic non-blocking shutdown (`#97`, `#100`), and final `.editorconfig`/Docker/Compose/text-format CI hardening (`#161`). |
+| **`hemalexandr`** | **High-Complexity Backend Subsystems & Empirical Benchmarking:** Designed and implemented the structured JSONL logging pipeline (`#4`), weekly recurring task generation (`#41`), JSON file persistence & cross-process `SharedJsonFileTodoRepository` foundation (`#45`), and read-only MCP server tools (`#50`).<br>**Benchmark Methodology, Metrics & Blind Evaluation:** Built `collect-run-metrics.ps1`, benchmark methodology, unattended run guide (`#64`), interactive Copilot benchmark PRs (`#66`, `#92`), metrics robustness fix (`#91`), four benchmark run records (`#104`, `#115`), M5b blind review, and [benchmark/technical-report.md](benchmark/technical-report.md) (`#156`). |
 
-### 3.3 Human Engineering vs. AI Agent Execution Attribution
+### 3.3 Balanced Team Contribution & Implementation Complexity Context
 
-Raw Git history credits commits to the authenticated GitHub user whose local workstation pushed the branch. To represent actual authorship honestly:
+All three members participated actively from the first sprint through the final audit remediation wave, dividing responsibilities by **subsystem complexity and engineering role** rather than chasing uniform commit or line counts:
 
-1. **Autonomous `/issue-to-pr` Remediation Runs (12 Merged PRs + 5 Closed Demo/Benchmark PRs):**
-   - **Merged (`#143`–`#151`, `#153`, `#155`, `#159`, resolving `#126`–`#137`):** Accounted in Git under `Rosta2gomntn`, these 12 branches delivered **57 branch commits** (`+3,965 / -859` net PR diff across the 12 PRs). Of those 57 commits:
-     - **50 commits** (`+3,615 / -902`) were generated by the autonomous `/issue-to-pr` stages (Implementer + QA self-healing + Release) running in VS Code Copilot Agent mode under `Rosta2gomntn`'s orchestration.
-     - **3 commits** (`ef1b68e`, `21ebcde`, `97f3271`: `+541 / -146`) were explicit post-review follow-up commits addressing `/review-pr` findings on `#148`, `#151`, and `#155`.
-     - **4 commits** on the early Dec 4 branches (`#143`, `#145`) adjusted agent PR-creation instructions during rollout.
-   - **Closed by design (`#107`, `#108`, `#114`, `#123`, `#124`):** Preserved unmerged as benchmark/E2E/demo evidence: `#107` (`s-autonomous`, `hemalexandr`, `+3,768 / -52`), `#108` (Claude Code E2E `#101`, `FelingerV`, `+500 / -2`), `#114` (`h-autonomous`, `hemalexandr`, `+6,901 / -67`), `#123` (`#121`, `Rosta2gomntn`, `+100 / -0`), and `#124` (`#122`, `Rosta2gomntn`, `+85 / -10`).
-2. **Interactive Copilot Benchmark Runs (1 Merged + 1 Closed PR):**
-   - `#66` (`benchmark/s-copilot`, authored & merged by `hemalexandr`, `+495 / -5` net PR diff, 5 branch commits in merge) and `#92` (`benchmark/h-copilot`, closed unmerged, `+74 / -15`).
-3. **Human-Authored PRs & Post-Agent Follow-Up PRs (57 Merged PRs):**
-   - **57 merged PRs** (`Rosta2gomntn`: 30, `FelingerV`: 18, `hemalexandr`: 9) were directly authored by students—including dedicated human/assisted follow-up PRs `#152`, `#154`, `#157`, and `#158` (`14` commits, `+1,022 / -216` PR diff) created to resolve review findings after the autonomous waves.
-4. **Code Review Attribution (Human vs. `/review-pr`):**
-   - **Human formal GitHub reviews:** **98** submissions across **76** reviewer–PR pairs (`FelingerV`: **57** on 43 PRs — `42 APPROVED`, `10 CHANGES_REQUESTED`, `4 DISMISSED`, `1 COMMENTED`; `Rosta2gomntn`: **35** on 28 PRs — `28 APPROVED`, `5 CHANGES_REQUESTED`, `2 DISMISSED`; `hemalexandr`: **6** on 5 PRs — `5 APPROVED`, `1 COMMENTED`).
-   - **Automated `/review-pr` reviews:** **29** issue comments across **20** PRs (`#108`, `#120`, `#123`, `#124`, `#143`–`#155`, `#157`–`#159`), all invoked by `Rosta2gomntn`, plus **3** formal PR reviews on `#119` (`2 CHANGES_REQUESTED`, `1 APPROVED`) posted via `FelingerV`'s session while validating `/review-pr`.
-5. **Merge Governance & `Co-authored-by` Trailers:**
-   - **Merges executed (71 PRs):** `Rosta2gomntn` (**37**), `FelingerV` (**33**), `hemalexandr` (**1**, benchmark `#66`) — cross-team review/merge discipline kept the author and merger separate on almost every PR.
-   - **`Co-authored-by` trailers:** **1** human co-author trailer (`Rosta2gomntn` on starter commit `fdc9455` / history) and **0** AI agent trailers (prohibited by [repo-conventions.md](../skills/issue-to-pr/rules/repo-conventions.md)).
+- **Why `Rosta2gomntn`'s Git totals appear larger:** Beyond human infrastructure/CI work (`104` commits, `+10,533` core lines), `Rosta2gomntn` served as the **remediation wave operator**, running Copilot Agent Mode (`/issue-to-pr` and `/review-pr`) locally, checking generated changes, pushing review fixes, and archiving ~70k lines of JSON chat transcripts plus English documentation migrations (`#160`). Stripping transcripts, synced skill mirrors, and Copilot-authored `feat/t3-*` commits narrows the human code footprint cleanly.
+- **Why `hemalexandr`'s commit count is compact (`40` human commits) despite high technical weight:** `hemalexandr` authored four of the architecturally hardest and densest subsystems in the project—async JSONL channel logging (`#4`), weekly recurrence logic (`#41`), cross-process file-locked persistence (`#45`), and MCP integration (`#50`)—plus the entire empirical benchmark framework (`#64`, `#104`, `#115`, `#156`). Those tasks required fewer, deep design-heavy PRs (`+8,164` core lines with zero transcript churn) rather than many small configuration iterations.
+- **Why `FelingerV`'s review footprint stands out (`57` formal reviews / `33` merges):** Alongside building core tests, agent subagents, and critical security/reliability fixes (`#95`, `#97`, `#100`, `#161`), `FelingerV` carried out the majority of peer reviews across the entire team—often requesting multiple iterative fixes (`10 CHANGES_REQUESTED`) that significantly raised code quality in `src/`, `tests/`, Docker, and CI.
 
-### 3.4 Chronological Development Phases
+### 3.4 Human vs. AI Agent Execution Summary
+
+- **Autonomous `/issue-to-pr` (`feat/t3-*`) Remediation PRs (12 Merged + 5 Closed):**
+  - The 12 merged remediation PRs (`#143`–`#151`, `#153`, `#155`, `#159` for `#126`–`#137`) total **57 branch commits** (`+3,965 / -859` net PR diff): **50** autonomous stage/QA commits generated by Copilot (`+3,615 / -902` raw / `+3,549 / -851` core), **3** human-directed post-review follow-up commits (`ef1b68e`, `21ebcde`, `97f3271`: `+541 / -146`), and **4** agent-instruction sync commits during rollout—all verified by `Rosta2gomntn` and peer-reviewed before merge.
+  - Five additional autonomous runs were intentionally kept **closed** as experimental/demo records: `#107` (`s-autonomous`, `hemalexandr`, `+3,768 / -52`), `#108` (`#101` Claude Code E2E, `FelingerV`, `+500 / -2`), `#114` (`h-autonomous`, `hemalexandr`, `+6,901 / -67`), `#123` (`#121`, `Rosta2gomntn`, `+100 / -0`), and `#124` (`#122`, `Rosta2gomntn`, `+85 / -10`).
+- **Interactive Copilot Benchmark Runs (1 Merged + 1 Closed):** `#66` (`benchmark/s-copilot`, `hemalexandr`, `+495 / -5` net PR diff across 5 merge commits, including 3 feature/test/doc commits `+205 / -4` for `#65` plus metrics/run records) and `#92` (`benchmark/h-copilot`, closed, `+74 / -15`).
+- **Human-Authored & Review Follow-Up PRs (57 Merged PRs):** Directly implemented by the three students (`Rosta2gomntn`: 30, `FelingerV`: 18, `hemalexandr`: 9), including dedicated follow-up PRs `#152`, `#154`, `#157`, and `#158` (`14` commits, `+1,022 / -216` PR diff) resolving review findings after autonomous waves.
+- **Automated `/review-pr` vs. Human Code Reviews:**
+  - **Human reviews:** `98` formal submissions across `76` reviewer–PR pairs (`FelingerV`: 57, `Rosta2gomntn`: 35, `hemalexandr`: 6).
+  - **`/review-pr` runs:** `29` issue comments across `20` PRs (`#108`, `#120`, `#123`, `#124`, `#143`–`#155`, `#157`–`#159`) triggered by `Rosta2gomntn`, plus `3` formal PR reviews on `#119` posted via `FelingerV`'s account while validating `/review-pr`.
+- **Merge Governance & `Co-authored-by` Trailers:** `71` merges (`Rosta2gomntn`: 37, `FelingerV`: 33, `hemalexandr`: 1); **1** human `Co-authored-by` trailer on the initial starter commit and **0** AI trailers (disallowed by [repo-conventions.md](../skills/issue-to-pr/rules/repo-conventions.md)).
+
+### 3.5 Chronological Development Phases
 
 | Phase | Dates | Merged PRs | Milestone Summary |
 |---|---|---:|---|
-| **1. Starter & Core API Foundation** | 2026-09-22 – 2026-10-27 | `#3`–`#36` (10 PRs) | Template import, unit tests (`#3`), JSONL logging (`#4`), OpenAPI (`#7`), perf tuning (`#8`), CI & security scan (`#11`, `#25`), `userId` support (`#24`), Dependabot recommend-only (`#26`, `#34`, `#36`). |
+| **1. Starter & Core API Foundation** | 2026-09-22 – 2026-10-27 | `#3`–`#36` (10 PRs) | Template baseline, unit tests (`#3`), JSONL logging (`#4`), OpenAPI (`#7`), perf tuning (`#8`), CI & security scan (`#11`, `#25`), `userId` support (`#24`), Dependabot recommend-only (`#26`, `#34`, `#36`). |
 | **2. Feature Sprints & Containerization** | 2026-10-29 – 2026-11-16 | `#41`–`#50` (9 PRs) | Weekly recurring todos (`#41`, `#42`, `#46`), multi-instance localhost & shared volume concurrency (`#43`, `#47`), Docker & `nginx` multi-replica Compose (`#44`, `#48`), JSON file persistence (`#45`), read-only MCP (`#50`). |
 | **3. Agentic Pipeline & Benchmarking** | 2026-11-16 – 2026-12-02 | `#57`–`#125` (32 PRs) | `/issue-to-pr` subagents & skill sync (`#57`–`#59`, `#62`, `#63`, `#99`, `#120`), `/review-pr` & `SOUL.md` (`#119`), benchmark framework & runs (`#64`, `#66`, `#91`, `#104`, `#109`, `#115`, `#125`), first hardening wave (`#61`, `#86`–`#89`, `#93`–`#98`, `#100`, `#102`, `#111`, `#116`–`#118`). |
-| **4. Teacher Audit Remediation Waves** | 2026-12-04 – 2026-12-06 | `#142`–`#159` (18 PRs) | Agent rules update (`#142`, `#152`), 12 autonomous remediation PRs (`#143`–`#151`, `#153`, `#155`, `#159` for `#126`–`#137`), 3 human/review follow-up PRs (`#154`, `#157`, `#158`), final M5b blind review & technical report (`#156`). |
+| **4. Audit Remediation Waves** | 2026-12-04 – 2026-12-06 | `#142`–`#159` (18 PRs) | Agent rules update (`#142`, `#152`), 12 autonomous `/issue-to-pr` remediation PRs (`#143`–`#151`, `#153`, `#155`, `#159` for `#126`–`#137`), 3 human review follow-up PRs (`#154`, `#157`, `#158`), final M5b blind review & technical report (`#156`). |
 | **5. Final Documentation & Hardening Gates** | 2026-12-06 – 2026-12-07 | `#160`–`#161` (+ `#141`) | English documentation unification & remediation transcript archive (`#160`), Dockerfile `.editorconfig` enforcement, Compose `chown -R`, text format gate & orphan sync detection (`#161`), and this final report (`#141`). |
 
 ---
