@@ -50,6 +50,19 @@ function Get-FileSignature([string]$path) {
     return (Get-FileHash -Path $path -Algorithm SHA256).Hash
 }
 
+# Files in .claude/agents/ that have no source in any skills/*/agents/ (the agent was deleted
+# or renamed in skills/ and its registered copy was left behind).
+function Get-OrphanedAgentFiles {
+    if (-not (Test-Path $agentsTarget -PathType Container)) { return @() }
+    $sourceNames = @(Get-ChildItem -Path (Join-Path $repoRoot 'skills') -Directory |
+        ForEach-Object { Join-Path $_.FullName 'agents' } |
+        Where-Object { Test-Path $_ -PathType Container } |
+        ForEach-Object { Get-ChildItem -Path $_ -Filter '*.md' -File } |
+        ForEach-Object { $_.Name })
+    return @(Get-ChildItem -Path $agentsTarget -Filter '*.md' -File |
+        Where-Object { $sourceNames -cnotcontains $_.Name })
+}
+
 # Source files of skills/<name>/agents/*.md.
 function Get-AgentSourceFiles {
     if (-not (Test-Path $agentsSource -PathType Container)) { return @() }
@@ -76,6 +89,12 @@ if ($Check) {
         }
     }
 
+    # 3) No orphaned agent may remain in .claude/agents/ (deleted from skills/<name>/agents/).
+    foreach ($orphan in (Get-OrphanedAgentFiles)) {
+        Write-Host "Orphaned agent (no source in skills/*/agents/): $($orphan.FullName)" -ForegroundColor Red
+        $ok = $false
+    }
+
     if (-not $ok) {
         Write-Host "Run: scripts/sync-claude-skills.ps1 -Skill $Skill" -ForegroundColor Red
         exit 1
@@ -92,9 +111,15 @@ foreach ($target in @($claudeTarget, $copilotTarget)) {
     Write-Host "Synced $source -> $target"
 }
 
+# Orphaned agents: registered copies whose source was deleted from skills/*/agents/.
+foreach ($orphan in (Get-OrphanedAgentFiles)) {
+    Remove-Item -Path $orphan.FullName -Force
+    Write-Host "Removed orphaned agent: $($orphan.FullName)"
+}
+
 # Subagent registration: .claude/agents/ is shared by both Claude Code and VS Code
 # GitHub Copilot, so only the files that exist in skills/<name>/agents/ are copied
-# here (other agents in that directory are left alone, and no separate
+# here (agents of other skills are left alone, and no separate
 # .github/agents/ copy is created).
 $agentFiles = Get-AgentSourceFiles
 if ($agentFiles.Count -gt 0) {
