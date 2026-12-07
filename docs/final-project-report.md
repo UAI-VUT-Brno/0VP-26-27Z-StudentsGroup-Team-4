@@ -106,15 +106,14 @@ Both modes persist through `IFileStorage` / `PhysicalFileStorage.WriteAllTextAsy
 
 ### 2.5 Testing Strategy, Live Code Coverage & Verification Commands
 
-Live Cobertura coverage measured on this commit via `dotnet test UAI.ZeroVP.sln --configuration Release --filter "Category!=Performance" --collect:"Code Coverage;Format=Cobertura"`:
+Live code coverage across production assemblies (`UAI.ZeroVP.DTO`, `UAI.ZeroVP.Data`, `UAI.ZeroVP.API`; `46` classes across `43` files with sequence points, `4,751` total lines), aggregated from Cobertura via `ReportGenerator 5.6.3.0` (excluding test assemblies and Roslyn `OpenApiXmlCommentSupport` generated sources):
 
-| Assembly | Line Coverage | Branch Coverage | Notes |
+| Assembly | Line Coverage | Branch Coverage | Key Highlights |
 |---|---|---|---|
-| `UAI.ZeroVP.DTO` | `85.4%` | `100.0%` | Request/response records, `ExplicitOffsetDateTimeOffsetJsonConverter`, validation attributes |
-| `UAI.ZeroVP.Data` | `79.7%` | `93.8%` | `InMemoryTodoRepository`, `SharedJsonFileTodoRepository`, `PhysicalFileStorage`, `TodoItem`, query extensions |
-| `UAI.ZeroVP.API` | `37.8%` | `45.7%` | Controllers, binders, mappers, `TodoPersistenceHostedService`, health check, logging, `InstanceIdentity`, MCP, `Program.cs` |
-| **Solution Total (`src/`)** | **`74.9%`** (`7468` / `9964`) | **`63.9%`** (`1340` / `2096`) | `584 / 584 non-performance tests passed` |
-
+| `UAI.ZeroVP.DTO` | **95.4%** (`105` / `110`) | **95.4%** (`42` / `44`) | `ExplicitOffsetDateTimeOffsetJsonConverter` **100% / 100%**; `CreateWeeklyTodoItemsRequest` **100% / 75%** |
+| `UAI.ZeroVP.Data` | **95.2%** (`1,220` / `1,281`) | **94.5%** (`329` / `348`) | `SharedJsonFileTodoRepository` **95.6% / 96.7%**; `InMemoryTodoRepository` **93.3% / 90.1%**; `PhysicalFileStorage` **97.3% / 85.7%**; `TodoQueryExtensions` **100% / 100%** |
+| `UAI.ZeroVP.API` | **89.1%** (`1,177` / `1,320`) | **90.6%** (`408` / `450`) | `TodosController` **99.2% / 94.1%**; `InfoController`, `TodoMapper`, `TodoMcpTools`, `TodoPersistenceHostedService`, `RequestLoggingMiddleware`, `LogSanitizer`, `UserIdQueryModelBinder` **100% line**; `AsOfUtcModelBinder` **94.8% / 95.8%**; `InstanceIdentity` **94.6% / 94.6%**; `JsonFileLoggerProvider` **86.0% / 90.6%**; `Program` **38.2%** (`87` uncovered lines are Swagger/OpenAPI schema examples & CLI shutdown wait) |
+| **Solution Total (`src/`)** | **92.2%** (`2,502` / `2,711`) | **92.5%** (`779` / `842`) | `584 / 584` non-performance CI tests passing (`FullApiPerformanceTests` runs separately via `performance.yml`) |
 **Quick Local Verification Commands:**
 
 ```powershell
