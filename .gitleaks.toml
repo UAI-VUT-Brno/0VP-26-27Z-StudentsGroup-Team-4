@@ -1,11 +1,15 @@
 title = "UAI.ZeroVP gitleaks config"
 
-# Zachovat vsechna vychozi pravidla gitleaks a jen pridat vyjimky.
+# Keep all default gitleaks rules and only add exceptions.
 [extend]
 useDefault = true
 
+# Narrow allowlist: only the one fake value that a unit test uses on purpose.
+# QueryString_IsNeverWrittenToTheLog (tests/UAI.ZeroVP.Tests/Logging/RequestLoggingMiddlewareTests.cs)
+# sends "?token=tajne-heslo-123" to prove that query strings never reach the log.
+# Everything else under tests/ is scanned like the rest of the repository.
 [allowlist]
-description = "Testovaci soubory obsahuji smyslena data"
-paths = [
-  '''(?i)tests/.*'''
+description = "Fake token used by the request-logging test"
+regexes = [
+  '''tajne-heslo-123'''
 ]
