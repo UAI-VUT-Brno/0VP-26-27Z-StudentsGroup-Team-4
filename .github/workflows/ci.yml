@@ -5,7 +5,7 @@ on:
     branches:
       - main
       - 'feature/**'
-      - 'feat/**'  
+      - 'feat/**'
       - 'fix/**'
       - 'perf/**'
   pull_request:
@@ -38,6 +38,10 @@ jobs:
       - name: Verify formatting (.editorconfig)
         run: dotnet format UAI.ZeroVP.sln --verify-no-changes --no-restore
 
+      - name: Verify formatting of non-C# text files (.editorconfig)
+        shell: pwsh
+        run: ./scripts/verify-text-format.ps1
+
       - name: Build
         run: dotnet build UAI.ZeroVP.sln --configuration Release --no-restore
 
@@ -68,8 +72,16 @@ jobs:
       - name: Verify .claude/ and Copilot prompt copies are in sync with skills/
         shell: bash
         run: |
-          bash scripts/sync-claude-skills.sh issue-to-pr --check
-          bash scripts/sync-claude-skills.sh review-pr --check
+          shopt -s nullglob
+          found=0
+          for dir in skills/*/; do
+            bash scripts/sync-claude-skills.sh "$(basename "$dir")" --check
+            found=1
+          done
+          if (( found == 0 )); then
+            echo "No skills found in skills/" >&2
+            exit 1
+          fi
 
   security-scan:
     runs-on: ubuntu-latest
