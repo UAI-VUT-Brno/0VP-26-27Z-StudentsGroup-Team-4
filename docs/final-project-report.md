@@ -13,10 +13,10 @@ This report summarizes the final architecture, runtime behavior, quality gates, 
 ```text
 UAI.ZeroVP.sln                      Solution root (builds both locally and in Docker)
 ├── Directory.Build.props           Shared .NET analyzer, warning, and C# build settings
-├── Dockerfile & docker-compose.yml Multi-stage container build + 2-replica Compose stack
+├── Dockerfile & docker-compose.yml Multi-stage container build + Compose stack (`storage`, scalable `api`, Nginx `gateway`)
 ├── .dockerignore & .editorconfig   Docker context exclusions & cross-OS formatting rules
 ├── .gitleaks.toml                  Secret-scan rules and narrow false-positive allowlist
-├── nginx/default.conf              Reverse-proxy container config routing traffic to api-1 & api-2
+├── nginx/default.conf              Reverse-proxy container config load-balancing across all `api` replicas
 ├── src/
 │   ├── UAI.ZeroVP.DTO/             API contracts (8 .cs files, 417 LOC)
 │   ├── UAI.ZeroVP.Data/            Domain entity, query helpers, dual repositories (15 .cs files, 1724 LOC)
@@ -77,7 +77,7 @@ Controllers depend only on `ITodoRepository` and DTO contracts, keeping storage 
    - `TodoPersistenceHostedService` loads persisted tasks on `StartAsync` and performs a single final flush in `StopAsync` bounded by an independent 5-second `CancellationTokenSource` (avoiding premature cancellation from an expired host shutdown token).
    - If `todos.json` is corrupted, a timestamped backup is created and logged; if creating that backup fails, `_saveSuspended` prevents overwriting the original file.
 2. **`SharedJsonFileTodoRepository` (shared cross-process / Docker Compose mode):**
-   - Activated via `JsonPersistence:Shared=true` (used by `api-1` and `api-2` in `docker-compose.yml`).
+   - Activated via `JsonPersistence:Shared=true` (enabled for all `api` replicas in `docker-compose.yml`, and by `scripts/run-instances.*` for local instances `api-1`, `api-2`, ...).
    - Coordinates multi-process reads/writes via `SemaphoreSlim _gate` and an OS-level exclusive lock file (`FileShare.None`) with bounded retry/backoff. On corrupted JSON backup failure, writes abort by throwing `IOException` so existing disk state is preserved.
    - `TodoPersistenceHostedService.StopAsync` skips redundant shutdown flushes when `_storageDescriptor` reports `Persistent == false` or `Shared == true`.
 
@@ -85,14 +85,14 @@ Both modes persist through `IFileStorage` / `PhysicalFileStorage.WriteAllTextAsy
 
 ### 2.3 Multi-Instance Scaling, Observability, MCP & DevSecOps CI
 
-- **Multi-Instance & Reverse Proxy:** `InstanceIdentity` derives `{MachineName}-{port}` (falling back to PID when port `0` is bound or explicit `Instance:Id`). `docker-compose.yml` launches `api-1` and `api-2` sharing a `todo-data` volume behind Nginx (`nginx/default.conf`, HTTP on port `8080`, `least_conn` or round-robin upstream balancing across instances).
+- **Multi-Instance & Reverse Proxy:** `InstanceIdentity` derives `{MachineName}-{port}` (falling back to PID when port `0` is bound or explicit `Instance:Id`). `docker-compose.yml` defines three services: `storage` (prepares the shared `todo-data` volume), a scalable `api` service (`docker compose up --scale api=N`; replicas listen on internal port `8080` only and share the volume) and an Nginx `gateway` (`nginx/default.conf`; container port `80`, published on host port `5258` via `GATEWAY_PORT`). Nginx re-resolves the `api` service name through Docker DNS (`resolver 127.0.0.11`), so requests are distributed across the replica addresses and added or removed replicas are picked up without restarting Nginx. Local multi-instance runs without Docker (`scripts/run-instances.*`) use the instance IDs `api-1`, `api-2`, ...
 - **Custom Structured JSONL Logging:** `JsonFileLoggerProvider` batches log entries asynchronously via a bounded `Channel<string>` with backpressure drop tracking, deterministic per-instance log naming (`LogFileNaming`), 14-day file retention, and CWE-117 control-character sanitization (`LogSanitizer`). `RequestLoggingMiddleware` and `ApplicationLifecycleLogger` log structured HTTP/lifecycle events while excluding `/health` noise by default.
 - **MCP Safety:** `appsettings.Development.json` turns `Mcp:Enabled` on for local tooling, whereas `appsettings.json` keeps it `false` and `docker-compose.yml` explicitly sets `Mcp__Enabled=false` so `ASPNETCORE_ENVIRONMENT=Development` in containers never exposes unauthenticated `/mcp`.
 - **CI/CD Quality Gates (`.github/workflows/ci.yml`):**
   1. `build-and-test`: `dotnet restore`, `dotnet format UAI.ZeroVP.sln --verify-no-changes --no-restore`, `Release` build, `dotnet test --filter "Category!=Performance"`, plus `scripts/verify-text-format.ps1` (enforcing `.editorconfig` UTF-8/LF/CRLF/final-newline rules on non-C# text files).
   2. `skills-sync-check`: verifies `skills/` matches `.claude/` and `.github/skills/` with zero orphaned agents.
   3. `security-scan`: runs `scripts/security-scan.ps1 -RequireGitleaks` (`dotnet list package --vulnerable --include-transitive` + `gitleaks` full-history secret scan).
-  4. `performance.yml`: on-demand workflow running `FullApiPerformanceTests` (verifying `< 500 ms` response targets).
+  4. *(separate workflow, not part of `ci.yml`)* `performance.yml`: manual-only (`workflow_dispatch`) workflow running `FullApiPerformanceTests` (verifying `< 500 ms` response targets).
 
 ### 2.4 Audit Remediation Summary (Before vs. After)
 
@@ -102,7 +102,7 @@ Both modes persist through `IFileStorage` / `PhysicalFileStorage.WriteAllTextAsy
 | Concurrency & Atomicity | Non-atomic batch seeding/inserts, LWW race in `Complete`, blocking `.Wait()` / sync I/O in async paths | `lock (_itemsLock)` atomic batches, optimistic `version` `409 Conflict` across `PUT` and `POST /complete`, true async `IFileStorage` with `FileOptions.WriteThrough` |
 | Shared Storage & Shutdown | Unbounded or host-token-aborted shutdown flush; risk of overwriting corrupted JSON if backup failed | Independent 5 s shutdown persistence timeout; skipped flush for `Shared` mode; corruption backup + `_saveSuspended` / `IOException` write protection; `/health` dir probe |
 | Observability & Security | Dropped log entries under retry not preserved; unauthenticated MCP exposure risk in Compose | Pending log entries retained until flush; CWE-117 `LogSanitizer`; explicit `Mcp__Enabled=false` in `docker-compose.yml`; non-root container UID `1654` with volume `chown -R` |
-| Tooling & Hygiene | Mixed Czech/English strings, `.editorconfig` drift, missing non-C# checks, agent permission/encoding bugs | 100% English `src/`, `tests/`, and `docs/`; `verify-text-format.ps1` in CI & Docker; UTF-8 PowerShell agent guards; orphan-agent check in `sync-claude-skills.*` |
+| Tooling & Hygiene | Mixed Czech/English strings, `.editorconfig` drift, missing non-C# checks, agent permission/encoding bugs | 100% English `src/`, `tests/`, and `docs/`; `verify-text-format.ps1` in CI (the Docker build enforces the `.editorconfig` security analyzers); UTF-8 PowerShell agent guards; orphan-agent check in `sync-claude-skills.*` |
 
 ### 2.5 Testing Strategy, Live Code Coverage & Verification Commands
 
@@ -112,8 +112,11 @@ Live code coverage across production assemblies (`UAI.ZeroVP.DTO`, `UAI.ZeroVP.D
 |---|---|---|---|
 | `UAI.ZeroVP.DTO` | **95.4%** (`105` / `110`) | **95.4%** (`42` / `44`) | `ExplicitOffsetDateTimeOffsetJsonConverter` **100% / 100%**; `CreateWeeklyTodoItemsRequest` **100% / 75%** |
 | `UAI.ZeroVP.Data` | **95.2%** (`1,220` / `1,281`) | **94.5%** (`329` / `348`) | `SharedJsonFileTodoRepository` **95.6% / 96.7%**; `InMemoryTodoRepository` **93.3% / 90.1%**; `PhysicalFileStorage` **97.3% / 85.7%**; `TodoQueryExtensions` **100% / 100%** |
-| `UAI.ZeroVP.API` | **89.1%** (`1,177` / `1,320`) | **90.6%** (`408` / `450`) | `TodosController` **99.2% / 94.1%**; `InfoController`, `TodoMapper`, `TodoMcpTools`, `TodoPersistenceHostedService`, `RequestLoggingMiddleware`, `LogSanitizer`, `UserIdQueryModelBinder` **100% line**; `AsOfUtcModelBinder` **94.8% / 95.8%**; `InstanceIdentity` **94.6% / 94.6%**; `JsonFileLoggerProvider` **86.0% / 90.6%**; `Program` **38.2%** (`87` uncovered lines are Swagger/OpenAPI schema examples & CLI shutdown wait) |
-| **Solution Total (`src/`)** | **92.2%** (`2,502` / `2,711`) | **92.5%** (`779` / `842`) | `584 / 584` non-performance CI tests passing (`FullApiPerformanceTests` runs separately via `performance.yml`) |
+| `UAI.ZeroVP.API` | **89.2%** (`1,177` / `1,320`) | **90.7%** (`408` / `450`) | `TodosController` **99.2% / 94.1%**; `InfoController`, `TodoMapper`, `TodoMcpTools`, `TodoPersistenceHostedService`, `RequestLoggingMiddleware`, `LogSanitizer`, `UserIdQueryModelBinder` **100% line**; `AsOfUtcModelBinder` **94.8% / 95.8%**; `InstanceIdentity` **94.6% / 94.6%**; `JsonFileLoggerProvider` **86.0% / 90.6%**; `Program` **38.2%** (`87` uncovered lines are Swagger/OpenAPI schema examples & CLI shutdown wait) |
+| **Solution Total (`src/`)** | **92.3%** (`2,502` / `2,711`) | **92.5%** (`779` / `842`) | `584 / 584` non-performance CI tests passing (`FullApiPerformanceTests` runs separately via `performance.yml`) |
+
+*Coverage tooling note:* the Cobertura collector and `ReportGenerator` are not part of the repository (no coverage package in `UAI.ZeroVP.Tests.csproj` and no coverage step in CI). The figures above come from a local measurement run with external tooling and are not reproduced by CI.
+
 **Quick Local Verification Commands:**
 
 ```powershell
@@ -195,13 +198,13 @@ Out of **71 merged PRs**, **60 PRs (84.5%)** were merged by a **different** team
 | **Autonomous `/issue-to-pr` Remediation (`#126`–`#137` $\rightarrow$ PRs `#143`–`#151`, `#153`, `#155`, `#159`)** | **12 merged PRs** (`50` stage commits) | Merged to `main` after review & follow-ups | Triggered runs, reviewed diffs, fixed subtle follow-ups (`#154`, `#157`, `#158`), archived sanitized transcripts |
 | **Automated `/review-pr` Reviewer (`skills/review-pr`)** | **32 runs** on `21` PRs | Caught edge-case bugs & style issues early | Triggered reviews, verified findings against real code, merged after human approval |
 
-### 3.5 Chronological Development Phases (7 Phases)
+### 3.5 Chronological Development Phases (Phases 1–7)
 
 1. **Phase 1 & 2 — Starter Baseline & Core API Foundations (Sep 22 – Oct 26, 2026):**
    - Course tasks `#1`–`#10` (PRs `#3`, `#4`, `#7`, `#8`, `#11`, `#41`): xUnit suite, persistent JSONL logging, `< 500 ms` performance optimization, OpenAPI/Swagger documentation, GitHub Actions CI pipeline, and weekly recurring task creation.
 2. **Phase 3 — Scaling, Persistence, Multi-User Filtering & Docker (Oct 21 – Oct 31, 2026):**
    - Course tasks `#12`–`#23` & `#37`–`#40` (PRs `#24`, `#25`, `#42`–`#48`): Gitleaks & NuGet vulnerability scanning, JSON persistence, multi-instance execution + shared storage, lightweight `userId` + `"My Tasks"`, dedicated test suites, `Dockerfile` + Nginx Compose stack.
-3. **Pre-Agent Stabilization & Tooling Fixes (Oct 25 – Nov 9, 2026):**
+3. **Phase 3b — Pre-Agent Stabilization & Tooling Fixes (Oct 25 – Nov 9, 2026):**
    - Before starting the agentic workflow, the team ran a dedicated stabilization/tooling fix round: reverted Dependabot auto-update PR `#26` via `#34`, locked `.github/dependabot.yml` to recommend-only (`#35` / PR `#36`), and shipped the read-only MCP endpoint (`#49` / PR `#50`).
 4. **Phase 4 — `/issue-to-pr` Agent Pipeline & Benchmark (Nov 13 – Nov 19, 2026):**
    - Built the 4-stage `/issue-to-pr` skill (`#51`–`#63`, PRs `#58`–`#63`), automated metrics script (`#64`), and executed the Copilot vs. Autonomous benchmark (`#65`/`#66`, `#67` setup).
@@ -210,7 +213,7 @@ Out of **71 merged PRs**, **60 PRs (84.5%)** were merged by a **different** team
 6. **Phase 6 — Deep Remediation Waves (`R1a`–`R11`) & Final Benchmark Report (Dec 4 – Dec 6, 2026):**
    - Hardened `/issue-to-pr` tooling (`#142`), executed 12 autonomous remediation runs (`#143`–`#155`, `#159`) plus human deep-review hardening PRs (`#152`, `#154`, `#157`, `#158`), completed M5b blind review & `technical-report.md` (`#156`), and unified all documentation to English while archiving redacted transcripts (`#160`).
 7. **Phase 7 — Final Infrastructure Hardening & Final Project Report (Dec 7, 2026):**
-   - Enforced `.editorconfig` in CI (`scripts/verify-text-format.ps1`) and Docker builds, hardened Compose volume permissions (`chown -R`), and added orphan-agent checks (`#161`), followed by this consolidated final report (`#141`).
+   - Enforced `.editorconfig` in CI (`scripts/verify-text-format.ps1`) and the Docker build (`.editorconfig` security analyzers), hardened Compose volume permissions (`chown -R`), and added orphan-agent checks (`#161`), followed by this consolidated final report (`#141`).
 
 ---
 
