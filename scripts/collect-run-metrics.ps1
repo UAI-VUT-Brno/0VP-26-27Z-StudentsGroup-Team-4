@@ -112,9 +112,11 @@ function Get-ExpectedEol {
     $name = [System.IO.Path]::GetFileName($Path)
     $ext = [System.IO.Path]::GetExtension($Path).ToLowerInvariant()
     $lfExtensions = @('.md', '.sh', '.conf', '.env')
-    $lfNames = @('Dockerfile', '.dockerignore', '.git-blame-ignore-revs')
+    $lfNames = @('Dockerfile', '.dockerignore', '.git-blame-ignore-revs', 'compose.yaml')
     if ($lfExtensions -contains $ext) { return 'LF' }
-    if ($lfNames -contains $name -or $name -like 'Dockerfile.*') { return 'LF' }
+    if ($lfNames -contains $name) { return 'LF' }
+    # Same patterns as the LF section of .editorconfig.
+    if ($name -like 'Dockerfile.*' -or $name -like 'compose.*.yaml' -or $name -like '*.dockerignore') { return 'LF' }
     return 'CRLF'
 }
 
