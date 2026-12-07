@@ -55,6 +55,7 @@ See [docs/architecture.md](docs/architecture.md) for layers, request flow, stora
 | `/issue-to-pr` evaluation & remediation runs | [docs/issue-to-pr.md](docs/issue-to-pr.md) |
 | AI agent identity and rules | [SOUL.md](SOUL.md) |
 | AI agent `/review-pr` (C# reviewer) | [skills/review-pr/SKILL.md](skills/review-pr/SKILL.md), [skills/review-pr/agents/csharp-reviewer.md](skills/review-pr/agents/csharp-reviewer.md) |
+| Final project & contribution report | [docs/final-project-report.md](docs/final-project-report.md) |
 
 ## Data storage
 
