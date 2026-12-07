@@ -1,34 +1,33 @@
-# Sestavené binárky a dočasné složky
+# Build outputs and temporary folders
 **/bin/
 **/obj/
 **/out/
 **/publish/
 
-# Verzování a CI
+# Version control and CI
 .git/
 .gitignore
 .github/
 
-# Logy a lokální data
+# Logs and local data
 **/logs/
 **/data/
 *.log
 
-# IDE a konfigurace editoru
+# IDE and editor configuration
 .vs/
 .vscode/
 .idea/
 *.user
 *.suo
 
-# Testy, skripty a dokumentace nepotřebné pro build
+# Tests, scripts and documentation are not needed for the build
 tests/
 docs/
 scripts/
-case-study-*/
 *.md
 *.zip
 
-# Konfigurace nasazení (do image se nekopíruje; nginx.conf se připojuje jako svazek)
+# Deployment configuration (not copied into the image; nginx.conf is mounted as a volume)
 nginx/
 docker-compose*.yml

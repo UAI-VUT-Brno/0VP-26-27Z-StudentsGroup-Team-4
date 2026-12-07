@@ -1,6 +1,6 @@
-# Sjednocené kódování a formátování napříč editory.
-# UTF-8 s BOM je u zdrojových souborů C# nutnost: bez BOM dekóduje kompilátor
-# na Windows zdrojový kód systémovou ANSI kódovou stránkou a diakritika se rozbije.
+# Unified encoding and formatting across editors.
+# UTF-8 with BOM is a must for C# source files: without a BOM the compiler on Windows
+# decodes the source with the system ANSI code page and diacritics get corrupted.
 root = true
 
 [*]
@@ -21,11 +21,11 @@ indent_size = 2
 [*.{csproj,props,targets}]
 indent_size = 2
 
-# Shell skripty se spouští v Linuxu / macOS / Git Bash; CRLF by shell rozbil.
+# Shell scripts run on Linux / macOS / Git Bash; CRLF would break the shell.
 [*.sh]
 end_of_line = lf
 
-# Docker a nginx čtou tyto soubory po řádcích; LF a žádný BOM.
+# Docker and nginx read these files line by line; LF and no BOM.
 [{Dockerfile,Dockerfile.*,*.dockerignore,.dockerignore,compose.yaml,compose.*.yaml,*.conf,*.env,.git-blame-ignore-revs}]
 charset = utf-8
 end_of_line = lf

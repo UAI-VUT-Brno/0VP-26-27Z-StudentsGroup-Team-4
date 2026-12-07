@@ -1,28 +1,28 @@
 <#
 .SYNOPSIS
-  Lokalni bezpecnostni kontrola projektu (stejne kontroly bezi i v CI).
+  Local security check of the project (the same checks run in CI).
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts/security-scan.ps1
 #>
 
 param(
-    # V CI nastavujeme: chybejici gitleaks je chyba, ne jen varovani.
+    # Set in CI: a missing gitleaks is an error, not just a warning.
     [switch]$RequireGitleaks
 )
 
 $ErrorActionPreference = 'Stop'
-Set-Location (Split-Path -Parent $PSScriptRoot)   # koren repozitare
+Set-Location (Split-Path -Parent $PSScriptRoot)   # repository root
 $failed = $false
 
-Write-Host '==> [1/3] Zranitelne NuGet balicky'
+Write-Host '==> [1/3] Vulnerable NuGet packages'
 
 dotnet restore UAI.ZeroVP.sln
 if ($LASTEXITCODE -ne 0) {
-    Write-Host 'Restore selhal (pravdepodobne zranitelny balicek, viz chyby NU190x vyse).' -ForegroundColor Red
+    Write-Host 'Restore failed (probably a vulnerable package, see the NU190x errors above).' -ForegroundColor Red
     $failed = $true
 }
 else {
-    # JSON vystup nezavisi na jazyce SDK (u tebe cesky), takze se da spolehlive parsovat.
+    # JSON output does not depend on the SDK language, so it can be parsed reliably.
     $json = dotnet list UAI.ZeroVP.sln package --vulnerable --include-transitive --format json --output-version 1 |
         Out-String | ConvertFrom-Json
 
@@ -47,29 +47,29 @@ else {
         $failed = $true
     }
     else {
-        Write-Host 'OK: zadne zname zranitelnosti.' -ForegroundColor Green
+        Write-Host 'OK: no known vulnerabilities.' -ForegroundColor Green
     }
 }
 
 Write-Host ''
-Write-Host '==> [2/3] Staticka analyza kodu (Roslyn security analyzers)'
+Write-Host '==> [2/3] Static code analysis (Roslyn security analyzers)'
 
 dotnet build UAI.ZeroVP.sln --configuration Release --nologo
 if ($LASTEXITCODE -ne 0) {
-    Write-Host 'Build selhal (pravdepodobne nalez bezpecnostniho analyzatoru CA3xxx/CA5xxx, viz chyby vyse).' -ForegroundColor Red
+    Write-Host 'Build failed (probably a finding of a security analyzer CA3xxx/CA5xxx, see the errors above).' -ForegroundColor Red
     $failed = $true
 }
 else {
-    Write-Host 'OK: analyzatory nenasly bezpecnostni problemy.' -ForegroundColor Green
+    Write-Host 'OK: the analyzers found no security problems.' -ForegroundColor Green
 }
 Write-Host ''
 
 Write-Host ""
-Write-Host '==> [3/3] Detekce secretu (Gitleaks)'
+Write-Host '==> [3/3] Secret detection (Gitleaks)'
 $skipped = $false
 
 if (Get-Command gitleaks -ErrorAction SilentlyContinue) {
-    # gitleaks loguje na stderr; ve Windows PowerShellu 5.1 by to s 'Stop' vyhodilo vyjimku.
+    # gitleaks logs to stderr; in Windows PowerShell 5.1 that would throw with 'Stop'.
     $prevPref = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     $gitleaksOutput = gitleaks detect --source . --no-banner --verbose 2>&1
@@ -78,30 +78,30 @@ if (Get-Command gitleaks -ErrorAction SilentlyContinue) {
 
     if ($gitleaksExit -ne 0) {
         $gitleaksOutput | ForEach-Object { Write-Host $_ }
-        Write-Host 'Chyba: nalezeny unikajici secrety!' -ForegroundColor Red
+        Write-Host 'Error: leaked secrets found!' -ForegroundColor Red
         $failed = $true
     }
     else {
-        Write-Host 'OK: zadne secrety nenalezeny.' -ForegroundColor Green
+        Write-Host 'OK: no secrets found.' -ForegroundColor Green
     }
 }
 elseif ($RequireGitleaks) {
-    Write-Host "Chyba: 'gitleaks' neni nainstalovan a je vyzadovan (-RequireGitleaks)." -ForegroundColor Red
+    Write-Host "Error: 'gitleaks' is not installed and is required (-RequireGitleaks)." -ForegroundColor Red
     $failed = $true
 }
 else {
-    Write-Host "Varovani: 'gitleaks' neni nainstalovan, kontrola secretu PRESKOCENA." -ForegroundColor Yellow
-    Write-Host '  Instalace: winget install gitleaks'
+    Write-Host "Warning: 'gitleaks' is not installed, the secret check was SKIPPED." -ForegroundColor Yellow
+    Write-Host '  Install: winget install gitleaks'
     $skipped = $true
 }
 Write-Host ''
 
 if ($failed) {
-    Write-Host 'SECURITY SCAN: SELHAL' -ForegroundColor Red
+    Write-Host 'SECURITY SCAN: FAILED' -ForegroundColor Red
     exit 1
 }
 if ($skipped) {
-    Write-Host 'SECURITY SCAN: OK (ale kontrola secretu byla preskocena)' -ForegroundColor Yellow
+    Write-Host 'SECURITY SCAN: OK (but the secret check was skipped)' -ForegroundColor Yellow
     exit 0
 }
 Write-Host 'SECURITY SCAN: OK' -ForegroundColor Green

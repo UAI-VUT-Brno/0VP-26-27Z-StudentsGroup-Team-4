@@ -9,7 +9,7 @@
     - ONE shared storage   (JsonPersistence__Shared = true, JsonPersistence__FilePath = <DataFile>)
   All instances read and write the same JSON file, so a task created through one instance is
   visible through every other. Press Ctrl+C to stop all instances.
-  See the README section "Vice instanci na localhostu".
+  See the README section "Multiple instances on localhost".
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts/run-instances.ps1 -Count 3
 .EXAMPLE

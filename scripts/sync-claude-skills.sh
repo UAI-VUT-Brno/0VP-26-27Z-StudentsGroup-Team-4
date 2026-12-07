@@ -33,6 +33,20 @@ if [[ ! -d "$SOURCE" ]]; then
   exit 1
 fi
 
+# Prints every file in .claude/agents/ that has no source in any skills/*/agents/
+# (i.e. the agent was deleted or renamed in skills/ and its registered copy was left behind).
+find_orphaned_agents() {
+  [[ -d "$AGENTS_TARGET" ]] || return 0
+  local file name
+  for file in "$AGENTS_TARGET"/*.md; do
+    [[ -e "$file" ]] || continue
+    name="$(basename "$file")"
+    if ! compgen -G "$REPO_ROOT/skills/*/agents/$name" > /dev/null; then
+      echo "$file"
+    fi
+  done
+}
+
 if (( CHECK )); then
   status=0
 
@@ -56,6 +70,12 @@ if (( CHECK )); then
     done
   fi
 
+  # 3) No orphaned agent may remain in .claude/agents/ (deleted from skills/<name>/agents/).
+  while IFS= read -r orphan; do
+    echo "Orphaned agent (no source in skills/*/agents/): $orphan" >&2
+    status=1
+  done < <(find_orphaned_agents)
+
   if (( status == 0 )); then
     echo "In sync: $CLAUDE_TARGET, $COPILOT_TARGET and $AGENTS_TARGET"
     exit 0
@@ -72,9 +92,15 @@ for target in "$CLAUDE_TARGET" "$COPILOT_TARGET"; do
   echo "Synced $SOURCE -> $target"
 done
 
+# Orphaned agents: registered copies whose source was deleted from skills/*/agents/.
+while IFS= read -r orphan; do
+  rm -f "$orphan"
+  echo "Removed orphaned agent: $orphan"
+done < <(find_orphaned_agents)
+
 # Subagent registration: .claude/agents/ is shared by both Claude Code and VS Code
 # GitHub Copilot, so only the files that exist in skills/<name>/agents/ are copied
-# here (other agents in that directory are left alone, and no separate
+# here (agents of other skills are left alone, and no separate
 # .github/agents/ copy is created).
 if [[ -d "$AGENTS_SOURCE" ]]; then
   mkdir -p "$AGENTS_TARGET"

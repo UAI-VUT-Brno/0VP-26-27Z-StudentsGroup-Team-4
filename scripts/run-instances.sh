@@ -6,7 +6,7 @@
 # (zerovp-<id>-yyyyMMdd.log). All instances use ONE shared JSON storage file
 # (JsonPersistence__Shared=true), so a task created through one instance is visible through
 # every other. Press Ctrl+C to stop all of them.
-# See the README section "Vice instanci na localhostu".
+# See the README section "Multiple instances on localhost".
 #
 # Usage:   scripts/run-instances.sh [COUNT] [BASE_PORT]
 # Env:     ID_PREFIX (default api), ASPNETCORE_ENVIRONMENT (default Development),

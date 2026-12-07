@@ -1,14 +1,17 @@
-# Celé cílové nasazení v kontejnerech:
+# The whole target deployment in containers:
 #
-#   klient --> gateway (nginx, jediný vstup) --> api x N (repliky) --> storage (volume todo-data)
+#   client --> gateway (nginx, single entry point) --> api x N (replicas) --> storage (volume todo-data)
 #
-# Spuštění tří replic:  docker compose up --build -d --scale api=3
-# Podrobnosti jsou v README, sekce "Spuštění v Dockeru (Docker Compose)".
+# Starting three replicas:  docker compose up --build -d --scale api=3
+# Details are in the README, section "Running with Docker".
 
 services:
-  # Jediné úložiště. Data jsou v JSON souboru na pojmenovaném svazku todo-data, který sdílejí
-  # všechny repliky API. Služba svazek připraví (práva pro uživatele aplikace) a hlásí se jako
-  # "healthy", až je připravený. Repliky API na ni čekají přes depends_on.
+  # The single storage. The data lives in a JSON file on the named volume todo-data, which is
+  # shared by all API replicas. The service prepares the volume (ownership for the application
+  # user) and reports "healthy" once it is ready. The API replicas wait for it via depends_on.
+  # chown -R: files already present in the volume (e.g. created as root by an earlier run) must
+  # be owned by the non-root application user too (APP_UID=1654), otherwise the replicas get
+  # "Permission denied".
   storage:
     image: busybox:1.37
     init: true
@@ -18,7 +21,7 @@ services:
       - -c
       - >-
         rm -f /data/.storage-ready
-        && chown 1654:1654 /data
+        && chown -R 1654:1654 /data
         && touch /data/.storage-ready
         && exec tail -f /dev/null
     volumes:
@@ -31,8 +34,8 @@ services:
       start_period: 2s
     restart: unless-stopped
 
-  # API. Bez published portu a bez container_name, aby šlo škálovat (--scale api=N).
-  # Ven vede jen gateway; repliky se rozlišují v GET /api/info (instanceId).
+  # API. No published port and no container_name, so that it can be scaled (--scale api=N).
+  # Only the gateway is exposed; replicas are told apart in GET /api/info (instanceId).
   api:
     build:
       context: .
@@ -49,12 +52,12 @@ services:
       # back off explicitly - otherwise every replica behind nginx would expose /mcp with no
       # authentication. See docs/mcp.md for how to opt in locally if you need it.
       - Mcp__Enabled=false
-      # Sdílené úložiště: jeden JSON soubor na svazku, všechny repliky stejná cesta.
+      # Shared storage: one JSON file on the volume, the same path for all replicas.
       - JsonPersistence__Enabled=true
       - JsonPersistence__Shared=true
       - JsonPersistence__FilePath=/data/todos.json
-      # Logy bez kolizí: každá replika má vlastní kontejner i vlastní soubor
-      # zerovp-<instanceId>-yyyyMMdd.log. Konzolový výstup: docker compose logs api
+      # Logs without collisions: every replica has its own container and its own file
+      # zerovp-<instanceId>-yyyyMMdd.log. Console output: docker compose logs api
       - FileLogging__Directory=/app/logs
       - FileLogging__IncludeInstanceId=true
     volumes:
@@ -70,7 +73,8 @@ services:
       start_period: 5s
     restart: unless-stopped
 
-  # Jediný vstup do replik: nginx rozděluje požadavky mezi všechny kontejnery služby api.
+  # The single entry point to the replicas: nginx distributes requests across all containers
+  # of the api service.
   gateway:
     image: nginx:1.27-alpine
     ports:

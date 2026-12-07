@@ -1,4 +1,4 @@
-﻿## Výstupy buildu
+## Build outputs
 bin/
 obj/
 [Dd]ebug/
@@ -16,13 +16,16 @@ TestResults/
 ## MCP client config (local dev convenience, not project-managed)
 .mcp.json
 
-## Uživatelské nastavení aplikace
+## User-specific application settings
 appsettings.*.local.json
 
-## Ostatní
+## Other
 *.log
 logs/
 data/
 
-## Claude Code - lokální nastavení (sdílí se jen .claude/skills a .claude/agents)
+## Claude Code - local settings (only .claude/skills and .claude/agents are shared)
 .claude/settings.local.json
+
+## Scratch benchmark test runs (not part of the recorded runs)
+docs/benchmark/runs/test/
