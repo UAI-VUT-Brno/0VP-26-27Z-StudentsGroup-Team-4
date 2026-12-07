@@ -6,6 +6,12 @@ Run all tests from the repository root:
 
     dotnet test
 
+This also runs the load tests (`FullApiPerformanceTests`, 2500 concurrent requests per endpoint). To run the same set as CI (everything except `Category=Performance`):
+
+    dotnet test --filter "Category!=Performance"
+
+On Windows, set `$env:Logging__EventLog__LogLevel__Default = 'None'` first: otherwise `JsonPersistenceHealthCheckTests` can fail with `ObjectDisposedException` from the Windows EventLog provider during host shutdown (Linux CI is not affected; see [docs/final-project-report.md](../../docs/final-project-report.md)).
+
 | File | What it tests | How |
 |---|---|---|
 | TodoItemTests | `TodoItem.Clone()` | Clone has equal values but is an independent object |
@@ -30,7 +36,7 @@ Run all tests from the repository root:
 | MultiProcessInstanceTests (`Category=MultiProcess`) | Real OS processes | Concurrent startup on port 0, create on A -> read on B, 60 simultaneous POSTs across 3 processes (no lost data, no file-in-use errors, valid JSON), restart keeps data |
 | McpServerIntegrationTests, McpDisabledByDefaultTests (`Category=Mcp`) | MCP server at `/mcp` | Real API process on a free local port with 120 tasks and the official MCP client over HTTP: lists the tools, calls `list_todos` (no filter, `isCompleted`, `userId`, both, unknown user) and `get_todo` (found, same as REST, unknown ID, invalid ID); `/mcp` answers 404 unless `Mcp:Enabled=true` |
 | LogFileNamingTests, JsonFileLoggerProviderInstanceTests | Log file naming per instance | File name with/without instance id, sanitizing, two providers in one folder write two files, retention never deletes another instance's files |
-| WeeklyTodosApiTests | `POST /api/todos/repeat` over HTTP | `WebApplicationFactory`; JSON binding and the standard 400 response for 15 invalid bodies, no task created |
+| WeeklyTodosApiTests | `POST /api/todos/repeat` over HTTP | `WebApplicationFactory`; JSON binding and the standard 400 response for 16 invalid bodies, no task created |
 | UserIdFilterTests | `UserIdFilter.FromQuery` / `FromOptionalArgument` | Key absent, no request, present but empty, trimming, blank means no filter |
 | InMemoryTodoRepositoryUserTests | `userId` on the in-memory repository | Real repository; `AddAsync` persists `userId`, stores `null` when omitted |
 | TodosControllerUserTests | `userId` filter on `GetAll` | Controller as a normal class; returns only the matching user's tasks |
@@ -41,6 +47,18 @@ Run all tests from the repository root:
 | TodoPersistenceIntegrationTests | File persistence end to end | Real file storage on a temp path; save and reload across instances, physically corrupted file does not crash the app and is backed up, file created on first save |
 | DockerComposeStaticConfigurationTests | `docker-compose.yml` static check (0VP-T4-F10) | Parses the file without Docker; fails unless the effective `Mcp__Enabled` of the `api` service is `false` |
 | DockerComposeMcpBehaviorTests | `docker-compose.yml` environment at runtime | Starts the real app with the `api` service's environment from the compose file; `/mcp` answers 404, REST API keeps working, negative control without `Mcp__Enabled` proves the test can fail |
+| AsOfUtcModelBinderTests | `AsOfUtcModelBinder` (`?asOfUtc=`) | Direct binder calls; omitted value, explicit offsets (`Z`, `z`, `±HH:mm`), up to 9 fractional digits, rejection of empty and offsetless values |
+| UserIdQueryModelBinderTests | `UserIdQueryModelBinder` (`?userId=`) | Direct binder calls; omitted value is `null`, empty value is an empty string, present value is trimmed |
+| ExplicitOffsetDateTimeOffsetJsonConverterTests | `ExplicitOffsetDateTimeOffsetJsonConverter` | JSON (de)serialization; timestamps without an explicit UTC/offset suffix are rejected |
+| TodosUpdateDueAtUtcApiTests | `PUT /api/todos/{id}` and `dueAtUtc` over HTTP | `WebApplicationFactory`; offsetless value -> 400, non-zero offset normalized to UTC, omitted or `null` clears the due date |
+| JsonPersistenceHealthCheckTests | `GET /health` persistence probe | Healthy without leaving a probe file; inaccessible directory -> unhealthy without leaking the path; cancellation |
+| OptionsValidationStartupTests | Startup validation of configuration options | Invalid and boundary numeric options, blank paths for enabled file options, default Development configuration |
+| StorageInfoDtoTests | `StorageInfoDto` | Structural record equality |
+| InMemoryTodoRepositoryPersistenceTests | `InMemoryTodoRepository.LoadAsync` | Missing directory/file with and without seed data, deferred seeding, corrupted JSON backup, cancellation of the backup copy |
+| TodoPersistenceHostedServiceTests | `TodoPersistenceHostedService.StopAsync` | Flush on success, shutdown timeout, non-cancellation errors, skipped flush for disabled/shared persistence |
+| JsonFileLoggerProviderTests, JsonFileLoggerProviderBackpressureTests, JsonLogEntryFormatterTests, LogSanitizerTests | JSONL file logger | Entry format and sanitization, bounded queue with counted drops, flush on dispose |
+| RequestLoggingMiddlewareTests, ApplicationLifecycleLoggingTests, FileLoggingEnabledOverrideTests | Request and lifecycle logging | Success, client and server errors, excluded paths, unhandled exceptions, start/stop events, `FileLogging:Enabled` override |
+| TitleLogInjectionTests | Log injection defense (CWE-117) | Line breaks in a title (`POST /api/todos` and `/repeat`) cannot forge log lines |
 
 Tests follow the Arrange-Act-Assert pattern. They need no database, network or Docker (except `DockerComposeMcpBehaviorTests`/`DockerComposeStaticConfigurationTests`, which read `docker-compose.yml` but do not start Docker).
 `Program.cs` (application startup) is covered indirectly by every test that boots the app through `WebApplicationFactory<Program>` (e.g. `InstanceInfoApiTests`, `SharedStorageApiTests`, `WeeklyTodosApiTests`, `TodosOverdueApiTests`, `TodosUserFilterApiTests`) and directly by `InstanceStartupTests` and `MultiProcessInstanceTests`, which start the real Kestrel host.

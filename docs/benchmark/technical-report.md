@@ -347,3 +347,5 @@ After the 4-cell benchmark (`#67`), the team applied `/issue-to-pr` and `/review
 post-benchmark remediation backlog (`#126`–`#137`). Those runs are documented separately in
 [`docs/issue-to-pr.md`](../issue-to-pr.md#5-post-benchmark-remediation-runs-126137) and archived under
 `docs/benchmark/transcripts/remediation/` without altering the controlled `#67` benchmark tables, metrics, or `M5b` scores above.
+
+> For the full project architecture, API overview, human vs. agent Git/PR attribution, and defense Q&A, see [../final-project-report.md](../final-project-report.md).
