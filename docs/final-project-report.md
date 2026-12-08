@@ -47,7 +47,7 @@ Dependencies form a strict unidirectional chain:
 
 `UAI.ZeroVP.DTO` $\rightarrow$ `UAI.ZeroVP.Data` $\rightarrow$ `UAI.ZeroVP.API`
 
-Controllers depend only on `ITodoRepository` and DTO contracts, keeping storage and persistence details isolated behind dependency injection (`AddInMemoryTodoData`).
+Controllers depend only on `ITodoRepository` and DTO contracts, keeping storage and persistence details isolated behind dependency injection (`AddTodoData`).
 
 **Exposed Endpoints:**
 - `GET /api/todos` — optional `isCompleted` and `userId` filters; deterministic sort order: `Priority` descending $\rightarrow$ `CreatedAtUtc` ascending $\rightarrow$ `DueAtUtc` ascending.
@@ -70,7 +70,7 @@ Controllers depend only on `ITodoRepository` and DTO contracts, keeping storage 
 
 ### 2.2 Dual Persistence Modes, Concurrency & Shutdown Safety
 
-`AddInMemoryTodoData` selects between two `ITodoRepository` implementations based on `JsonPersistence`:
+`AddTodoData` selects between two `ITodoRepository` implementations based on `JsonPersistence`:
 
 1. **`InMemoryTodoRepository` (default / single-instance mode):**
    - Stores tasks in `ConcurrentDictionary<Guid, TodoItem>` guarded by `lock (_itemsLock)` for multi-step invariants (atomic `AddRangeAsync` batch inserts, optimistic `version` checks, and one-time sample seeding) and `SemaphoreSlim _saveGate` for serialized JSON persistence.

@@ -1,6 +1,7 @@
 ﻿using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Microsoft.OpenApi;
+using UAI.ZeroVP.API.ErrorHandling;
 using UAI.ZeroVP.API.HealthChecks;
 using UAI.ZeroVP.API.HostedServices;
 using UAI.ZeroVP.API.Instances;
@@ -13,36 +14,40 @@ using UAI.ZeroVP.DTO;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// --- Instance identity ----------------------------------------------------
+// The single clock of the application; registered first so no other registration adds its own.
+builder.Services.AddSingleton(TimeProvider.System);
 
-// Instance ID (Instance__Id) and address come from configuration: port is set via ASPNETCORE_URLS / --urls,
-// allowing multiple instances side by side. Exposed by GET /api/info; see README.
-builder.Services.AddInstanceIdentity();
+// --- Logging and instance identity ----------------------------------------
 
-// --- Logging --------------------------------------------------------------
+// Also registers the instance identity: instance ID (Instance__Id) and address come from configuration,
+// the port is set via ASPNETCORE_URLS / --urls, allowing multiple instances side by side.
+// Exposed by GET /api/info; see README.
 builder.AddApplicationLogging();
 
 // --- Services -------------------------------------------------------------
-builder.Services.AddControllers()
+builder.Services.AddControllers(options => options.Filters.Add<TodoStorageExceptionFilter>())
     .AddJsonOptions(options =>
     {
         options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
     });
 
-builder.Services.ConfigureHttpJsonOptions(options =>
-{
-    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
-});
-
 builder.Services.AddProblemDetails();
-builder.Services.AddSingleton(TimeProvider.System);
 
-// Data layer: in-memory store with JSON persistence
-builder.Services.AddInMemoryTodoData(
+// Data layer: in-memory store with a JSON snapshot, or a shared JSON file (JsonPersistence:Shared=true).
+// A relative file path is resolved against the content root, like the log directory, so the data
+// does not end up in a different folder depending on where the process was started from.
+builder.Services.AddTodoData(
     configureTodo: options =>
         builder.Configuration.GetSection(InMemoryTodoOptions.SectionName).Bind(options),
     configurePersistence: options =>
-        builder.Configuration.GetSection(JsonPersistenceOptions.SectionName).Bind(options));
+    {
+        builder.Configuration.GetSection(JsonPersistenceOptions.SectionName).Bind(options);
+
+        if (!string.IsNullOrWhiteSpace(options.FilePath))
+        {
+            options.FilePath = Path.GetFullPath(options.FilePath, builder.Environment.ContentRootPath);
+        }
+    });
 
 builder.Services.AddHostedService<TodoPersistenceHostedService>();
 
@@ -80,7 +85,8 @@ builder.Services.AddOpenApi(options =>
                     ["title"] = "Write Dockerfile",
                     ["description"] = "Prepare a Dockerfile for the ToDo API.",
                     ["priority"] = "High",
-                    ["userId"] = "anna"
+                    ["userId"] = "anna",
+                    ["dueAtUtc"] = "2026-10-09T09:00:00+00:00"
                 }
             };
         }
@@ -95,6 +101,7 @@ builder.Services.AddOpenApi(options =>
                     ["priority"] = "Normal",
                     ["isCompleted"] = false,
                     ["userId"] = "anna",
+                    ["dueAtUtc"] = "2026-10-09T09:00:00+00:00",
                     ["version"] = 1
                 }
             };
@@ -108,6 +115,7 @@ builder.Services.AddOpenApi(options =>
                     ["title"] = "Weekly status report",
                     ["description"] = "Send the status report to the team.",
                     ["priority"] = "Normal",
+                    ["userId"] = "anna",
                     ["firstDueAtUtc"] = "2026-11-02T09:00:00+00:00",
                     ["repeatCount"] = 3
                 }
@@ -163,6 +171,8 @@ app.MapTodoMcpServer();
 app.MapGet("/", () => Results.Redirect(swaggerEnabled ? "/swagger" : "/api/todos"))
    .ExcludeFromDescription();
 
+// Resolve the instance identity now: it records the start time used for the uptime in GET /api/info,
+// so the uptime counts from here and not from the first request that needs the identity.
 _ = app.Services.GetRequiredService<IInstanceIdentity>();
 var lifecycle = app.Services.GetRequiredService<IApplicationLifecycleLogger>();
 lifecycle.LogStarting();

@@ -27,7 +27,7 @@ storage knows nothing about HTTP.
 | Project | Folder | Contents |
 |---|---|---|
 | `UAI.ZeroVP.DTO` | `src/UAI.ZeroVP.DTO/` | Request and response types: `TodoItemDto`, `CreateTodoItemRequest`, `CreateWeeklyTodoItemsRequest`, `UpdateTodoItemRequest`, `InstanceInfoDto`, `StorageInfoDto`, enum `TodoPriority`. Validation attributes live here. |
-| `UAI.ZeroVP.Data` | `src/UAI.ZeroVP.Data/` | Entity `TodoItem`, interface `ITodoRepository`, the two implementations `InMemoryTodoRepository` and `SharedJsonFileTodoRepository`, file access (`IFileStorage`, `PhysicalFileStorage`), JSON format (`TodoJson`), sample data, options and DI registration (`AddInMemoryTodoData`). |
+| `UAI.ZeroVP.Data` | `src/UAI.ZeroVP.Data/` | Entity `TodoItem`, interface `ITodoRepository`, the two implementations `InMemoryTodoRepository` and `SharedJsonFileTodoRepository`, file access (`IFileStorage`, `PhysicalFileStorage`), JSON format (`TodoJson`), sample data, options and DI registration (`AddTodoData`). |
 | `UAI.ZeroVP.API` | `src/UAI.ZeroVP.API/` | `TodosController`, `InfoController`, entity ↔ DTO mapping (`TodoMapper`), `TodoPersistenceHostedService`, instance identity, file logging and request logging middleware, MCP server, OpenAPI and Swagger setup in `Program.cs`. |
 | `UAI.ZeroVP.Tests` | `tests/UAI.ZeroVP.Tests/` | xUnit tests: repositories, mapping, controllers, API over `WebApplicationFactory`, persistence, logging, MCP, Docker Compose configuration, performance. See [README_TESTS.md](../tests/UAI.ZeroVP.Tests/README_TESTS.md). |
 
@@ -67,7 +67,7 @@ enabled) and a redirect from `/`.
 
 ## Storage
 
-`AddInMemoryTodoData` registers one `ITodoRepository` singleton. Which
+`AddTodoData` registers one `ITodoRepository` singleton. Which
 implementation is used depends on the `JsonPersistence` configuration section:
 
 | `JsonPersistence:Enabled` | `JsonPersistence:Shared` | Repository | Behavior |

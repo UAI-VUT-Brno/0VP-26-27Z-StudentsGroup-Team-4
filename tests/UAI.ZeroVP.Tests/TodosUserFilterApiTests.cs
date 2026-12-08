@@ -132,14 +132,15 @@ public class TodosUserFilterApiTests : IClassFixture<WebApplicationFactory<Progr
     }
 
     [Fact]
-    public async Task GetAll_EmptyUserId_Returns200WithEmptyList()
+    public async Task GetAll_EmptyUserId_Returns200WithOnlyTasksWithoutOwner()
     {
         await CreateTaskAsync("Someone's task", NewUserId("anna"));
-        await CreateTaskAsync("Task without owner", userId: null);
+        var unowned = await CreateTaskAsync("Task without owner", userId: null);
 
         var result = await GetTasksAsync("?userId=");
 
-        Assert.Empty(result);
+        Assert.All(result, task => Assert.Null(task.UserId));
+        Assert.Contains(result, task => task.Id == unowned.Id);
     }
 
     [Fact]

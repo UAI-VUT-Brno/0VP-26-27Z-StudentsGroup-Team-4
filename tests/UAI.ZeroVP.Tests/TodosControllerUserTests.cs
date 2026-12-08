@@ -57,7 +57,7 @@ public class TodosControllerUserTests
     }
 
     [Fact]
-    public async Task GetAll_EmptyUserId_ReturnsNoTasks()
+    public async Task GetAll_EmptyUserId_ReturnsOnlyTasksWithoutOwner()
     {
         await AddItemAsync("Anna", "anna");
         await AddItemAsync("Nobody", null);
@@ -66,7 +66,9 @@ public class TodosControllerUserTests
 
         var ok = Assert.IsType<OkObjectResult>(result.Result);
         var list = Assert.IsAssignableFrom<IReadOnlyList<TodoItemDto>>(ok.Value);
-        Assert.Empty(list);
+        var task = Assert.Single(list);
+        Assert.Equal("Nobody", task.Title);
+        Assert.Null(task.UserId);
     }
 
     [Fact]

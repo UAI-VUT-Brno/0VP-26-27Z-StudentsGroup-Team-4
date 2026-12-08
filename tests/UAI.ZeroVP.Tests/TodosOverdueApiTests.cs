@@ -160,7 +160,7 @@ public sealed class TodosOverdueApiTests : IClassFixture<WebApplicationFactory<P
     }
 
     [Fact]
-    public async Task GetOverdue_EmptyUserId_Returns200WithEmptyList()
+    public async Task GetOverdue_EmptyUserId_Returns200WithOnlyTasksWithoutOwner()
     {
         var userId = $"overdue-{Guid.NewGuid():N}";
         await AddTaskAsync("Someone's task", userId, DateTimeOffset.UtcNow.AddDays(-1));
@@ -170,7 +170,9 @@ public sealed class TodosOverdueApiTests : IClassFixture<WebApplicationFactory<P
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var result = (await response.Content.ReadFromJsonAsync<List<TodoItemDto>>(JsonOptions))!;
-        Assert.Empty(result);
+        Assert.NotEmpty(result);
+        Assert.All(result, task => Assert.Null(task.UserId));
+        Assert.Contains(result, task => task.Title == "Task without owner");
     }
 
     [Theory]

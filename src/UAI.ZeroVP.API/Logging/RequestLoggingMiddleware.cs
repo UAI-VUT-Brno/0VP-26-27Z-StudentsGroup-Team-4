@@ -1,12 +1,12 @@
 ﻿using System.Globalization;
-using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Options;
 
 namespace UAI.ZeroVP.API.Logging;
 
 /// <summary>
-/// Logs every HTTP request: method, path, status code, elapsed duration,
+/// Logs every HTTP request except the paths in <see cref="RequestLoggingOptions.ExcludedPaths"/>
+/// (by default <c>/health</c>): method, path, status code, elapsed duration,
 /// and result (<c>Success</c>, <c>Failure</c>, or <c>Cancelled</c>).
 /// <para>
 /// This middleware must be registered <b>after</b> <c>UseExceptionHandler()</c> so it observes
@@ -67,8 +67,12 @@ public sealed class RequestLoggingMiddleware
         }
         catch (Exception exception)
         {
-            // Status 500 has not been set yet - UseExceptionHandler higher in the pipeline handles it.
-            Write(context, startTimestamp, StatusCodes.Status500InternalServerError, LogLevel.Error, LogEvents.RequestFailed,
+            // UseExceptionHandler higher in the pipeline turns the exception into a 500 response, unless
+            // the response has already started: then the client keeps the status it has already received.
+            var failedStatusCode = context.Response.HasStarted
+                ? context.Response.StatusCode
+                : StatusCodes.Status500InternalServerError;
+            Write(context, startTimestamp, failedStatusCode, LogLevel.Error, LogEvents.RequestFailed,
                 result: "Failure", error: null, exception: exception);
             throw;
         }

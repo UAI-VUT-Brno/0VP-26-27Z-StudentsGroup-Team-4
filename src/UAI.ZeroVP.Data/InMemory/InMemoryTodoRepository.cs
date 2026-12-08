@@ -1,49 +1,63 @@
-﻿using System.Collections.Concurrent;
-using System.Globalization;
-using System.Text.Json;
-using System.Text.Json.Serialization;
+﻿using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.Entities;
+using UAI.ZeroVP.Data.Logging;
 using UAI.ZeroVP.Data.Persistence;
 using UAI.ZeroVP.Data.Querying;
-using UAI.ZeroVP.DTO;
 
 namespace UAI.ZeroVP.Data.InMemory;
 
 /// <summary>
-/// Process-local in-memory task repository with optional JSON file persistence.
+/// Process-local task repository that keeps all tasks in memory and, when
+/// <see cref="JsonPersistenceOptions.Enabled"/> is set, loads them from a JSON file on startup
+/// (<see cref="LoadAsync"/>) and writes a snapshot back on shutdown (<see cref="SaveAsync"/>).
+/// Changes made between the two are kept only in memory, so a crash or a forced kill loses them;
+/// use <see cref="SharedJsonFileTodoRepository"/> when every change must reach the disk immediately.
 /// </summary>
 /// <remarks>
-/// In-memory CRUD operations intentionally return already-completed, faulted, or canceled <see cref="Task"/>
+/// <para>
+/// Thread safety: every access to the tasks happens under one lock, so each operation is atomic.
+/// Stored instances are never modified in place - an update replaces the instance - and callers only
+/// ever get copies, so a copy can safely be made after the lock is released.
+/// </para>
+/// <para>
+/// CRUD operations intentionally return already-completed, faulted, or canceled <see cref="Task"/>
 /// instances directly (without wrapping synchronous dictionary work in <c>Task.Run</c>) to avoid
-/// unnecessary thread-pool scheduling overhead.
+/// unnecessary thread-pool scheduling overhead. Invalid arguments are thrown synchronously.
+/// </para>
 /// </remarks>
 public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
 {
-    private readonly ConcurrentDictionary<Guid, TodoItem> _items = new();
-    private readonly object _itemsLock = new();
+    private readonly Dictionary<Guid, TodoItem> _items = [];
+    private readonly Lock _itemsLock = new();
     private readonly TimeProvider _timeProvider;
     private readonly IFileStorage _fileStorage;
     private readonly JsonPersistenceOptions _persistenceOptions;
     private readonly ILogger<InMemoryTodoRepository> _logger;
     private readonly bool _seedSampleData;
 
-    // Set when the file could not be read on startup, or is corrupted and could not be backed up:
-    // the file on disk is then the only copy of the data and SaveAsync must not overwrite it
-    // (recovery is only possible manually from that file).
-    private volatile bool _saveSuspended;
-
-    // Serializes SaveAsync: the early save on shutdown and the final one may overlap, and each save
-    // must write a complete snapshot taken after the previous save finished.
-    private readonly SemaphoreSlim _saveGate = new(1, 1);
-
-    private static JsonSerializerOptions JsonOptions => TodoJson.Options;
+    // Serializes LoadAsync and SaveAsync, so a save never writes a snapshot taken while a load is
+    // replacing the tasks, and each save writes a snapshot taken after the previous one finished.
+    private readonly SemaphoreSlim _persistenceGate = new(1, 1);
 
     /// <summary>
-    /// Initializes a new instance of the repository.
+    /// Initializes a new instance of the repository. All parameters are optional so tests can create
+    /// the repository directly; the application always passes them from dependency injection.
     /// </summary>
+    /// <param name="options">Store options; <c>null</c> uses the defaults of <see cref="InMemoryTodoOptions"/>.</param>
+    /// <param name="timeProvider">Clock for sample data; <c>null</c> uses <see cref="TimeProvider.System"/>.</param>
+    /// <param name="fileStorage">File access; <c>null</c> uses the real disk (<see cref="PhysicalFileStorage"/>).</param>
+    /// <param name="persistenceOptions">
+    /// File persistence; <c>null</c> turns persistence off (unlike <c>new JsonPersistenceOptions()</c>,
+    /// whose <see cref="JsonPersistenceOptions.Enabled"/> defaults to <c>true</c>).
+    /// </param>
+    /// <param name="logger">Logger; <c>null</c> logs nothing.</param>
+    /// <remarks>
+    /// With persistence off, sample data (if enabled) is added here. With persistence on, the data
+    /// comes from <see cref="LoadAsync"/>, which adds sample data only when the file does not exist yet.
+    /// </remarks>
     public InMemoryTodoRepository(
         InMemoryTodoOptions? options = null,
         TimeProvider? timeProvider = null,
@@ -55,16 +69,16 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
         _fileStorage = fileStorage ?? new PhysicalFileStorage();
         _persistenceOptions = persistenceOptions ?? new JsonPersistenceOptions { Enabled = false };
         _logger = logger ?? NullLogger<InMemoryTodoRepository>.Instance;
-        _seedSampleData = options?.SeedSampleData ?? true;
+        _seedSampleData = (options ?? new InMemoryTodoOptions()).SeedSampleData;
 
+        // No other thread can see the instance yet, so the lock is not needed here.
         if (_seedSampleData && !_persistenceOptions.Enabled)
         {
-            Seed();
+            AddSampleDataLocked();
         }
     }
 
     /// <inheritdoc />
-    /// <remarks>This in-memory query returns an already-completed task by design.</remarks>
     public Task<IReadOnlyList<TodoItem>> GetAllAsync(bool? isCompleted = null, string? userId = null, CancellationToken cancellationToken = default)
     {
         if (cancellationToken.IsCancellationRequested)
@@ -79,7 +93,6 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     }
 
     /// <inheritdoc />
-    /// <remarks>This in-memory query returns an already-completed task by design.</remarks>
     public Task<IReadOnlyList<TodoItem>> GetOverdueAsync(DateTimeOffset asOfUtc, string? userId = null, CancellationToken cancellationToken = default)
     {
         if (cancellationToken.IsCancellationRequested)
@@ -94,7 +107,6 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     }
 
     /// <inheritdoc />
-    /// <remarks>This in-memory lookup returns an already-completed task by design.</remarks>
     public Task<TodoItem?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         if (cancellationToken.IsCancellationRequested)
@@ -111,23 +123,18 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     /// <inheritdoc />
     public Task<TodoItem> AddAsync(TodoItem item, CancellationToken cancellationToken = default)
     {
-        if (item is null)
-        {
-            return Task.FromException<TodoItem>(new ArgumentNullException(nameof(item)));
-        }
+        var stored = TodoRepositoryRules.PrepareNew(item, nameof(item));
 
         if (cancellationToken.IsCancellationRequested)
         {
             return Task.FromCanceled<TodoItem>(cancellationToken);
         }
 
-        var stored = item.Clone();
         lock (_itemsLock)
         {
             if (!_items.TryAdd(stored.Id, stored))
             {
-                return Task.FromException<TodoItem>(
-                    new TodoAlreadyExistsException(stored.Id));
+                return Task.FromException<TodoItem>(new TodoAlreadyExistsException(stored.Id));
             }
         }
 
@@ -137,109 +144,63 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     /// <inheritdoc />
     public Task<IReadOnlyList<TodoItem>> AddRangeAsync(IEnumerable<TodoItem> items, CancellationToken cancellationToken = default)
     {
-        if (items is null)
-        {
-            return Task.FromException<IReadOnlyList<TodoItem>>(new ArgumentNullException(nameof(items)));
-        }
+        var toStore = TodoRepositoryRules.PrepareNewBatch(items, nameof(items));
 
         if (cancellationToken.IsCancellationRequested)
         {
             return Task.FromCanceled<IReadOnlyList<TodoItem>>(cancellationToken);
         }
 
-        List<TodoItem> toStore;
-        try
-        {
-            toStore = [];
-            foreach (var item in items)
-            {
-                if (cancellationToken.IsCancellationRequested)
-                {
-                    return Task.FromCanceled<IReadOnlyList<TodoItem>>(cancellationToken);
-                }
-
-                if (item is null)
-                {
-                    return Task.FromException<IReadOnlyList<TodoItem>>(
-                        new ArgumentException("The batch must not contain null items.", nameof(items)));
-                }
-
-                toStore.Add(item.Clone());
-            }
-        }
-        catch (OperationCanceledException exception)
-        {
-            var token = exception.CancellationToken.IsCancellationRequested
-                ? exception.CancellationToken
-                : cancellationToken.IsCancellationRequested
-                    ? cancellationToken
-                    : new CancellationToken(canceled: true);
-            return Task.FromCanceled<IReadOnlyList<TodoItem>>(token);
-        }
-        catch (Exception exception)
-        {
-            return Task.FromException<IReadOnlyList<TodoItem>>(exception);
-        }
-
         lock (_itemsLock)
         {
-            if (cancellationToken.IsCancellationRequested)
-            {
-                return Task.FromCanceled<IReadOnlyList<TodoItem>>(cancellationToken);
-            }
-
-            var seenIds = new HashSet<Guid>();
+            // The batch is atomic: check every identifier before adding any task.
             foreach (var item in toStore)
             {
-                if (_items.ContainsKey(item.Id) || !seenIds.Add(item.Id))
+                if (_items.ContainsKey(item.Id))
                 {
-                    return Task.FromException<IReadOnlyList<TodoItem>>(
-                        new TodoAlreadyExistsException(item.Id));
+                    return Task.FromException<IReadOnlyList<TodoItem>>(new TodoAlreadyExistsException(item.Id));
                 }
             }
 
             foreach (var item in toStore)
             {
-                _items.TryAdd(item.Id, item);
+                _items.Add(item.Id, item);
             }
         }
 
-        IReadOnlyList<TodoItem> result = toStore.Select(item => item.Clone()).ToList();
+        IReadOnlyList<TodoItem> result = toStore.ConvertAll(item => item.Clone());
 
         return Task.FromResult(result);
     }
 
     /// <inheritdoc />
-    public Task<TodoUpdateResult> UpdateAsync(TodoItem item, int expectedVersion, CancellationToken cancellationToken = default)
+    public Task<TodoUpdateOutcome> UpdateAsync(TodoItem item, int expectedVersion, CancellationToken cancellationToken = default)
     {
-        if (item is null)
-        {
-            return Task.FromException<TodoUpdateResult>(new ArgumentNullException(nameof(item)));
-        }
+        TodoRepositoryRules.ValidateUpdate(item, expectedVersion);
 
         if (cancellationToken.IsCancellationRequested)
         {
-            return Task.FromCanceled<TodoUpdateResult>(cancellationToken);
+            return Task.FromCanceled<TodoUpdateOutcome>(cancellationToken);
         }
 
+        TodoItem replacement;
         lock (_itemsLock)
         {
             if (!_items.TryGetValue(item.Id, out var existing))
             {
-                return Task.FromResult(TodoUpdateResult.NotFound);
+                return Task.FromResult(TodoUpdateOutcome.NotFound);
             }
 
             if (existing.Version != expectedVersion)
             {
-                return Task.FromResult(TodoUpdateResult.VersionConflict);
+                return Task.FromResult(TodoUpdateOutcome.VersionConflict);
             }
 
-            var replacement = item.Clone();
-            replacement.Version = expectedVersion + 1;
+            replacement = TodoRepositoryRules.PrepareReplacement(existing, item);
             _items[item.Id] = replacement;
-
-            return Task.FromResult(TodoUpdateResult.Updated);
         }
+
+        return Task.FromResult(TodoUpdateOutcome.Updated(replacement.Clone()));
     }
 
     /// <inheritdoc />
@@ -252,7 +213,7 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
 
         lock (_itemsLock)
         {
-            return Task.FromResult(_items.TryRemove(id, out _));
+            return Task.FromResult(_items.Remove(id));
         }
     }
 
@@ -270,7 +231,22 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
         }
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Replaces the tasks in memory with the content of the persistence file (does nothing when
+    /// persistence is off):
+    /// <list type="bullet">
+    /// <item>file missing: sample data when <see cref="InMemoryTodoOptions.SeedSampleData"/> is on, otherwise no tasks,</item>
+    /// <item>file empty or whitespace only: no tasks (logged as a warning),</item>
+    /// <item><c>null</c> entries in the array: skipped (logged as a warning),</item>
+    /// <item>
+    /// content that is not a valid array of valid tasks: throws <see cref="TodoStorageCorruptedException"/>
+    /// and leaves both the file and the tasks in memory unchanged. The hosting layer calls this method
+    /// on startup, so the application does not start and the file is never overwritten.
+    /// </item>
+    /// </list>
+    /// Other read errors (for example access denied) are not handled either and stop the startup.
+    /// </summary>
+    /// <exception cref="TodoStorageCorruptedException">The file exists but its content cannot be used.</exception>
     public async Task LoadAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -282,108 +258,62 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
 
         var path = _persistenceOptions.FilePath;
 
+        await _persistenceGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+
         try
         {
-            var json = await _fileStorage.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
-            if (string.IsNullOrWhiteSpace(json))
-            {
-                _logger.LogWarning("Persistent task storage file '{FilePath}' is empty. Initializing with empty state.", path);
-                lock (_itemsLock)
-                {
-                    _items.Clear();
-                }
+            var content = await TodoFileReader.ReadAsync(_fileStorage, path, cancellationToken).ConfigureAwait(false);
 
+            if (content is null)
+            {
+                ReplaceWithSampleDataOrNothing(path);
                 return;
             }
 
-            var loadedTasks = JsonSerializer.Deserialize<List<TodoItem?>>(json, JsonOptions);
-            var skipped = 0;
             lock (_itemsLock)
             {
                 _items.Clear();
-
-                foreach (var task in loadedTasks ?? [])
+                foreach (var item in content.Items)
                 {
-                    // Skip null entries in the JSON array while keeping all valid tasks.
-                    if (task is null)
-                    {
-                        skipped++;
-                        continue;
-                    }
-
-                    _items[task.Id] = task;
+                    _items.Add(item.Id, item);
                 }
             }
 
-            if (skipped > 0)
+            if (content.IsBlank)
             {
                 _logger.LogWarning(
+                    PersistenceLogEvents.StorageFileEmpty,
+                    "Persistent storage file '{FilePath}' is empty. Starting with no tasks.",
+                    path);
+                return;
+            }
+
+            if (content.SkippedNullEntries > 0)
+            {
+                _logger.LogWarning(
+                    PersistenceLogEvents.StorageNullEntriesSkipped,
                     "Persistent storage file '{FilePath}' contains {SkippedCount} empty (null) entries; they were skipped.",
                     path,
-                    skipped);
+                    content.SkippedNullEntries);
             }
 
-            _logger.LogInformation("Successfully initialized {Count} task(s) from persistent storage '{FilePath}'.", _items.Count, path);
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (FileNotFoundException)
-        {
-            LogMissingPersistenceFile(path);
-            return;
-        }
-        catch (DirectoryNotFoundException)
-        {
-            LogMissingPersistenceFile(path);
-            return;
-        }
-        catch (JsonException ex)
-        {
-            // Without a backup, saving on shutdown would overwrite the only (potentially recoverable) data file.
-            var backup = await BackupCorruptedFileAsync(path, cancellationToken).ConfigureAwait(false);
-
-            if (backup is not null)
-            {
-                _logger.LogError(
-                    ex,
-                    "Persistent storage file '{FilePath}' contains corrupted JSON. A copy was saved to '{BackupPath}'. Starting with an empty state.",
-                    path,
-                    backup);
-            }
-            else
-            {
-                _saveSuspended = true;
-                _logger.LogError(
-                    ex,
-                    "Persistent storage file '{FilePath}' contains corrupted JSON and could not be backed up. Starting with an empty state; changes will not be saved, so the file stays untouched for manual recovery.",
-                    path);
-            }
-
-            lock (_itemsLock)
-            {
-                _items.Clear();
-            }
-        }
-        catch (Exception ex)
-        {
-            // The file cannot be read (locked by another process or antivirus, or access denied),
-            // but on disk it is likely intact. Saving on shutdown would overwrite it with an empty
-            // state, so saving is suspended just like for an unbacked-up corrupted file.
-            _saveSuspended = true;
-            _logger.LogError(
-                ex,
-                "Unexpected error occurred while loading persistent storage file '{FilePath}'. Starting empty; changes will not be saved, so the file stays untouched.",
+            _logger.LogInformation(
+                PersistenceLogEvents.StorageLoaded,
+                "Loaded {Count} task(s) from persistent storage file '{FilePath}'.",
+                content.Items.Count,
                 path);
-            lock (_itemsLock)
-            {
-                _items.Clear();
-            }
+        }
+        finally
+        {
+            _persistenceGate.Release();
         }
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Writes all tasks to the persistence file, ordered by creation time and identifier (the same
+    /// order as the shared mode), replacing the file atomically. Does nothing when persistence is off.
+    /// A failure is not logged here; it propagates to the caller.
+    /// </summary>
     public async Task SaveAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -395,122 +325,74 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
 
         var path = _persistenceOptions.FilePath;
 
-        if (_saveSuspended)
-        {
-            _logger.LogError(
-                "Tasks were not saved: persistent storage file '{FilePath}' could not be loaded safely at startup (unreadable, or corrupted without a backup), so it is kept unchanged for manual recovery.",
-                path);
-            return;
-        }
-
-        await _saveGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await _persistenceGate.WaitAsync(cancellationToken).ConfigureAwait(false);
 
         try
         {
-            // The snapshot is taken inside the gate, so a later save always writes newer data.
-            List<TodoItem> taskList;
+            // Stored instances are never modified in place, so the snapshot does not need copies.
+            List<TodoItem> snapshot;
             lock (_itemsLock)
             {
-                taskList = _items.Values
-                    .OrderBy(i => i.CreatedAtUtc)
-                    .Select(item => item.Clone())
+                snapshot = _items.Values
+                    .OrderBy(item => item.CreatedAtUtc)
+                    .ThenBy(item => item.Id)
                     .ToList();
             }
 
-            var json = JsonSerializer.Serialize(taskList, JsonOptions);
+            var json = JsonSerializer.Serialize(snapshot, TodoJson.Options);
             await _fileStorage.WriteAllTextAsync(path, json, cancellationToken).ConfigureAwait(false);
 
-            _logger.LogInformation("Successfully saved {Count} task(s) to persistent storage '{FilePath}'.", taskList.Count, path);
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to save tasks to persistent storage file '{FilePath}'.", path);
-            throw;
+            _logger.LogInformation(
+                PersistenceLogEvents.StorageSaved,
+                "Saved {Count} task(s) to persistent storage file '{FilePath}'.",
+                snapshot.Count,
+                path);
         }
         finally
         {
-            _saveGate.Release();
+            _persistenceGate.Release();
         }
     }
 
-    /// <summary>Releases the <see cref="SemaphoreSlim"/> that serializes <see cref="SaveAsync"/>.</summary>
-    public void Dispose() => _saveGate.Dispose();
+    /// <summary>
+    /// Releases the <see cref="SemaphoreSlim"/> that serializes <see cref="LoadAsync"/> and <see cref="SaveAsync"/>.
+    /// Call it only after both have completed; the dependency injection container does so on shutdown.
+    /// </summary>
+    public void Dispose() => _persistenceGate.Dispose();
 
-    // Copies the corrupted file next to the original (using the same naming pattern as shared mode:
-    // <file>.corrupt-<UTC timestamp>). Returns the backup path, or null if copying failed.
-    private async Task<string?> BackupCorruptedFileAsync(string path, CancellationToken cancellationToken)
+    private void ReplaceWithSampleDataOrNothing(string path)
     {
-        var backup = string.Create(
-            CultureInfo.InvariantCulture,
-            $"{path}.corrupt-{_timeProvider.GetUtcNow():yyyyMMddHHmmssfff}");
-
-        try
-        {
-            await _fileStorage.CopyAsync(path, backup, overwrite: false, cancellationToken).ConfigureAwait(false);
-            return backup;
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception exception)
-        {
-            _logger.LogWarning(exception, "Could not back up the corrupted persistent storage file '{FilePath}' to '{BackupPath}'.", path, backup);
-            return null;
-        }
-    }
-
-    private void LogMissingPersistenceFile(string path)
-    {
-        int itemCount;
-        var seeded = false;
+        int count;
         lock (_itemsLock)
         {
-            if (_items.IsEmpty && _seedSampleData && _persistenceOptions.Enabled)
+            _items.Clear();
+            if (_seedSampleData)
             {
-                SeedLocked();
-                seeded = true;
+                AddSampleDataLocked();
             }
 
-            itemCount = _items.Count;
+            count = _items.Count;
         }
 
-        if (itemCount == 0)
-        {
-            _logger.LogInformation("Persistent task storage file '{FilePath}' was not found. Initializing with empty state.", path);
-        }
-        else if (seeded)
+        if (count == 0)
         {
             _logger.LogInformation(
-                "Persistent task storage file '{FilePath}' was not found. Starting with {Count} sample task(s); the file is created on shutdown.",
-                path,
-                itemCount);
+                PersistenceLogEvents.StorageFileMissing,
+                "Persistent storage file '{FilePath}' was not found. Starting with no tasks; the file is created on shutdown.",
+                path);
         }
         else
         {
             _logger.LogInformation(
-                "Persistent task storage file '{FilePath}' was not found. Keeping {Count} existing task(s) in memory.",
+                PersistenceLogEvents.StorageFileMissing,
+                "Persistent storage file '{FilePath}' was not found. Starting with {Count} sample task(s); the file is created on shutdown.",
                 path,
-                itemCount);
+                count);
         }
     }
 
-    private void Seed()
-    {
-        lock (_itemsLock)
-        {
-            if (_items.IsEmpty)
-            {
-                SeedLocked();
-            }
-        }
-    }
-
-    private void SeedLocked()
+    // The "Locked" suffix means the caller must hold _itemsLock (or be the constructor).
+    private void AddSampleDataLocked()
     {
         foreach (var item in TodoSampleData.Create(_timeProvider.GetUtcNow()))
         {

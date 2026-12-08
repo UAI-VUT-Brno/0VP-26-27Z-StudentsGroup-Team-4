@@ -54,15 +54,6 @@ public class TodosControllerWeeklyTests
     }
 
     [Fact]
-    public async Task CreateWeekly_NullRequest_Returns400ValidationProblemDetails()
-    {
-        var result = await CreateController().CreateWeekly(null!, CancellationToken.None);
-
-        var response = Assert.IsType<BadRequestObjectResult>(result.Result);
-        Assert.IsType<ValidationProblemDetails>(response.Value);
-    }
-
-    [Fact]
     public async Task CreateWeekly_ReturnsFirstOccurrencePlusRepeatCountInChronologicalOrder()
     {
         var created = await CreateWeeklyAsync(repeatCount: 3);

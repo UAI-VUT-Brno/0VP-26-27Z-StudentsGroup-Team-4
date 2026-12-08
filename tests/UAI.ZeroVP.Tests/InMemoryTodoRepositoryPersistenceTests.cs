@@ -85,38 +85,6 @@ public sealed class InMemoryTodoRepositoryPersistenceTests
         Assert.Equal("Persisted task", (await repository.GetByIdAsync(storedItem.Id))!.Title);
     }
 
-    [Fact]
-    public async Task LoadAsync_WithCorruptedJson_AwaitsAsynchronousBackupCopy()
-    {
-        const string path = "todos.json";
-        const string corruptedJson = "{ invalid";
-        var storage = new AsyncBackupFileStorage(path, corruptedJson);
-        storage.CopyDelay = TimeSpan.FromMilliseconds(50);
-        var repository = CreateRepository(storage, path);
-
-        await repository.LoadAsync();
-
-        Assert.True(storage.CopyCompleted);
-        var backup = Assert.Single(storage.Files, file => file.Key.StartsWith($"{path}.corrupt-", StringComparison.Ordinal));
-        Assert.Equal(corruptedJson, backup.Value);
-    }
-
-    [Fact]
-    public async Task LoadAsync_WhenBackupCopyIsCancelled_PropagatesCancellation()
-    {
-        const string path = "todos.json";
-        var storage = new AsyncBackupFileStorage(path, "{ invalid");
-        storage.WaitForCopyCancellation = true;
-        var repository = CreateRepository(storage, path);
-        using var cancellationSource = new CancellationTokenSource();
-
-        var loading = repository.LoadAsync(cancellationSource.Token);
-        await storage.CopyStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        await cancellationSource.CancelAsync();
-
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => loading);
-    }
-
     private static InMemoryTodoRepository CreateRepository(AsyncBackupFileStorage storage, string path) =>
         new(
             new InMemoryTodoOptions { SeedSampleData = false },

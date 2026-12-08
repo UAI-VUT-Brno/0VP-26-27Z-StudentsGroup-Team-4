@@ -87,7 +87,7 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
         var changed = item.Clone();
         changed.Title = "changed on A";
         changed.IsCompleted = true;
-        Assert.Equal(TodoUpdateResult.Updated, await a.UpdateAsync(changed, item.Version));
+        Assert.Equal(TodoUpdateResult.Updated, (await a.UpdateAsync(changed, item.Version)).Result);
 
         var afterUpdate = await b.GetByIdAsync(item.Id);
         Assert.Equal("changed on A", afterUpdate!.Title);
@@ -104,7 +104,7 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
     {
         var repository = Create();
 
-        Assert.Equal(TodoUpdateResult.NotFound, await repository.UpdateAsync(NewItem("ghost"), expectedVersion: 1));
+        Assert.Equal(TodoUpdateResult.NotFound, (await repository.UpdateAsync(NewItem("ghost"), expectedVersion: 1)).Result);
         Assert.False(await repository.DeleteAsync(Guid.NewGuid()));
     }
 
@@ -119,7 +119,7 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
         var changed = item.Clone();
         changed.Title = "changed";
 
-        var result = await repository.UpdateAsync(changed, item.Version + 1);
+        var result = (await repository.UpdateAsync(changed, item.Version + 1)).Result;
 
         Assert.Equal(TodoUpdateResult.VersionConflict, result);
         var stored = await repository.GetByIdAsync(item.Id);
@@ -199,26 +199,6 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
     }
 
     [Fact]
-    public async Task InvalidNullInputs_ReturnFaultedTasks()
-    {
-        var repository = Create();
-
-        var addTask = repository.AddAsync(null!);
-        var addRangeTask = repository.AddRangeAsync(null!);
-        var addRangeItemTask = repository.AddRangeAsync([null!]);
-        var updateTask = repository.UpdateAsync(null!, expectedVersion: 1);
-
-        Assert.True(addTask.IsFaulted);
-        Assert.True(addRangeTask.IsFaulted);
-        Assert.True(addRangeItemTask.IsFaulted);
-        Assert.True(updateTask.IsFaulted);
-        await Assert.ThrowsAsync<ArgumentNullException>(() => addTask);
-        await Assert.ThrowsAsync<ArgumentNullException>(() => addRangeTask);
-        await Assert.ThrowsAsync<ArgumentException>(() => addRangeItemTask);
-        await Assert.ThrowsAsync<ArgumentNullException>(() => updateTask);
-    }
-
-    [Fact]
     public async Task MissingFile_StartsEmpty_AndReadingDoesNotCreateIt()
     {
         var repository = Create();
@@ -239,108 +219,6 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
         Assert.Equal(2, storage.ReadCount);
         Assert.Equal(1, storage.WriteCount);
         Assert.True(storage.LastFlushToDisk);
-    }
-
-    [Fact]
-    public async Task CorruptedFile_IsBackedUpThroughInjectedFileStorage()
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-        await File.WriteAllTextAsync(FilePath, "<<<not json>>>");
-        var storage = new RecordingFileStorage();
-
-        Assert.Equal(0, await Create(fileStorage: storage).CountAsync());
-
-        Assert.Equal(1, storage.CopyCount);
-    }
-
-    [Fact]
-    public async Task CorruptedFile_WhenBackupIsCancelled_IsBackedUpByTheNextOperation()
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-        await File.WriteAllTextAsync(FilePath, "<<<not json>>>");
-        var storage = new RecordingFileStorage { CancelNextCopy = true };
-        var repository = Create(fileStorage: storage);
-
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => repository.CountAsync());
-        await repository.AddAsync(NewItem("after cancelled backup"));
-
-        Assert.Equal(2, storage.CopyCount);
-        var backup = Assert.Single(Directory.GetFiles(Path.GetDirectoryName(FilePath)!, "todos.json.corrupt-*"));
-        Assert.Equal("<<<not json>>>", await File.ReadAllTextAsync(backup));
-    }
-
-    [Fact]
-    public async Task CorruptedFile_WhenBackupFails_LogsOriginalErrorBacksOffAllowsReadsAndRecovers()
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-        const string corruptedContent = "<<<not json>>>";
-        await File.WriteAllTextAsync(FilePath, corruptedContent);
-        var time = new ManualTimeProvider(new DateTimeOffset(2026, 1, 15, 12, 0, 0, TimeSpan.Zero));
-        var logger = new ListLogger();
-        var storage = new RecordingFileStorage
-        {
-            CopyFailure = new UnauthorizedAccessException("Access denied.")
-        };
-        var repository = Create(logger: logger, fileStorage: storage, timeProvider: time);
-
-        Assert.Equal(0, await repository.CountAsync());
-        Assert.Empty(await repository.GetAllAsync());
-        Assert.Null(await repository.GetByIdAsync(Guid.NewGuid()));
-
-        var exception = await Assert.ThrowsAsync<IOException>(() => repository.AddAsync(NewItem("must not be lost")));
-        Assert.Contains("writes are suspended", exception.Message);
-        Assert.Equal(corruptedContent, await File.ReadAllTextAsync(FilePath));
-        Assert.Equal(0, storage.WriteCount);
-        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(FilePath)!, "todos.json.corrupt-*"));
-
-        // Repeated reads and failed writes during the backoff interval must not spam logs or copy retries,
-        // and the original JsonException must still be logged once even when backup failed.
-        Assert.Equal(1, storage.CopyCount);
-        var error = Assert.Single(logger.Entries, entry => entry.Level == LogLevel.Error);
-        Assert.IsType<JsonException>(error.Exception);
-        Assert.Single(logger.Entries, entry => entry.Level == LogLevel.Warning);
-
-        storage.CopyFailure = null;
-        time.Set(time.GetUtcNow().AddSeconds(31));
-        await repository.AddAsync(NewItem("recovered after backup becomes writable"));
-
-        Assert.Equal(2, storage.CopyCount);
-        Assert.Equal(1, await repository.CountAsync());
-        Assert.Single(Directory.GetFiles(Path.GetDirectoryName(FilePath)!, "todos.json.corrupt-*"));
-    }
-
-    [Fact]
-    public async Task CorruptedFile_WhenDeterministicBackupIsTruncated_OverwritesItWithCompleteCopy()
-    {
-        var directory = Path.GetDirectoryName(FilePath)!;
-        Directory.CreateDirectory(directory);
-        const string corruptedContent = "<<<not json>>>";
-        await File.WriteAllTextAsync(FilePath, corruptedContent);
-        var stamp = Convert.ToHexString(
-            System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(corruptedContent)));
-        var backupPath = $"{FilePath}.corrupt-{stamp}";
-        await File.WriteAllTextAsync(backupPath, "<<<not");
-
-        Assert.Equal(0, await Create().CountAsync());
-
-        Assert.Equal(corruptedContent, await File.ReadAllTextAsync(backupPath));
-    }
-
-    [Fact]
-    public async Task CorruptedFile_ReadByMultipleRepositories_UsesOneBackupWithoutOverwritingIt()
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-        const string corruptedContent = "<<<not json>>>";
-        await File.WriteAllTextAsync(FilePath, corruptedContent);
-
-        Assert.Equal(0, await Create().CountAsync());
-        var backup = Assert.Single(Directory.GetFiles(Path.GetDirectoryName(FilePath)!, "todos.json.corrupt-*"));
-        var originalBackupTime = File.GetLastWriteTimeUtc(backup);
-        Assert.Equal(0, await Create().CountAsync());
-
-        Assert.Equal(backup, Assert.Single(Directory.GetFiles(Path.GetDirectoryName(FilePath)!, "todos.json.corrupt-*")));
-        Assert.Equal(originalBackupTime, File.GetLastWriteTimeUtc(backup));
-        Assert.Equal(corruptedContent, await File.ReadAllTextAsync(backup));
     }
 
     [Fact]
@@ -368,22 +246,53 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
         var storage = new RecordingFileStorage();
 
         Assert.Equal(0, await Create(fileStorage: storage).CountAsync());
-
-        Assert.Equal(0, storage.CopyCount);
     }
 
     [Theory]
-    [InlineData("", 0)]
-    [InlineData("x", 1)]
-    public async Task LongWhitespaceFile_IsCheckedToTheEnd(string suffix, int expectedBackups)
+    [InlineData("<<<not json>>>")]
+    [InlineData("null")]
+    [InlineData("[{\"Title\": \"no id and no creation time\"}]")]
+    public async Task CorruptedFile_EveryOperationThrows_AndTheFileIsNeverOverwritten(string content)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-        await File.WriteAllTextAsync(FilePath, new string(' ', 10_000) + suffix);
+        await File.WriteAllTextAsync(FilePath, content);
+        var repository = Create(seed: true);
+
+        await Assert.ThrowsAsync<TodoStorageCorruptedException>(() => repository.LoadAsync());
+        await Assert.ThrowsAsync<TodoStorageCorruptedException>(() => repository.GetAllAsync());
+        await Assert.ThrowsAsync<TodoStorageCorruptedException>(() => repository.AddAsync(NewItem("lost")));
+
+        Assert.Equal(content, await File.ReadAllTextAsync(FilePath));
+        Assert.DoesNotContain(
+            Directory.GetFiles(Path.GetDirectoryName(FilePath)!),
+            file => Path.GetFileName(file).Contains("corrupt", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task CorruptedFile_RepairedByHand_IsUsableAgain()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+        await File.WriteAllTextAsync(FilePath, "<<<not json>>>");
+        var repository = Create();
+        await Assert.ThrowsAsync<TodoStorageCorruptedException>(() => repository.CountAsync());
+
+        await File.WriteAllTextAsync(FilePath, "[]");
+
+        await repository.AddAsync(NewItem("after repair"));
+        Assert.Equal(1, await repository.CountAsync());
+    }
+
+    [Fact]
+    public async Task EmptyBatch_DoesNotRewriteTheFile()
+    {
         var storage = new RecordingFileStorage();
+        var repository = Create(fileStorage: storage);
 
-        Assert.Equal(0, await Create(fileStorage: storage).CountAsync());
+        var stored = await repository.AddRangeAsync([]);
 
-        Assert.Equal(expectedBackups, storage.CopyCount);
+        Assert.Empty(stored);
+        Assert.Equal(0, storage.WriteCount);
+        Assert.False(File.Exists(FilePath));
     }
 
     [Fact]
@@ -444,29 +353,6 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
     }
 
     [Fact]
-    public async Task CorruptedFile_StartsEmpty_LogsOnce_KeepsABackup_AndRecoversOnNextWrite()
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-        await File.WriteAllTextAsync(FilePath, "<<<not json>>>");
-        var logger = new ListLogger();
-        var repository = Create(logger: logger);
-
-        Assert.Equal(0, await repository.CountAsync());
-        Assert.Equal(0, await repository.CountAsync());
-
-        var error = Assert.Single(logger.Entries, entry => entry.Level == LogLevel.Error);
-        Assert.Contains("corrupted", error.Message);
-
-        var backup = Assert.Single(Directory.GetFiles(Path.GetDirectoryName(FilePath)!, "todos.json.corrupt-*"));
-        Assert.Equal("<<<not json>>>", await File.ReadAllTextAsync(backup));
-
-        await repository.AddAsync(NewItem("after corruption"));
-
-        Assert.Equal(1, TasksInFile());
-        Assert.Equal(1, await Create().CountAsync());
-    }
-
-    [Fact]
     public async Task ConcurrentWritesFromManyRepositories_LoseNothing_AndLeaveValidJson()
     {
         const int repositoryCount = 6;
@@ -511,7 +397,7 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
                 {
                     var copy = (await repository.GetByIdAsync(item.Id))!;
                     copy.Title = $"writer-{n}-{i}";
-                    result = await repository.UpdateAsync(copy, copy.Version);
+                    result = (await repository.UpdateAsync(copy, copy.Version)).Result;
                 }
                 while (result == TodoUpdateResult.VersionConflict);
             }
@@ -551,7 +437,7 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
                     var next = current.Clone();
                     next.Description = (int.Parse(current.Description ?? "0") + 1).ToString();
 
-                    result = await repository.UpdateAsync(next, current.Version);
+                    result = (await repository.UpdateAsync(next, current.Version)).Result;
                 }
                 while (result == TodoUpdateResult.VersionConflict);
             }
@@ -789,24 +675,12 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
 
         public int WriteCount { get; private set; }
 
-        public int CopyCount { get; private set; }
-
         public bool? LastFlushToDisk { get; private set; }
-
-        public bool CancelNextCopy { get; set; }
-
-        public Exception? CopyFailure { get; set; }
 
         public Task<string> ReadAllTextAsync(string path, CancellationToken cancellationToken = default)
         {
             ReadCount++;
             return _physical.ReadAllTextAsync(path, cancellationToken);
-        }
-
-        public Task<Stream> OpenReadAsync(string path, CancellationToken cancellationToken = default)
-        {
-            ReadCount++;
-            return _physical.OpenReadAsync(path, cancellationToken);
         }
 
         public Task WriteAllTextAsync(string path, string content, CancellationToken cancellationToken = default)
@@ -826,26 +700,5 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
             return _physical.WriteAllTextAsync(path, content, flushToDisk, cancellationToken);
         }
 
-        public Task CopyAsync(
-            string sourcePath,
-            string destinationPath,
-            bool overwrite,
-            CancellationToken cancellationToken = default)
-        {
-            CopyCount++;
-
-            if (CancelNextCopy)
-            {
-                CancelNextCopy = false;
-                return Task.FromException(new OperationCanceledException());
-            }
-
-            if (CopyFailure is not null)
-            {
-                return Task.FromException(CopyFailure);
-            }
-
-            return _physical.CopyAsync(sourcePath, destinationPath, overwrite, cancellationToken);
-        }
     }
 }

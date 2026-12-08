@@ -1,18 +1,17 @@
-﻿using Microsoft.Extensions.Logging;
-
-namespace UAI.ZeroVP.API.Logging;
+﻿namespace UAI.ZeroVP.API.Logging;
 
 /// <summary>
 /// Catalog of event identifiers written by the application to the log.
 /// <para>
-/// Numeric ranges: 1xxx = application lifecycle, 2xxx = HTTP requests,
-/// 3xxx = task operations. Numbers are part of the documentation (docs/logging.md),
-/// so do not change existing ones - add new events with a new ID.
+/// Numeric ranges: 1xxx = application lifecycle and logging infrastructure, 2xxx = HTTP requests,
+/// 3xxx = task operations, 4xxx = task persistence (defined in the data layer,
+/// <see cref="UAI.ZeroVP.Data.Logging.PersistenceLogEvents"/>). Numbers are part of the documentation
+/// (docs/logging.md), so do not change existing ones - add new events with a new ID.
 /// </para>
 /// </summary>
 public static class LogEvents
 {
-    // --- 1xxx: application lifecycle ---------------------------------------
+    // --- 1xxx: application lifecycle and logging infrastructure --------------
 
     /// <summary>The application has been built and is starting.</summary>
     public static readonly EventId ApplicationStarting = new(1000, nameof(ApplicationStarting));
@@ -56,4 +55,10 @@ public static class LogEvents
 
     /// <summary>Updating or completing a task resulted in a version conflict (409).</summary>
     public static readonly EventId TodoUpdateConflict = new(3003, nameof(TodoUpdateConflict));
+
+    /// <summary>A task was updated (PUT /api/todos/{id}).</summary>
+    public static readonly EventId TodoUpdated = new(3004, nameof(TodoUpdated));
+
+    /// <summary>An open task was completed (POST /api/todos/{id}/complete).</summary>
+    public static readonly EventId TodoCompleted = new(3005, nameof(TodoCompleted));
 }

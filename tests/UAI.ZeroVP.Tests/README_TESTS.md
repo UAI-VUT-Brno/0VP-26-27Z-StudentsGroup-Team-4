@@ -17,7 +17,7 @@ On Windows, set `$env:Logging__EventLog__LogLevel__Default = 'None'` first: othe
 | TodoItemTests | `TodoItem.Clone()` | Clone has equal values but is an independent object |
 | TodoMapperTests, TodoMapperCompletionTests, TodoMapperApplyToTests | Mapping request to entity, completion state, applying updates | Direct calls of static mapper methods; checks trimming, blank description becomes null, `CompletedAtUtc` rules |
 | InMemoryTodoRepositoryTests, ...SeedTests, ...QueryTests, ...WriteTests | In-memory repository | Real repository without seed data; add, get, update, delete, sorting, filtering, copies, duplicate id, null argument |
-| DataRegistrationTests | DI registration `AddInMemoryTodoData` | Small `ServiceCollection`; singleton, options, disabled seed |
+| DataRegistrationTests | DI registration `AddTodoData` | Small `ServiceCollection`; singleton, options, disabled seed |
 | RequestValidationTests, RequestValidationBoundaryTests | Validation attributes of request DTOs | `Validator.TryValidateObject`; title 200 characters, description 1000 characters, empty title, invalid priority |
 | TodosControllerTests, TodosControllerUpdateTests, InfoControllerTests | API controllers | Controller is called as a normal class (no HTTP server); checks the result type (Ok, Created, NoContent, 404) and its content |
 | TodoMapperDueDateTests | `DueAtUtc` in mapping | `ToDto` copies it, `ToEntity` leaves it empty, `ApplyTo` and `SetCompletionState` never erase it |

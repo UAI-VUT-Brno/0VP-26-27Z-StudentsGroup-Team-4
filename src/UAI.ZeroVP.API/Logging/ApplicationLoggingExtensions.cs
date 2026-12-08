@@ -1,5 +1,4 @@
-﻿using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
+﻿using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using UAI.ZeroVP.API.Instances;
 
@@ -10,8 +9,8 @@ public static class ApplicationLoggingExtensions
 {
     /// <summary>
     /// Enables file logging (section <c>FileLogging</c>), request logging
-    /// (section <c>RequestLogging</c>), and application lifecycle logging.
-    /// Console logging remains unchanged.
+    /// (section <c>RequestLogging</c>), and application lifecycle logging, and registers the instance
+    /// identity the log file name is derived from. Console logging remains unchanged.
     /// </summary>
     public static WebApplicationBuilder AddApplicationLogging(this WebApplicationBuilder builder)
     {
@@ -46,7 +45,7 @@ public static class ApplicationLoggingExtensions
                 return NullLoggerProvider.Instance;
             }
 
-            var instance = serviceProvider.GetRequiredService<InstanceIdentity>();
+            var instance = serviceProvider.GetRequiredService<IInstanceIdentity>();
 
             return new JsonFileLoggerProvider(options, contentRoot, instanceId: instance.Id);
         });

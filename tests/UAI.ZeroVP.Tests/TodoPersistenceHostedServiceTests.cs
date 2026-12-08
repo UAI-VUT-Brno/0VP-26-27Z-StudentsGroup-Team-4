@@ -113,6 +113,23 @@ public sealed class TodoPersistenceHostedServiceTests
     }
 
     [Fact]
+    public async Task StartAsync_WithCorruptedFile_Throws_AndStopAsyncDoesNotOverwriteTheFile()
+    {
+        var storage = new FakeFileStorage(TimeSpan.Zero, fileContent: "<<<not json>>>");
+        using var repository = new InMemoryTodoRepository(
+            new InMemoryTodoOptions { SeedSampleData = true },
+            TimeProvider.System,
+            storage,
+            new JsonPersistenceOptions { Enabled = true, FilePath = VirtualDataFile });
+        var service = new TodoPersistenceHostedService(repository, new TestLogger<TodoPersistenceHostedService>());
+
+        await Assert.ThrowsAsync<TodoStorageCorruptedException>(() => service.StartAsync(CancellationToken.None));
+        await service.StopAsync(CancellationToken.None);
+
+        Assert.Equal(0, storage.WriteCount);
+    }
+
+    [Fact]
     public async Task StopAsync_WhenSaveSucceeds_FlushesRepositoryAndLogsInformation()
     {
         var storage = new FakeFileStorage(TimeSpan.Zero);
@@ -147,7 +164,7 @@ public sealed class TodoPersistenceHostedServiceTests
         Assert.Contains(
             logger.Logs,
             entry => entry.Level == LogLevel.Information &&
-                     entry.Message.Contains("Persisting final tasks", StringComparison.OrdinalIgnoreCase));
+                     entry.Message.Contains("Saving tasks to persistent storage", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(logger.Logs, entry => entry.Level >= LogLevel.Warning);
     }
 
@@ -199,12 +216,14 @@ public sealed class TodoPersistenceHostedServiceTests
                 shutdownPersistenceTimeout: TimeSpan.FromMilliseconds(milliseconds)));
     }
 
-    private sealed class FakeFileStorage(TimeSpan writeDelay, Exception? writeFailure = null) : IFileStorage
+    private sealed class FakeFileStorage(TimeSpan writeDelay, Exception? writeFailure = null, string? fileContent = null) : IFileStorage
     {
         public int WriteCount { get; private set; }
 
         public Task<string> ReadAllTextAsync(string path, CancellationToken cancellationToken = default) =>
-            Task.FromException<string>(new FileNotFoundException("Missing file.", path));
+            fileContent is null
+                ? Task.FromException<string>(new FileNotFoundException("Missing file.", path))
+                : Task.FromResult(fileContent);
 
         public async Task WriteAllTextAsync(string path, string content, CancellationToken cancellationToken = default)
         {
@@ -224,8 +243,5 @@ public sealed class TodoPersistenceHostedServiceTests
             bool flushToDisk,
             CancellationToken cancellationToken = default) =>
             WriteAllTextAsync(path, content, cancellationToken);
-
-        public Task CopyAsync(string sourcePath, string destinationPath, bool overwrite, CancellationToken cancellationToken = default) =>
-            Task.CompletedTask;
     }
 }

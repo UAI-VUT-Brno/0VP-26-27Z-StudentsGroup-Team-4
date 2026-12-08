@@ -15,5 +15,5 @@ public enum TodoUpdateResult
     NotFound,
 
     /// <summary>The stored version differs from the expected one; nothing was changed.</summary>
-    VersionConflict,
+    VersionConflict
 }

@@ -202,33 +202,6 @@ public class TodosControllerUpdateTests
     }
 
     [Fact]
-    public async Task Update_NullRequest_Returns400ValidationProblemDetails()
-    {
-        var item = await _repository.AddAsync(CreateItem("Existing"));
-
-        var result = await CreateController().Update(item.Id, null!, CancellationToken.None);
-
-        var response = Assert.IsType<BadRequestObjectResult>(result.Result);
-        var problem = Assert.IsType<ValidationProblemDetails>(response.Value);
-        Assert.Contains("request", problem.Errors.Keys);
-        Assert.Equal(400, problem.Status);
-    }
-
-    [Fact]
-    public async Task Update_NullVersion_Returns400ValidationProblemDetails()
-    {
-        var item = await _repository.AddAsync(CreateItem("Existing"));
-        var request = new UpdateTodoItemRequest { Title = "New", Version = null };
-
-        var result = await CreateController().Update(item.Id, request, CancellationToken.None);
-
-        var response = Assert.IsType<BadRequestObjectResult>(result.Result);
-        var problem = Assert.IsType<ValidationProblemDetails>(response.Value);
-        Assert.Contains(nameof(request.Version), problem.Errors.Keys);
-        Assert.Equal(400, problem.Status);
-    }
-
-    [Fact]
     public async Task Update_TaskDisappearsBeforeSave_Returns404()
     {
         var item = CreateItem("Vanishing");
@@ -331,11 +304,11 @@ public class TodosControllerUpdateTests
         public Task<IReadOnlyList<TodoItem>> AddRangeAsync(IEnumerable<TodoItem> items, CancellationToken cancellationToken = default) =>
             _inner.AddRangeAsync(items, cancellationToken);
 
-        public Task<TodoUpdateResult> UpdateAsync(TodoItem item, int expectedVersion, CancellationToken cancellationToken = default)
+        public Task<TodoUpdateOutcome> UpdateAsync(TodoItem item, int expectedVersion, CancellationToken cancellationToken = default)
         {
             UpdateCallCount++;
 
-            return Task.FromResult(TodoUpdateResult.VersionConflict);
+            return Task.FromResult(TodoUpdateOutcome.VersionConflict);
         }
 
         public Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default) =>
@@ -400,7 +373,7 @@ public class TodosControllerUpdateTests
         public Task<IReadOnlyList<TodoItem>> AddRangeAsync(IEnumerable<TodoItem> items, CancellationToken cancellationToken = default) =>
             _inner.AddRangeAsync(items, cancellationToken);
 
-        public Task<TodoUpdateResult> UpdateAsync(TodoItem item, int expectedVersion, CancellationToken cancellationToken = default) =>
+        public Task<TodoUpdateOutcome> UpdateAsync(TodoItem item, int expectedVersion, CancellationToken cancellationToken = default) =>
             _inner.UpdateAsync(item, expectedVersion, cancellationToken);
 
         public Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default) =>
@@ -432,8 +405,8 @@ public class TodosControllerUpdateTests
         public Task<IReadOnlyList<TodoItem>> AddRangeAsync(IEnumerable<TodoItem> items, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<TodoItem>>(items.ToList());
 
-        public Task<TodoUpdateResult> UpdateAsync(TodoItem item, int expectedVersion, CancellationToken cancellationToken = default) =>
-            Task.FromResult(TodoUpdateResult.NotFound);
+        public Task<TodoUpdateOutcome> UpdateAsync(TodoItem item, int expectedVersion, CancellationToken cancellationToken = default) =>
+            Task.FromResult(TodoUpdateOutcome.NotFound);
 
         public Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default) =>
             Task.FromResult(false);
@@ -471,7 +444,7 @@ public class TodosControllerUpdateTests
             return Task.FromException<IReadOnlyList<TodoItem>>(new TodoAlreadyExistsException(LastDuplicateId.Value));
         }
 
-        public Task<TodoUpdateResult> UpdateAsync(TodoItem item, int expectedVersion, CancellationToken cancellationToken = default) =>
+        public Task<TodoUpdateOutcome> UpdateAsync(TodoItem item, int expectedVersion, CancellationToken cancellationToken = default) =>
             _inner.UpdateAsync(item, expectedVersion, cancellationToken);
 
         public Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default) =>

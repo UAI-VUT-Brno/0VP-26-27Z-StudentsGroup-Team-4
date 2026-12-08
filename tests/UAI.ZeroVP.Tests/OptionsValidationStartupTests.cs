@@ -129,7 +129,7 @@ public sealed class OptionsValidationStartupTests
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Configuration.AddInMemoryCollection(effectiveSettings);
-        builder.Services.AddInMemoryTodoData(
+        builder.Services.AddTodoData(
             configureTodo: options => builder.Configuration
                 .GetSection(InMemoryTodoOptions.SectionName)
                 .Bind(options),
