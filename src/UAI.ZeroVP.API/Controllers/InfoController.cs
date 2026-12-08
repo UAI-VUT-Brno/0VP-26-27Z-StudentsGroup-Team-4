@@ -1,5 +1,4 @@
-﻿using System.Reflection;
-using Microsoft.AspNetCore.Hosting.Server;
+﻿using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Mvc;
 using UAI.ZeroVP.API.Instances;
 using UAI.ZeroVP.Data.Abstractions;
@@ -49,10 +48,6 @@ public sealed class InfoController : ControllerBase
     [ProducesResponseType(typeof(InstanceInfoDto), StatusCodes.Status200OK)]
     public async Task<ActionResult<InstanceInfoDto>> Get(CancellationToken cancellationToken)
     {
-        var version = Assembly.GetExecutingAssembly()
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-            ?? "unknown";
-
         var urls = _instance.GetListeningUrls(_server);
         var utcNow = _timeProvider.GetUtcNow();
         // The system clock never goes backwards; the clamp only protects against a test clock that does.
@@ -66,7 +61,7 @@ public sealed class InfoController : ControllerBase
         {
             MachineName = Environment.MachineName,
             Environment = _environment.EnvironmentName,
-            Version = version,
+            Version = ApplicationVersion.Current,
             UtcNow = utcNow,
             Uptime = uptime,
             TodoCount = await _repository.CountAsync(cancellationToken),

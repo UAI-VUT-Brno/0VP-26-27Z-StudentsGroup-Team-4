@@ -219,7 +219,6 @@ public class InfoControllerTests
         using var healthResponse = await client.GetAsync("/health");
         healthResponse.EnsureSuccessStatusCode();
         var afterStartup = TimeProvider.System.GetTimestamp();
-        await Task.Delay(40);
 
         var concrete = factory.Services.GetRequiredService<InstanceIdentity>();
         var interfaceIdentity = factory.Services.GetRequiredService<IInstanceIdentity>();

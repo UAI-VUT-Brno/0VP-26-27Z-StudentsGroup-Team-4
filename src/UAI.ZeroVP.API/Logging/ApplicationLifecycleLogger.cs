@@ -1,6 +1,6 @@
-﻿using System.Reflection;
-using Microsoft.AspNetCore.Hosting.Server;
+﻿using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
+using UAI.ZeroVP.API.Instances;
 
 namespace UAI.ZeroVP.API.Logging;
 
@@ -43,13 +43,9 @@ public sealed class ApplicationLifecycleLogger : IApplicationLifecycleLogger
         _lifetime.ApplicationStopping.Register(OnStopping);
         _lifetime.ApplicationStopped.Register(OnStopped);
 
-        var version = typeof(ApplicationLifecycleLogger).Assembly
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-            ?? "unknown";
-
         _logger.LogInformation(LogEvents.ApplicationStarting,
             "Application is starting (environment {Environment}, version {Version}).",
-            _environment.EnvironmentName, version);
+            _environment.EnvironmentName, ApplicationVersion.Current);
     }
 
     /// <summary>Logs the <c>ApplicationFailed</c> event - startup or execution failed with an error.</summary>

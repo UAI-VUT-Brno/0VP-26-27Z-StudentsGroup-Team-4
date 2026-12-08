@@ -2,7 +2,6 @@
 using System.Globalization;
 using System.Text;
 using System.Threading.Channels;
-using Microsoft.Extensions.Logging;
 
 namespace UAI.ZeroVP.API.Logging;
 
@@ -142,7 +141,7 @@ public sealed class JsonFileLoggerProvider : ILoggerProvider, IAsyncDisposable
 
     internal TimeProvider Clock => _timeProvider;
 
-    // A full queue drops the oldest entry (counted in OnItemDropped). After Dispose the channel is
+    // A full queue drops this new entry (counted in OnItemDropped). After Dispose the channel is
     // completed and the entry is silently discarded.
     internal void Enqueue(string line) => _queue.Writer.TryWrite(line);
 
@@ -303,7 +302,7 @@ public sealed class JsonFileLoggerProvider : ILoggerProvider, IAsyncDisposable
     // If no file is open yet, the count waits for the next batch or is reported by Dispose to stderr.
     private async Task ReportDropsAsync(StreamWriter? writer)
     {
-        if (writer is null || Interlocked.Read(ref _unreportedDropCount) == 0)
+        if (writer is null)
         {
             return;
         }

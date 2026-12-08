@@ -71,7 +71,7 @@ public sealed record CreateWeeklyTodoItemsRequest : IValidatableObject
     /// Number of additional weekly repetitions after the first occurrence, 1 to 52.
     /// A missing value is read as 0 and rejected by the range check.
     /// </summary>
-    [Range(MinRepeatCount, MaxRepeatCount, ErrorMessage = "Repeat count must be between 1 and 52.")]
+    [Range(MinRepeatCount, MaxRepeatCount, ErrorMessage = "Repeat count must be between {1} and {2}.")]
     public int RepeatCount { get; init; }
 
     /// <summary>

@@ -53,7 +53,7 @@ public class TodosControllerTests
         var dueBefore = new DateTimeOffset(2026, 11, 18, 9, 59, 59, TimeSpan.Zero);
         var dueAfter = new DateTimeOffset(2026, 11, 18, 10, 0, 1, TimeSpan.Zero);
         var before = await AddItemAsync("Before reference time", dueAtUtc: dueBefore);
-        var after = await AddItemAsync("After reference time", dueAtUtc: dueAfter);
+        await AddItemAsync("After reference time", dueAtUtc: dueAfter);
 
         var result = await CreateController().GetOverdue(
             new DateTimeOffset(2026, 11, 18, 12, 0, 0, TimeSpan.FromHours(2)),
@@ -70,7 +70,7 @@ public class TodosControllerTests
     {
         var now = new DateTimeOffset(2026, 11, 18, 10, 0, 0, TimeSpan.Zero);
         var before = await AddItemAsync("Before current time", dueAtUtc: now.AddSeconds(-1));
-        var after = await AddItemAsync("After current time", dueAtUtc: now.AddSeconds(1));
+        await AddItemAsync("After current time", dueAtUtc: now.AddSeconds(1));
 
         var result = await CreateController(new FixedTimeProvider(now)).GetOverdue(
             null,
