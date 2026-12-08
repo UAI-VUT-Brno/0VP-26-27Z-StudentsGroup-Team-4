@@ -28,6 +28,6 @@ scripts/
 *.md
 *.zip
 
-# Deployment configuration (not copied into the image; nginx.conf is mounted as a volume)
+# Deployment configuration (not copied into the image; nginx/default.conf is mounted as a volume)
 nginx/
 docker-compose*.yml

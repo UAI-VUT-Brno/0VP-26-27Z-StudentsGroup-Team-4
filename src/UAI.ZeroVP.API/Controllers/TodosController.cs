@@ -130,7 +130,8 @@ public sealed class TodosController : ControllerBase
     /// <remarks>
     /// The occurrences are ordinary, independent tasks - no recurrence rule is stored.
     /// Updating, completing or deleting one occurrence does not change the others.
-    /// All occurrences are created together or not at all and are stored like any other task.
+    /// All occurrences are created together or not at all (in the shared mode with a single write of the
+    /// file) and are stored like any other task.
     /// </remarks>
     /// <param name="request">Task fields, first due date and number of further occurrences.</param>
     /// <param name="cancellationToken">Token that cancels the operation.</param>

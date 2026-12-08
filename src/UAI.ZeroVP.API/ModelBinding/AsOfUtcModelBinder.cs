@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace UAI.ZeroVP.API.ModelBinding;
 
-/// <summary>Binds an optional ISO 8601 timestamp that must include an explicit UTC offset.</summary>
+/// <summary>Binds an optional ISO 8601 timestamp that must include an explicit offset (<c>Z</c> or <c>±HH:MM</c>).</summary>
 public sealed class AsOfUtcModelBinder : IModelBinder
 {
     private const string InvalidValueMessage =

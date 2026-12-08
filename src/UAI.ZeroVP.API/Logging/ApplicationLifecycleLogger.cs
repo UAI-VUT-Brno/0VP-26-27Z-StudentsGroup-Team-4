@@ -34,7 +34,8 @@ public sealed class ApplicationLifecycleLogger : IApplicationLifecycleLogger
 
     /// <summary>
     /// Logs the <c>ApplicationStarting</c> event and subscribes to the remaining lifecycle events.
-    /// Called once just before starting the server.
+    /// Program calls it once, just before starting the server; calling it again would register the
+    /// handlers twice (this is not guarded).
     /// </summary>
     public void LogStarting()
     {

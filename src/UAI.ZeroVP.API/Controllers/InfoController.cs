@@ -43,7 +43,8 @@ public sealed class InfoController : ControllerBase
     }
 
     /// <summary>Returns information about the running API instance.</summary>
-    /// <response code="200">Instance details: ID, address and port, environment, uptime, task count.</response>
+    /// <response code="200">Instance details: ID, machine name, addresses and port, environment, version,
+    /// current time, uptime, task count and storage backend.</response>
     [HttpGet]
     [ProducesResponseType(typeof(InstanceInfoDto), StatusCodes.Status200OK)]
     public async Task<ActionResult<InstanceInfoDto>> Get(CancellationToken cancellationToken)
@@ -54,6 +55,7 @@ public sealed class InfoController : ControllerBase
 
         var urls = _instance.GetListeningUrls(_server);
         var utcNow = _timeProvider.GetUtcNow();
+        // The system clock never goes backwards; the clamp only protects against a test clock that does.
         var uptime = _timeProvider.GetElapsedTime(_instance.StartupTimestamp);
         if (uptime < TimeSpan.Zero)
         {

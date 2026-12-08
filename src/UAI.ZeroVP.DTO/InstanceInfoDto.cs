@@ -3,7 +3,7 @@
 /// <summary>
 /// Information about a running API instance.
 /// In Docker lessons it helps identify which container replica handled a request
-/// and shows that each has its own (initially empty) memory when storage is not shared.
+/// and shows that each has its own memory (and task count) when storage is not shared.
 /// </summary>
 public sealed record InstanceInfoDto
 {
@@ -19,10 +19,13 @@ public sealed record InstanceInfoDto
     /// <summary>Current UTC time of the instance.</summary>
     public required DateTimeOffset UtcNow { get; init; }
 
-    /// <summary>Process uptime - resets after a container restart.</summary>
+    /// <summary>Time since this instance started - resets after a process or container restart.</summary>
     public required TimeSpan Uptime { get; init; }
 
-    /// <summary>Number of tasks currently held by this instance.</summary>
+    /// <summary>
+    /// Number of tasks this instance sees: its own memory, or the whole shared file when storage is shared
+    /// (then all instances report the same number).
+    /// </summary>
     public required int TodoCount { get; init; }
 
     /// <summary>

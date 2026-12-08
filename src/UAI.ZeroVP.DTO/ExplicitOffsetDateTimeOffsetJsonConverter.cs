@@ -5,7 +5,8 @@ using System.Text.Json.Serialization;
 namespace UAI.ZeroVP.DTO;
 
 /// <summary>
-/// Reads nullable date-time values only when the JSON timestamp contains an explicit UTC offset.
+/// Reads nullable date-time values only when the JSON timestamp contains an explicit offset
+/// (<c>Z</c> or <c>±HH:MM</c>); the value itself may be in any time zone.
 /// </summary>
 /// <remarks>
 /// Intended specifically for <see cref="Nullable{DateTimeOffset}"/> DTO properties: <see cref="HandleNull"/>

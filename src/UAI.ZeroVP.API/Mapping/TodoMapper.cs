@@ -57,8 +57,9 @@ public static class TodoMapper
     /// after the previous one. The result is in chronological order.
     /// <para>
     /// Every occurrence is a separate, regular task with its own <c>Id</c> and due date.
-    /// Title, description and priority are copied (title and description trimmed as for a single
-    /// task) and every occurrence starts incomplete. All occurrences share the same creation time.
+    /// Title, description, priority and owner (<c>UserId</c>) are copied (trimmed as for a single
+    /// task; a blank owner becomes <c>null</c>) and every occurrence starts incomplete. All occurrences
+    /// share the same creation time.
     /// </para>
     /// <para>
     /// The first due date is normalized to UTC and the calculation is plain UTC arithmetic

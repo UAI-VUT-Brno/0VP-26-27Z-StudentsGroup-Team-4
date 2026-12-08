@@ -10,7 +10,7 @@ namespace UAI.ZeroVP.DTO;
 /// <see cref="RepeatCount"/> additional occurrences, each exactly seven days after the previous one.
 /// For example, <c>RepeatCount = 3</c> creates four tasks.
 /// </para>
-/// The task fields (<see cref="Title"/>, <see cref="Description"/>, <see cref="Priority"/>) follow
+/// The task fields (<see cref="Title"/>, <see cref="Description"/>, <see cref="Priority"/>, <see cref="UserId"/>) follow
 /// the same rules as in <see cref="CreateTodoItemRequest"/>. Validation attributes are evaluated
 /// automatically thanks to <c>[ApiController]</c>.
 /// </summary>
@@ -19,7 +19,10 @@ public sealed record CreateWeeklyTodoItemsRequest : IValidatableObject
     /// <summary>Smallest allowed number of additional weekly repetitions.</summary>
     public const int MinRepeatCount = 1;
 
-    /// <summary>Largest allowed number of additional weekly repetitions (one year).</summary>
+    /// <summary>
+    /// Largest allowed number of additional weekly repetitions; with the first occurrence that is
+    /// 53 tasks covering one year.
+    /// </summary>
     public const int MaxRepeatCount = 52;
 
     /// <summary>Distance between two consecutive occurrences, in days.</summary>
@@ -53,7 +56,8 @@ public sealed record CreateWeeklyTodoItemsRequest : IValidatableObject
     public string? UserId { get; init; }
 
     /// <summary>
-    /// Date and time of the first occurrence, in UTC. Required and must include an explicit offset.
+    /// Date and time of the first occurrence. Required; must include an explicit offset (<c>Z</c> or
+    /// <c>±HH:MM</c>) and is normalized to UTC.
     /// <para>
     /// Nullable on purpose: a missing value must be distinguishable from a real date and be
     /// reported by <c>[Required]</c> instead of silently becoming <c>0001-01-01</c>.

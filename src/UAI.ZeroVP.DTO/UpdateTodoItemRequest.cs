@@ -24,7 +24,10 @@ public sealed record UpdateTodoItemRequest
     [StringLength(1000, ErrorMessage = "Description must be at most 1000 characters long.")]
     public string? Description { get; init; }
 
-    /// <summary>Task priority.</summary>
+    /// <summary>
+    /// Task priority. This is a full update: omitting the field sets <see cref="TodoPriority.Normal"/>,
+    /// it does not keep the current priority.
+    /// </summary>
     [EnumDataType(typeof(TodoPriority), ErrorMessage = "Invalid priority value.")]
     public TodoPriority Priority { get; init; } = TodoPriority.Normal;
 

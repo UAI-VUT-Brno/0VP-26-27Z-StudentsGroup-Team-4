@@ -5,7 +5,7 @@ using Microsoft.Extensions.Options;
 namespace UAI.ZeroVP.API.Logging;
 
 /// <summary>
-/// Logs every HTTP request except the paths in <see cref="RequestLoggingOptions.ExcludedPaths"/>
+/// Logs each HTTP request except the paths in <see cref="RequestLoggingOptions.ExcludedPaths"/>
 /// (by default <c>/health</c>): method, path, status code, elapsed duration,
 /// and result (<c>Success</c>, <c>Failure</c>, or <c>Cancelled</c>).
 /// <para>

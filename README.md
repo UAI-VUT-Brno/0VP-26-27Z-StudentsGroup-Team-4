@@ -372,8 +372,8 @@ as the `security-scan` job. Details are in [docs/ci-pipeline.md](docs/ci-pipelin
 
 ## Encoding note
 
-C# source files are stored as **UTF-8 with BOM** (`charset = utf-8-bom` in `.editorconfig`) so the Windows C# compiler
-never falls back to system ANSI encoding for non-ASCII literals. Markdown files use UTF-8 without BOM and LF line endings.
+C# source files are stored as **UTF-8 with BOM** (`charset = utf-8-bom` in `.editorconfig`). The compiler reads UTF-8
+without a BOM too; the BOM is a team convention so that older editors and tools do not guess the system code page. Markdown files use UTF-8 without BOM and LF line endings.
 
 ### Git blame without formatting commits
 
