@@ -125,11 +125,9 @@ makes the **JSON file the single source of truth**:
   errors (e.g., `UnauthorizedAccessException` or `DirectoryNotFoundException`) fail immediately without waiting;
 - nothing extra is flushed at shutdown because every mutation is already persisted;
 - when multiple instances start simultaneously without an existing file, only the first seeds sample tasks;
-- when `SharedJsonFileTodoRepository` encounters a corrupted file, it logs the error and backs up the corrupted
-  content to `todos.json.corrupt-<sha256>` (content-addressed hash so multiple instances do not duplicate backups),
-  allowing reads to return an empty list while the next write heals the file. If creating the backup copy fails,
-  reads continue returning empty, while **mutating writes are suspended** with bounded backoff (throwing `IOException`)
-  so the original corrupted file is never overwritten, recovering automatically once backoff expires or file content changes;
+- when the shared file is corrupted, the application does not start; if it becomes corrupted while running,
+  task endpoints answer `503 Service Unavailable` (event `4009 StorageCorrupted`) and the file is **never overwritten
+  or copied**. Repair or remove the file and the next request works again;
 - when JSON persistence is enabled, `GET /health` verifies write accessibility in the persistence directory.
 
 ```bash
@@ -158,7 +156,7 @@ multi-host deployments should use a real database.
 
 When the application starts without an existing persistence file, four sample tasks are seeded if
 `Todo:SeedSampleData` is enabled (one of them is already overdue, so `GET /api/todos/overdue` has something to
-show). When a persisted file already exists, loaded tasks take precedence and sample data is discarded.
+show). When a persisted file already exists, only the loaded tasks are used and no sample data is added.
 
 Seeding is **off** by default (`appsettings.json`) and **on** in the Development environment
 (`appsettings.Development.json`); Docker Compose sets `Todo__SeedSampleData=true` explicitly.

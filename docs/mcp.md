@@ -27,7 +27,8 @@ store and the REST API is unchanged.
   case-insensitive, like in `GET /api/todos?userId=...`. A filter that matches nothing returns `[]`.
 - `list_todos` treats an empty or whitespace-only `userId` as **not provided** (tasks of all users), because
   MCP clients often send `""` for an unset optional parameter. This differs from REST, where an explicitly
-  empty `?userId=` matches nothing. Both go through `UserIdFilter` (`src/UAI.ZeroVP.API/Filtering`).
+  empty `?userId=` returns only tasks without an owner. MCP uses `UserIdFilter.FromOptionalArgument`, REST uses
+  `UserIdQueryModelBinder` (both in `src/UAI.ZeroVP.API`).
 - Tasks have the same JSON shape as in the REST API (`TodoItemDto`: camelCase names, `priority` as a string).
 
 Example result of `get_todo`:
@@ -69,8 +70,8 @@ off in Development). When the endpoint is enabled, the application writes a warn
 startup. When it is disabled, `/mcp` answers `404` like any unknown route.
 
 > **Why `docker-compose.yml` needs its own explicit override.** `docker-compose.yml` sets
-> `ASPNETCORE_ENVIRONMENT=Development` on the `api` service (so it also gets `Swagger__Enabled=true`
-> and `Todo__SeedSampleData=true` for local testing). That means `appsettings.Development.json` - not
+> `ASPNETCORE_ENVIRONMENT=Development` on the `api` service (Swagger and sample data are switched on
+> there by their own variables, `Swagger__Enabled=true` and `Todo__SeedSampleData=true`). That means `appsettings.Development.json` - not
 > `appsettings.json` - applies, and it turns `Mcp:Enabled` **on**. Without an explicit
 > `Mcp__Enabled=false` in `docker-compose.yml`, every `api` replica behind `nginx` would serve the
 > unauthenticated `/mcp` endpoint on the published gateway port. `docker-compose.yml` therefore sets

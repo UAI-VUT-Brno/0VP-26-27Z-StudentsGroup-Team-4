@@ -79,11 +79,13 @@ implementation is used depends on the `JsonPersistence` configuration section:
 All writes to `todos.json` are atomic: content is written to a unique temporary file in
 the same directory (`PhysicalFileStorage` pairs `FileOptions.Asynchronous` with
 `FileOptions.WriteThrough` when flush-to-disk durability is enabled, trading extra write-through
-overhead for crash durability) and then replaces the original. When non-shared in-memory mode
-finds a corrupted file at startup, it copies it to `todos.json.corrupt-<UTC time>` before starting
-empty; in `SharedJsonFile` mode, corrupted data is copied to content-addressed
-`todos.json.corrupt-<sha256>`, and if creating that backup fails, mutating writes are suspended
-with bounded backoff (`IOException`) while reads return empty until recovery. When JSON persistence
+overhead for crash durability) and then replaces the original. Both repositories read the file
+through `TodoFileReader`: a corrupted file (invalid JSON, `null` instead of an array, a task without
+id or title, a version below 1, an unknown priority, a repeated id) throws
+`TodoStorageCorruptedException` and the file is never modified or copied. At startup that stops the
+application (`TodoPersistenceHostedService` also skips the shutdown save after a failed load); in
+`SharedJsonFile` mode at run time the API answers `503` (`TodoStorageExceptionFilter`) until the
+file is repaired. The in-memory snapshot is written only on a graceful shutdown. When JSON persistence
 is enabled, `/health` (`JsonPersistenceDirectoryHealthCheck`) verifies directory write permissions.
 Cross-process lock-contention codes match Windows, Linux, and macOS `.NET` behavior, whereas NFS/SMB
 shares may surface distinct errno codes and are unsupported for shared file locking.
@@ -93,9 +95,11 @@ Configuration, seeding, and startup behavior are described in the [README](../RE
 `expectedVersion` still matches the version currently stored (optimistic
 concurrency, §4.1 of `skills/issue-to-pr/rules/architecture.md`); `TodosController`
 uses it for `Update` and `Complete`. The version check and the write happen as
-one atomic step in both repositories (a compare-and-swap loop against
-`ConcurrentDictionary` for `InMemoryTodoRepository`, inside the existing file
-lock for `SharedJsonFileTodoRepository`), so a concurrent request for the same
+one atomic step in both repositories (under a lock around the in-memory
+dictionary for `InMemoryTodoRepository`, inside the existing file lock for
+`SharedJsonFileTodoRepository`). The repository alone computes the new version and
+keeps `CreatedAtUtc`, and returns the stored task in `TodoUpdateOutcome`; the
+argument rules are shared by both implementations (`TodoRepositoryRules`). A concurrent request for the same
 task that read before this one wrote gets `TodoUpdateResult.VersionConflict`
 (the API turns that into `409 Conflict`) instead of silently discarding the
 change with a stale, last-write-wins overwrite (see issue `0VP-T4-F13`).
@@ -111,7 +115,8 @@ answered.
   several instances on consecutive ports with a shared `todos.json`.
   See the [README](../README.md#multiple-instances-on-localhost).
 - **Docker Compose:** `docker-compose.yml` runs a `storage` service that owns
-  the `todo-data` volume, three `api` replicas that all use
+  the `todo-data` volume, `api` replicas (one by default, three with
+  `docker compose up --scale api=3`) that all use
   `/data/todos.json` in shared mode, and an nginx `gateway` that load-balances
   requests on port `5258` and retries a different replica on connection errors.
   See the [README](../README.md#running-with-docker).

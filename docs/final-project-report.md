@@ -50,7 +50,7 @@ Dependencies form a strict unidirectional chain:
 Controllers depend only on `ITodoRepository` and DTO contracts, keeping storage and persistence details isolated behind dependency injection (`AddTodoData`).
 
 **Exposed Endpoints:**
-- `GET /api/todos` — optional `isCompleted` and `userId` filters; deterministic sort order: `Priority` descending $\rightarrow$ `CreatedAtUtc` ascending $\rightarrow$ `DueAtUtc` ascending.
+- `GET /api/todos` — optional `isCompleted` and `userId` filters; deterministic sort order: `Priority` descending $\rightarrow$ `CreatedAtUtc` ascending $\rightarrow$ `DueAtUtc` ascending $\rightarrow$ `Id`.
 - `GET /api/todos/{id:guid}` — retrieves a single task or uniform `404 ProblemDetails`.
 - `GET /api/todos/overdue` — returns incomplete tasks with `DueAtUtc` earlier than `asOfUtc` (defaults to current UTC time), sorted by `DueAtUtc` ascending $\rightarrow$ `Priority` descending.
 - `POST /api/todos` — creates a task (`201 Created` + `Location` header).
@@ -73,12 +73,12 @@ Controllers depend only on `ITodoRepository` and DTO contracts, keeping storage 
 `AddTodoData` selects between two `ITodoRepository` implementations based on `JsonPersistence`:
 
 1. **`InMemoryTodoRepository` (default / single-instance mode):**
-   - Stores tasks in `ConcurrentDictionary<Guid, TodoItem>` guarded by `lock (_itemsLock)` for multi-step invariants (atomic `AddRangeAsync` batch inserts, optimistic `version` checks, and one-time sample seeding) and `SemaphoreSlim _saveGate` for serialized JSON persistence.
+   - Stores tasks in a `Dictionary<Guid, TodoItem>` guarded by a `Lock` (atomic `AddRangeAsync` batch inserts, optimistic `version` checks, and one-time sample seeding) and a `SemaphoreSlim` that serializes loading and saving the JSON file.
    - `TodoPersistenceHostedService` loads persisted tasks on `StartAsync` and performs a single final flush in `StopAsync` bounded by an independent 5-second `CancellationTokenSource` (avoiding premature cancellation from an expired host shutdown token).
-   - If `todos.json` is corrupted, a timestamped backup is created and logged; if creating that backup fails, `_saveSuspended` prevents overwriting the original file.
+   - If `todos.json` is corrupted (invalid JSON or an invalid record), `TodoStorageCorruptedException` stops the startup with the file name and the reason; the file is left unchanged and the shutdown save is skipped.
 2. **`SharedJsonFileTodoRepository` (shared cross-process / Docker Compose mode):**
    - Activated via `JsonPersistence:Shared=true` (enabled for all `api` replicas in `docker-compose.yml`, and by `scripts/run-instances.*` for local instances `api-1`, `api-2`, ...).
-   - Coordinates multi-process reads/writes via `SemaphoreSlim _gate` and an OS-level exclusive lock file (`FileShare.None`) with bounded retry/backoff. On corrupted JSON backup failure, writes abort by throwing `IOException` so existing disk state is preserved.
+   - Coordinates multi-process reads/writes via `SemaphoreSlim _gate` and an OS-level exclusive lock file (`FileShare.None`) with bounded retry/backoff. A corrupted file makes every operation throw `TodoStorageCorruptedException` (HTTP `503`) without touching the file.
    - `TodoPersistenceHostedService.StopAsync` skips redundant shutdown flushes when `_storageDescriptor` reports `Persistent == false` or `Shared == true`.
 
 Both modes persist through `IFileStorage` / `PhysicalFileStorage.WriteAllTextAsync`, which writes to a unique temporary file in the target directory with `FileOptions.WriteThrough` and atomically replaces `todos.json`. Disk persistence uses `TodoJson.Options` (`PascalCase` properties + string enums), while HTTP/MCP uses standard `camelCase`.
@@ -100,7 +100,7 @@ Both modes persist through `IFileStorage` / `PhysicalFileStorage.WriteAllTextAsy
 |---|---|---|
 | Request & Query Binding | Direct `Request?.Query` parsing in controller (`asOfUtc`), optional `PUT` due-date gaps, missing `null` body guards | Dedicated `AsOfUtcModelBinder` (up to 9 fractional digits), `ExplicitOffsetDateTimeOffsetJsonConverter` (`Z`/`z`/offset), shared validation helpers, strict `null` guards |
 | Concurrency & Atomicity | Non-atomic batch seeding/inserts, LWW race in `Complete`, blocking `.Wait()` / sync I/O in async paths | `lock (_itemsLock)` atomic batches, optimistic `version` `409 Conflict` across `PUT` and `POST /complete`, true async `IFileStorage` with `FileOptions.WriteThrough` |
-| Shared Storage & Shutdown | Unbounded or host-token-aborted shutdown flush; risk of overwriting corrupted JSON if backup failed | Independent 5 s shutdown persistence timeout; skipped flush for `Shared` mode; corruption backup + `_saveSuspended` / `IOException` write protection; `/health` dir probe |
+| Shared Storage & Shutdown | Unbounded or host-token-aborted shutdown flush; risk of overwriting corrupted JSON if backup failed | Independent 5 s shutdown persistence timeout; skipped flush for `Shared` mode; fail-fast on a corrupted file (startup stops, `503` in shared mode, the file is never overwritten); `/health` dir probe |
 | Observability & Security | Dropped log entries under retry not preserved; unauthenticated MCP exposure risk in Compose | Pending log entries retained until flush; CWE-117 `LogSanitizer`; explicit `Mcp__Enabled=false` in `docker-compose.yml`; non-root container UID `1654` with volume `chown -R` |
 | Tooling & Hygiene | Mixed Czech/English strings, `.editorconfig` drift, missing non-C# checks, agent permission/encoding bugs | 100% English `src/`, `tests/`, and `docs/`; `verify-text-format.ps1` in CI (the Docker build enforces the `.editorconfig` security analyzers); UTF-8 PowerShell agent guards; orphan-agent check in `sync-claude-skills.*` |
 

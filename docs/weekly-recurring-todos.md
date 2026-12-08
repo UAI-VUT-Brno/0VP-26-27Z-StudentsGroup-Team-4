@@ -49,7 +49,8 @@ tasks: the first one and three more.
     "createdAtUtc": "2026-10-23T10:15:00+00:00",
     "completedAtUtc": null,
     "userId": "anna",
-    "dueAtUtc": "2026-11-02T09:00:00+00:00"
+    "dueAtUtc": "2026-11-02T09:00:00+00:00",
+    "version": 1
   },
   {
     "id": "0d6f3c88-91ab-4f0e-b0c4-2a7d5e1f9c33",
@@ -60,7 +61,8 @@ tasks: the first one and three more.
     "createdAtUtc": "2026-10-23T10:15:00+00:00",
     "completedAtUtc": null,
     "userId": "anna",
-    "dueAtUtc": "2026-11-09T09:00:00+00:00"
+    "dueAtUtc": "2026-11-09T09:00:00+00:00",
+    "version": 1
   }
 ]
 ```
@@ -109,9 +111,11 @@ existing endpoint and its clients are unaffected. Completing a task (`POST /api/
 - **All or nothing.** The occurrences are stored by one atomic repository call
   (`ITodoRepository.AddRangeAsync`); if storing fails, no occurrence remains.
 - **Same creation time.** All occurrences share one `createdAtUtc`. In `GET /api/todos`
-  they are listed by priority, then creation time, then due date, so a sequence always
+  they are listed by priority, then creation time, then due date (then id), so a sequence always
   appears in chronological order.
-- **In-memory only.** As with all current data, the tasks do not survive an application restart.
+- **Stored like any other task.** Whether the occurrences survive a restart depends on the storage
+  mode (see the [README](../README.md#data-storage)); in the shared mode they are written to the file
+  in a single write.
 
 ## Examples
 
@@ -130,9 +134,9 @@ The operation is also described in Swagger UI (`/swagger`) with an example value
 |---|---|---|
 | DTO | `CreateWeeklyTodoItemsRequest.cs` | request contract and validation rules |
 | DTO | `UpdateTodoItemRequest.cs` | optional `DueAtUtc` on `PUT /api/todos/{id}` |
-| DTO | `ExplicitOffsetDateTimeOffsetJsonConverter.cs` | requires explicit UTC offset on JSON timestamps |
+| DTO | `ExplicitOffsetDateTimeOffsetJsonConverter.cs` | requires an explicit offset on JSON timestamps |
 | DTO | `TodoItemDto.cs` | `DueAtUtc` in the response |
-| Data | `TodoItem.cs`, `ITodoRepository.cs`, `InMemoryTodoRepository.cs` | `DueAtUtc`, atomic `AddRangeAsync` |
+| Data | `TodoItem.cs`, `ITodoRepository.cs`, `InMemoryTodoRepository.cs`, `SharedJsonFileTodoRepository.cs` | `DueAtUtc`, atomic `AddRangeAsync` |
 | API | `TodoMapper.cs` (`ToEntities`) | weekly date calculation |
 | API | `TodosController.cs` (`CreateWeekly`) | the endpoint |
 | API | `LogEvents.cs` | log event `WeeklyTodosCreated` (3002), see [logging.md](logging.md) |
