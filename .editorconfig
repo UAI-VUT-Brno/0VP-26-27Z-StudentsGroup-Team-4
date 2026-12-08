@@ -26,7 +26,7 @@ indent_size = 2
 end_of_line = lf
 
 # Docker and nginx read these files line by line; LF and no BOM.
-[{Dockerfile,Dockerfile.*,*.dockerignore,.dockerignore,compose.yaml,compose.*.yaml,*.conf,*.env,.git-blame-ignore-revs}]
+[{Dockerfile,Dockerfile.*,*.dockerignore,.dockerignore,compose.yaml,compose.*.yaml,docker-compose.yml,docker-compose.*.yml,*.conf,*.env,.git-blame-ignore-revs}]
 charset = utf-8
 end_of_line = lf
 indent_size = 2
