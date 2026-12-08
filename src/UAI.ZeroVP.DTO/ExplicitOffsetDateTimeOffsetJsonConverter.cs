@@ -19,6 +19,7 @@ public sealed class ExplicitOffsetDateTimeOffsetJsonConverter : JsonConverter<Da
 {
     private static readonly string[] LowercaseUtcFormats =
     [
+        "yyyy-MM-dd'T'HH:mm'z'",
         "yyyy-MM-dd'T'HH:mm:ss'z'",
         "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'z'"
     ];

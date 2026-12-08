@@ -18,6 +18,9 @@ public sealed class ExplicitOffsetDateTimeOffsetJsonConverterTests
     [Theory]
     [InlineData("\"2026-11-02T09:00:00Z\"", 9, 0)]
     [InlineData("\"2026-11-02T09:00:00z\"", 9, 0)]
+    [InlineData("\"2026-11-02T09:00Z\"", 9, 0)]
+    [InlineData("\"2026-11-02T09:00z\"", 9, 0)]
+    [InlineData("\"2026-11-02T10:00+01:00\"", 10, 1)]
     [InlineData("\"2026-11-02T10:00:00+01:00\"", 10, 1)]
     [InlineData("\"2026-11-02T04:00:00-05:00\"", 4, -5)]
     public void Read_ValidExplicitOffset_PreservesOffsetAndInstant(string json, int expectedHour, int expectedOffsetHours)

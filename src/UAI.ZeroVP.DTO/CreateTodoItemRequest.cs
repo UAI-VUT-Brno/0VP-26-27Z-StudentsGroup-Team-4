@@ -1,4 +1,5 @@
 ﻿using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 
 namespace UAI.ZeroVP.DTO;
 
@@ -31,4 +32,11 @@ public sealed record CreateTodoItemRequest
     /// <summary>Optional identifier of the user (name, ID, or e-mail), at most 200 characters.</summary>
     [StringLength(200, ErrorMessage = "User identifier must be at most 200 characters long.")]
     public string? UserId { get; init; }
+
+    /// <summary>
+    /// Optional task due date and time. A supplied timestamp must include an explicit UTC offset
+    /// (for example <c>Z</c> or <c>+02:00</c>) and is normalized to UTC by the API.
+    /// </summary>
+    [JsonConverter(typeof(ExplicitOffsetDateTimeOffsetJsonConverter))]
+    public DateTimeOffset? DueAtUtc { get; init; }
 }

@@ -96,13 +96,20 @@ Startup behavior in default (non-shared) in-memory mode:
 
 - a missing file is not an error: the app starts with sample data (`Todo__SeedSampleData=true`) or empty
   and creates the file on shutdown; logs record the actual in-memory task count;
+- an empty file (only whitespace) means no tasks; sample data is not added and a warning is logged;
 - `null` entries inside the JSON array are skipped with a warning while valid tasks are loaded;
-- a corrupted file (invalid JSON) is logged (`corrupted`), backed up to `todos.json.corrupt-<UTC time>`,
-  and the app starts with an empty state so shutdown saves preserve the backup copy. If creating the backup fails
-  (e.g., read-only directory), the app **refuses to overwrite** the file on shutdown so manual recovery remains possible
-  and logs `"Tasks were not saved"`;
-- an unreadable file (locked by another process or access denied) is likewise **never overwritten** on shutdown
-  so valid on-disk data is not destroyed by an empty in-memory state.
+- a corrupted file (invalid JSON, `null` instead of an array, a task without id or title, a version below 1,
+  an unknown priority or the same id twice) **stops the startup** with an error saying which file is corrupted
+  and why. The file is left exactly as it is (no backup copy, no overwrite); repair or remove it and start again;
+- an unreadable file (locked by another process or access denied) also stops the startup and is never overwritten.
+
+The in-memory snapshot is written only when the application shuts down gracefully. A crash or `docker kill`
+loses changes made since the start; use the shared mode (`JsonPersistence__Shared=true`) when every change must be
+on disk immediately. In the shared mode a file that becomes corrupted while the app is running makes the task
+endpoints answer `503 Service Unavailable` until the file is repaired; the file is never overwritten.
+
+A relative `JsonPersistence:FilePath` is resolved against the application's content root (the project folder
+with `dotnet run`, `/app` in the container), the same way as the log directory.
 
 ### Shared storage
 
@@ -150,13 +157,16 @@ multi-host deployments should use a real database.
 ### Startup behavior and seeding
 
 When the application starts without an existing persistence file, four sample tasks are seeded if
-`Todo:SeedSampleData` is enabled. When a persisted file already exists, loaded tasks take precedence and
-sample data is discarded.
+`Todo:SeedSampleData` is enabled (one of them is already overdue, so `GET /api/todos/overdue` has something to
+show). When a persisted file already exists, loaded tasks take precedence and sample data is discarded.
+
+Seeding is **off** by default (`appsettings.json`) and **on** in the Development environment
+(`appsettings.Development.json`); Docker Compose sets `Todo__SeedSampleData=true` explicitly.
 
 Disable sample seeding via configuration or environment variable:
 
 ```jsonc
-// appsettings.json
+// appsettings.Development.json
 "Todo": { "SeedSampleData": false }
 ```
 
@@ -179,7 +189,7 @@ No port is hardcoded in application code; URLs are controlled entirely by config
 | `GET` | `/api/todos` | List tasks; optional filters `?isCompleted=true\|false` and `?userId=anna` |
 | `GET` | `/api/todos/overdue` | Incomplete tasks due before current UTC time; optional `?asOfUtc=2026-11-18T10:00:00Z` (ISO 8601 with explicit offset `Z` or `±HH:MM`, otherwise `400`; encode `+` as `%2B` in URLs because unencoded `+` decodes as space and returns `400`) and `?userId=anna`; ordered by due date ascending, then priority descending |
 | `GET` | `/api/todos/{id}` | Get task by ID |
-| `POST` | `/api/todos` | Create task -> `201 Created` + `Location` header; duplicate ID -> `409 ProblemDetails` |
+| `POST` | `/api/todos` | Create task, optionally with `dueAtUtc` (explicit offset `Z` or `±HH:MM`, normalized to UTC) -> `201 Created` + `Location` header; duplicate ID -> `409 ProblemDetails` |
 | `POST` | `/api/todos/repeat` | Create a weekly sequence of tasks (`repeatCount` + 1 items, 7 days apart) -> `201 Created` + task list, see [docs/weekly-recurring-todos.md](docs/weekly-recurring-todos.md); duplicate ID -> `409 ProblemDetails` |
 | `PUT` | `/api/todos/{id}` | Full update including optional `dueAtUtc` (omitted or `null` clears due date; non-null requires explicit offset `Z` or `±HH:MM`); requires `version` (optimistic concurrency) -> `400`/`409` on validation/conflict |
 | `POST` | `/api/todos/{id}/complete` | Mark task completed (idempotent if already completed; enforces optimistic concurrency on open tasks) |
@@ -326,10 +336,10 @@ ASPNETCORE_ENVIRONMENT=Production Swagger__Enabled=true dotnet UAI.ZeroVP.API.dl
 Swagger UI.
 
 A task can carry an optional `userId` (any string up to 200 characters, e.g., username or email) as a future
-authentication placeholder. Filtering with `?userId=` is case-insensitive; an empty `?userId=` matches no tasks.
+authentication placeholder. Filtering with `?userId=` is case-insensitive; an empty `?userId=` returns only tasks without an owner.
 `PUT` performs a full replacement: omitted or empty `userId` clears assignment (`null`), and omitted or `null`
 `dueAtUtc` clears the due date (provided `dueAtUtc` and `firstDueAtUtc` in `POST /api/todos/repeat` require
-an explicit `Z` or `±HH:MM` offset and normalize to UTC).
+an explicit `Z` or `±HH:MM` offset and normalize to UTC). `POST /api/todos` accepts the same optional `dueAtUtc`.
 
 #### Optimistic concurrency (`version`)
 

@@ -46,6 +46,7 @@ public static class TodoMapper
             CreatedAtUtc = nowUtc,
             CompletedAtUtc = null,
             UpdatedAtUtc = nowUtc,
+            DueAtUtc = request.DueAtUtc?.ToUniversalTime(),
             UserId = string.IsNullOrWhiteSpace(request.UserId) ? null : request.UserId.Trim()
         };
     }
