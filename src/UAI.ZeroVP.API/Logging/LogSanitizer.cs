@@ -73,8 +73,11 @@ public static class LogSanitizer
         return builder?.ToString() ?? value;
     }
 
-    // Control characters (including U+0085 NEL) and Unicode line/paragraph separators that some
-    // log viewers also treat as line breaks.
+    // Control characters (including U+0085 NEL), Unicode line/paragraph separators that some
+    // log viewers also treat as line breaks, and invisible format characters such as U+202E
+    // (right-to-left override) that can make a log line read differently than it is.
     private static bool NeedsEscaping(char character) =>
-        char.IsControl(character) || character is '\x2028' or '\x2029';
+        char.IsControl(character)
+        || character is '\x2028' or '\x2029'
+        || CharUnicodeInfo.GetUnicodeCategory(character) == UnicodeCategory.Format;
 }

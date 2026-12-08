@@ -115,9 +115,25 @@ and `Failure` otherwise. Other entries derive `Failure` when an exception is att
 | 3001 | `TodoDeleted` | Information | Task deleted. | `TodoId` |
 | 3002 | `WeeklyTodosCreated` | Information | Weekly task sequence created (`POST /api/todos/repeat`). | `Count`, `Title`, `FirstDueAtUtc`, `LastDueAtUtc` |
 | 3003 | `TodoUpdateConflict` | Warning | `PUT` or `POST /complete` hit a stale `version` (`409 Conflict`). | `TodoId`, `ExpectedVersion` |
+| 3004 | `TodoUpdated` | Information | Task updated by `PUT`. | `Operation`, `TodoId`, `Version` |
+| 3005 | `TodoCompleted` | Information | Open task completed by `POST /complete` (an already-completed task is not logged again). | `Operation`, `TodoId`, `Version` |
+| 4000 | `StorageLoading` | Information | Loading tasks at startup (skipped when persistence is off). | - |
+| 4001 | `StorageLoaded` | Information | Tasks loaded from the file (in-memory mode) or the shared file checked at startup. | `Count`, `FilePath` |
+| 4002 | `StorageFileMissing` | Information | The task file does not exist yet; the app starts empty or with sample data. | `FilePath`, `Count` (sample tasks) |
+| 4003 | `StorageFileEmpty` | Warning | The task file contains only whitespace; the app starts with no tasks. | `FilePath` |
+| 4004 | `StorageNullEntriesSkipped` | Warning | `null` entries in the JSON array were skipped. | `FilePath`, `SkippedCount` |
+| 4005 | `StorageSaving` | Information | Host is stopping; the final snapshot save starts (in-memory mode only). | - |
+| 4006 | `StorageSaved` | Information | Snapshot written to the file. | `Count`, `FilePath` |
+| 4007 | `StorageSaveFailed` | Error | The final save failed; changes since startup are lost. | - (`exception` attached) |
+| 4008 | `StorageSaveTimedOut` | Warning | The final save did not finish within the shutdown timeout. | `TimeoutSeconds` |
+| 4009 | `StorageCorrupted` | Error | Shared mode: the file became corrupted while running; the request got `503`. | `Message` (`exception` attached) |
 
 `TraceId` matches ASP.NET Core `HttpContext.TraceIdentifier`, and `Route` records the route template
 (`api/todos/{id:guid}`) so entries aggregate cleanly per endpoint.
+
+Events `4xxx` are defined in the data layer (`UAI.ZeroVP.Data.Logging.PersistenceLogEvents`) because the
+repositories log them too. A corrupted file at startup is not a separate event: the startup fails and the
+error is logged as `1004 ApplicationFailed` with a `TodoStorageCorruptedException` naming the file and the reason.
 
 ### Intentionally excluded & sanitized data
 
@@ -125,7 +141,7 @@ Query strings, request headers, request bodies, and client IP addresses are omit
 Note that event `3000` and `3002` intentionally include user-supplied `Title`.
 
 JSON string values are automatically JSON-escaped against log forging. For plain-text console output,
-`LogSanitizer.ForLog` escapes control characters (`\r`, `\n`, `\t`, and `\uXXXX`) in `Title` (`3000`, `3002`)
+`LogSanitizer.ForLog` escapes control characters and invisible format characters such as U+202E (`\r`, `\n`, `\t`, and `\uXXXX`) in `Title` (`3000`, `3002`)
 and decoded request `Path` values (`2000`-`2002`, where `%0D%0A` decodes to CRLF) while leaving stored task data unchanged.
 
 ## Examples

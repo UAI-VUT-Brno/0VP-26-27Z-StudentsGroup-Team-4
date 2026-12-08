@@ -14,6 +14,8 @@ public sealed class LogSanitizerTests
     [InlineData("a\u0000b", @"a\u0000b")]
     [InlineData("a\u0085b", @"a\u0085b")] // NEL
     [InlineData("a\x2028b\x2029c", @"a\u2028b\u2029c")]
+    [InlineData("invoice\u202etxt.exe", @"invoice\u202etxt.exe")] // right-to-left override
+    [InlineData("a\u200bb", @"a\u200bb")] // zero-width space
     public void ForLog_EscapesLineBreaksAndControlCharacters(string input, string expected)
     {
         Assert.Equal(expected, LogSanitizer.ForLog(input));

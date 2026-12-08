@@ -391,9 +391,10 @@ public sealed class JsonFileLoggerProvider : ILoggerProvider, IAsyncDisposable
                 {
                     file.Delete();
                 }
-                catch (IOException)
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
                 {
-                    // File is currently open elsewhere - it will be deleted on the next rollover.
+                    // File is open elsewhere or read-only - it will be tried again on the next rollover,
+                    // and the remaining old files are still processed.
                 }
             }
         }

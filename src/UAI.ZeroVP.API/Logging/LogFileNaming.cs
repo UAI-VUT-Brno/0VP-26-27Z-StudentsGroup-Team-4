@@ -20,12 +20,15 @@ public static class LogFileNaming
     /// </summary>
     public static string BuildPrefix(string prefix, string? instanceId, bool includeInstanceId)
     {
+        // The prefix comes from configuration too: sanitizing it keeps path separators such as "../"
+        // from placing log files outside the log directory.
+        var safePrefix = Sanitize(prefix);
         if (!includeInstanceId || string.IsNullOrWhiteSpace(instanceId))
         {
-            return prefix;
+            return safePrefix;
         }
 
-        return $"{prefix}-{Sanitize(instanceId)}";
+        return $"{safePrefix}-{Sanitize(instanceId)}";
     }
 
     /// <summary>Builds the log file name for a given day (UTC date).</summary>

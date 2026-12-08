@@ -55,10 +55,15 @@ public sealed class ApplicationLifecycleLogger : IApplicationLifecycleLogger
     private void OnStarted()
     {
         var addresses = _server.Features.Get<IServerAddressesFeature>()?.Addresses;
-        var urls = addresses is null ? string.Empty : string.Join(", ", addresses);
+        if (addresses is null || addresses.Count == 0)
+        {
+            // For example the in-memory test server, which has no network address.
+            _logger.LogInformation(LogEvents.ApplicationStarted, "Application started.");
+            return;
+        }
 
         _logger.LogInformation(LogEvents.ApplicationStarted,
-            "Application started and is listening on {Urls}.", urls);
+            "Application started and is listening on {Urls}.", string.Join(", ", addresses));
     }
 
     private void OnStopping() =>
