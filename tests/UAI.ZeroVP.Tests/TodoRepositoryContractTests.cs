@@ -1,4 +1,5 @@
-﻿using UAI.ZeroVP.Data.Abstractions;
+﻿using System.Text.Json;
+using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.Data.InMemory;
 using UAI.ZeroVP.Data.Persistence;
@@ -31,6 +32,24 @@ public sealed class TodoRepositoryContractTests : IDisposable
             new InMemoryTodoOptions { SeedSampleData = false }),
         _ => throw new ArgumentOutOfRangeException(nameof(implementation))
     };
+
+    private static ITodoRepository CreateWithFile(string implementation, string filePath)
+    {
+        var todoOptions = new InMemoryTodoOptions { SeedSampleData = false };
+        var persistence = new JsonPersistenceOptions
+        {
+            Enabled = true,
+            Shared = implementation == "shared",
+            FilePath = filePath
+        };
+
+        return implementation switch
+        {
+            "in-memory" => new InMemoryTodoRepository(todoOptions, persistenceOptions: persistence),
+            "shared" => new SharedJsonFileTodoRepository(persistence, todoOptions),
+            _ => throw new ArgumentOutOfRangeException(nameof(implementation))
+        };
+    }
 
     private static TodoItem NewItem(string title = "Task", int version = 1, Guid? id = null) => new()
     {
@@ -140,6 +159,32 @@ public sealed class TodoRepositoryContractTests : IDisposable
         Assert.Null(conflict.Item);
         Assert.Equal(TodoUpdateResult.NotFound, missing.Result);
         Assert.Null(missing.Item);
+    }
+
+    [Theory]
+    [MemberData(nameof(Implementations))]
+    public async Task UpdateAsync_AtMaximumVersion_ReturnsVersionExhaustedAndKeepsTheFileReadable(string implementation)
+    {
+        // A task can only reach int.MaxValue through the storage file; incrementing it would overflow
+        // to a negative version that the file reader rejects as corrupted on the next start.
+        var filePath = Path.Combine(_temp.FullPath, "todos.json");
+        var item = NewItem("Maximum version", version: int.MaxValue);
+        await File.WriteAllTextAsync(filePath, JsonSerializer.Serialize(new[] { item }, TodoJson.Options));
+        var repository = CreateWithFile(implementation, filePath);
+        await repository.LoadAsync();
+
+        var outcome = await repository.UpdateAsync(NewItem("Changed", id: item.Id), int.MaxValue);
+        await repository.SaveAsync();
+
+        Assert.Equal(TodoUpdateResult.VersionExhausted, outcome.Result);
+        Assert.Null(outcome.Item);
+        var stored = await repository.GetByIdAsync(item.Id);
+        Assert.Equal("Maximum version", stored!.Title);
+        Assert.Equal(int.MaxValue, stored.Version);
+
+        var reloaded = CreateWithFile(implementation, filePath);
+        await reloaded.LoadAsync();
+        Assert.Equal(int.MaxValue, (await reloaded.GetByIdAsync(item.Id))!.Version);
     }
 
     [Theory]

@@ -1,4 +1,5 @@
 ﻿using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using UAI.ZeroVP.API.Controllers;
 using UAI.ZeroVP.Data.Abstractions;
@@ -14,8 +15,8 @@ public class TodosControllerUpdateTests
     private readonly InMemoryTodoRepository _repository =
         new(new InMemoryTodoOptions { SeedSampleData = false });
 
-    private TodosController CreateController(ITodoRepository? repository = null) =>
-        new(repository ?? _repository, TimeProvider.System, NullLogger<TodosController>.Instance)
+    private TodosController CreateController(ITodoRepository? repository = null, ILogger<TodosController>? logger = null) =>
+        new(repository ?? _repository, TimeProvider.System, logger ?? NullLogger<TodosController>.Instance)
         {
             ProblemDetailsFactory = new TestProblemDetailsFactory()
         };
@@ -233,7 +234,7 @@ public class TodosControllerUpdateTests
         item.UpdatedAtUtc = updatedAtUtc;
         item.Version = 7;
         var storedItem = await _repository.AddAsync(item);
-        var conflictRepository = new ConflictOnUpdateRepository(_repository);
+        var conflictRepository = new FixedUpdateOutcomeRepository(_repository);
 
         var result = await CreateController(conflictRepository).Complete(storedItem.Id, CancellationToken.None);
 
@@ -278,14 +279,59 @@ public class TodosControllerUpdateTests
         Assert.True(stored.IsCompleted);
     }
 
+    [Fact]
+    public async Task Update_VersionExhausted_Returns409ProblemDetailsAndLogsWarning()
+    {
+        var item = await _repository.AddAsync(CreateItem("Version capped"));
+        var logger = new TestLogger<TodosController>();
+        var repository = new FixedUpdateOutcomeRepository(_repository, TodoUpdateOutcome.VersionExhausted);
+
+        var result = await CreateController(repository, logger).Update(
+            item.Id,
+            new UpdateTodoItemRequest { Title = "Changed", Version = item.Version },
+            CancellationToken.None);
+
+        AssertVersionLimitProblem(result.Result, logger);
+        Assert.Equal("Version capped", (await _repository.GetByIdAsync(item.Id))!.Title);
+    }
+
+    [Fact]
+    public async Task Complete_VersionExhausted_Returns409ProblemDetailsAndLogsWarning()
+    {
+        var item = await _repository.AddAsync(CreateItem("Version capped"));
+        var logger = new TestLogger<TodosController>();
+        var repository = new FixedUpdateOutcomeRepository(_repository, TodoUpdateOutcome.VersionExhausted);
+
+        var result = await CreateController(repository, logger).Complete(item.Id, CancellationToken.None);
+
+        AssertVersionLimitProblem(result.Result, logger);
+        Assert.False((await _repository.GetByIdAsync(item.Id))!.IsCompleted);
+    }
+
+    private static void AssertVersionLimitProblem(IActionResult? result, TestLogger<TodosController> logger)
+    {
+        var problem = Assert.IsType<ObjectResult>(result);
+        Assert.Equal(409, problem.StatusCode);
+        Assert.Equal("Version limit reached", Assert.IsType<ProblemDetails>(problem.Value).Title);
+        Assert.Contains(logger.Logs, entry =>
+            entry.Level == LogLevel.Warning &&
+            entry.Message.Contains("version limit reached", StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <summary>
-    /// A repository wrapper that reports a version conflict if the controller attempts an update.
+    /// A repository wrapper that returns a fixed outcome (a version conflict by default) whenever the
+    /// controller attempts an update, without changing the stored task.
     /// </summary>
-    private sealed class ConflictOnUpdateRepository : ITodoRepository
+    private sealed class FixedUpdateOutcomeRepository : ITodoRepository
     {
         private readonly ITodoRepository _inner;
+        private readonly TodoUpdateOutcome _outcome;
 
-        public ConflictOnUpdateRepository(ITodoRepository inner) => _inner = inner;
+        public FixedUpdateOutcomeRepository(ITodoRepository inner, TodoUpdateOutcome? outcome = null)
+        {
+            _inner = inner;
+            _outcome = outcome ?? TodoUpdateOutcome.VersionConflict;
+        }
 
         public int UpdateCallCount { get; private set; }
 
@@ -308,7 +354,7 @@ public class TodosControllerUpdateTests
         {
             UpdateCallCount++;
 
-            return Task.FromResult(TodoUpdateOutcome.VersionConflict);
+            return Task.FromResult(_outcome);
         }
 
         public Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default) =>
