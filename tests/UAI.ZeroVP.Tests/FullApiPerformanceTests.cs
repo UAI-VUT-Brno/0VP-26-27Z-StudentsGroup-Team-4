@@ -12,6 +12,7 @@ using UAI.ZeroVP.DTO;
 using UAI.ZeroVP.Tests.Logging; // Required for LogTestHelpers.
 using Xunit;
 using Xunit.Abstractions;
+using Microsoft.AspNetCore.Hosting;
 
 namespace UAI.ZeroVP.Tests
 {
@@ -41,9 +42,14 @@ namespace UAI.ZeroVP.Tests
         public FullApiPerformanceTests(WebApplicationFactory<Program> factory, ITestOutputHelper output)
         {
             // Redirect file output to a dedicated temporary directory so tests do not write logs
-            // into the repository; the directory is deleted after the test. (RedirectLogsTo only
-            // changes the file logger's target directory; logging itself matches Program.cs.)
-            _factory = factory.WithWebHostBuilder(builder => builder.RedirectLogsTo(_logs.FullPath).DisableJsonPersistence());
+            // into the repository; the directory is deleted after the test.
+            // Unlike Program.cs defaults, only warnings and errors are logged: Info logs for
+            // thousands of requests would dominate the measured latency.
+            _factory = factory.WithWebHostBuilder(builder =>
+                builder
+                    .UseEnvironment("Production")
+                    .RedirectLogsTo(_logs.FullPath)
+                    .DisableJsonPersistence());
             _client = _factory.CreateClient();
 
             _output = output;

@@ -113,3 +113,9 @@ To save the results to a file, use the TRX logger:
 The file is saved to `tests/UAI.ZeroVP.Tests/TestResults/`.
 
 Note: do not redirect the console output (`> file.txt`) when running the load tests. The application writes a log line for every request to the console, and slow console output can delay responses and make the tests fail on the 500 ms limit.
+
+### Performance test configuration
+
+Performance tests run against the in-memory test server with the `Production`
+configuration. JSON persistence is disabled, so the shared storage file used by
+Docker is not measured.
