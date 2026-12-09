@@ -137,6 +137,8 @@ public class InMemoryTodoRepositoryWriteTests
 
         Assert.True(addTask.IsCanceled);
         Assert.True(addRangeTask.IsCanceled);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => addTask);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => addRangeTask);
         Assert.Equal(0, await repository.CountAsync());
     }
 

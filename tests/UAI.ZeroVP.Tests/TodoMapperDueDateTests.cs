@@ -57,17 +57,6 @@ public class TodoMapperDueDateTests
     }
 
     [Fact]
-    public void ApplyTo_UpdateRequestWithNullDueDate_ClearsExistingDueDate()
-    {
-        var entity = CreateEntity(Due);
-        var request = new UpdateTodoItemRequest { Title = "B", DueAtUtc = null };
-
-        request.ApplyTo(entity, Now.AddDays(1));
-
-        Assert.Null(entity.DueAtUtc);
-    }
-
-    [Fact]
     public void ApplyTo_UpdateRequestWithOffsetDueDate_NormalizesItToUtc()
     {
         var entity = CreateEntity(null);

@@ -127,57 +127,47 @@ public class TodoMapperWeeklyTests
         });
     }
 
-    [Fact]
-    public void ToEntities_CrossingMonthAndYearBoundary()
+    public static TheoryData<DateTimeOffset, DateTimeOffset[]> DateBoundaryCases => new()
     {
-        var request = CreateRequest(2, new DateTimeOffset(2026, 12, 25, 10, 0, 0, TimeSpan.Zero));
-
-        var dueDates = request.ToEntities(Now).Select(e => e.DueAtUtc).ToArray();
-
-        Assert.Equal(
-            new DateTimeOffset?[]
-            {
-                new DateTimeOffset(2026, 12, 25, 10, 0, 0, TimeSpan.Zero),
-                new DateTimeOffset(2027, 1, 1, 10, 0, 0, TimeSpan.Zero),
-                new DateTimeOffset(2027, 1, 8, 10, 0, 0, TimeSpan.Zero)
-            },
-            dueDates);
-    }
-
-    [Fact]
-    public void ToEntities_CrossingLeapDay()
-    {
-        var request = CreateRequest(2, new DateTimeOffset(2028, 2, 22, 8, 0, 0, TimeSpan.Zero));
-
-        var dueDates = request.ToEntities(Now).Select(e => e.DueAtUtc).ToArray();
-
-        Assert.Equal(
-            new DateTimeOffset?[]
-            {
-                new DateTimeOffset(2028, 2, 22, 8, 0, 0, TimeSpan.Zero),
-                new DateTimeOffset(2028, 2, 29, 8, 0, 0, TimeSpan.Zero),
-                new DateTimeOffset(2028, 3, 7, 8, 0, 0, TimeSpan.Zero)
-            },
-            dueDates);
-    }
-
-    [Fact]
-    public void ToEntities_IsNotAffectedByDaylightSavingTimeChange()
-    {
+        // Month and year boundary.
+        {
+            new DateTimeOffset(2026, 12, 25, 10, 0, 0, TimeSpan.Zero),
+            [
+                new(2026, 12, 25, 10, 0, 0, TimeSpan.Zero),
+                new(2027, 1, 1, 10, 0, 0, TimeSpan.Zero),
+                new(2027, 1, 8, 10, 0, 0, TimeSpan.Zero)
+            ]
+        },
+        // Leap day.
+        {
+            new DateTimeOffset(2028, 2, 22, 8, 0, 0, TimeSpan.Zero),
+            [
+                new(2028, 2, 22, 8, 0, 0, TimeSpan.Zero),
+                new(2028, 2, 29, 8, 0, 0, TimeSpan.Zero),
+                new(2028, 3, 7, 8, 0, 0, TimeSpan.Zero)
+            ]
+        },
         // In Central Europe the clocks go back on 2026-10-25. The calculation is done in UTC,
         // so the occurrences stay exactly 7 x 24 hours apart.
-        var request = CreateRequest(2, new DateTimeOffset(2026, 10, 18, 8, 0, 0, TimeSpan.Zero));
+        {
+            new DateTimeOffset(2026, 10, 18, 8, 0, 0, TimeSpan.Zero),
+            [
+                new(2026, 10, 18, 8, 0, 0, TimeSpan.Zero),
+                new(2026, 10, 25, 8, 0, 0, TimeSpan.Zero),
+                new(2026, 11, 1, 8, 0, 0, TimeSpan.Zero)
+            ]
+        }
+    };
 
-        var dueDates = request.ToEntities(Now).Select(e => e.DueAtUtc).ToArray();
+    [Theory]
+    [MemberData(nameof(DateBoundaryCases))]
+    public void ToEntities_CrossingDateBoundaries_KeepsExactWeeklySpacing(DateTimeOffset firstDue, DateTimeOffset[] expectedDueDates)
+    {
+        var request = CreateRequest(2, firstDue);
 
-        Assert.Equal(
-            new DateTimeOffset?[]
-            {
-                new DateTimeOffset(2026, 10, 18, 8, 0, 0, TimeSpan.Zero),
-                new DateTimeOffset(2026, 10, 25, 8, 0, 0, TimeSpan.Zero),
-                new DateTimeOffset(2026, 11, 1, 8, 0, 0, TimeSpan.Zero)
-            },
-            dueDates);
+        var dueDates = request.ToEntities(Now).Select(e => e.DueAtUtc!.Value);
+
+        Assert.Equal(expectedDueDates, dueDates);
     }
 
     [Fact]

@@ -107,56 +107,26 @@ public sealed class TodosOverdueApiTests : IClassFixture<WebApplicationFactory<P
         Assert.Equal(StatusCodes.Status400BadRequest, problem.Status);
     }
 
-    [Fact]
-    public async Task GetOverdue_AsOfUtcWithoutOffset_ReturnsValidationProblemDetails()
-    {
-        // "2026-11-18T10:00:00" is a valid ISO 8601 date and time, but without an explicit
-        // offset it would otherwise be silently interpreted in the server's local timezone.
-        using var response = await _client.GetAsync($"{Url}?asOfUtc=2026-11-18T10:00:00");
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>(JsonOptions);
-        Assert.NotNull(problem);
-        Assert.Equal(StatusCodes.Status400BadRequest, problem.Status);
-        Assert.Contains("asOfUtc", problem.Errors.Keys);
-    }
-
-    [Fact]
-    public async Task GetOverdue_EmptyAsOfUtc_ReturnsValidationProblemDetails()
-    {
-        using var response = await _client.GetAsync($"{Url}?asOfUtc=");
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>(JsonOptions);
-        Assert.NotNull(problem);
-        Assert.Equal(StatusCodes.Status400BadRequest, problem.Status);
-        Assert.Contains("asOfUtc", problem.Errors.Keys);
-    }
-
     [Theory]
+    // A valid ISO 8601 date and time, but without an explicit offset it would otherwise be silently
+    // interpreted in the server's local timezone.
+    [InlineData("2026-11-18T10:00:00")]
+    [InlineData("")]
+    // Sent pre-encoded, so the binder receives a real trailing "\n"; the exact-format parse
+    // (DateTimeOffset.TryParseExact in AsOfUtcModelBinder) must reject it.
     [InlineData("2026-11-18T10:00:00Z%0A")]
     [InlineData("2026-11-18T10:00:00+02:00%0A")]
-    public async Task GetOverdue_AsOfUtcWithTrailingNewline_ReturnsValidationProblemDetails(string rawAsOfUtc)
+    // An unescaped "+" is decoded as a space in a query string, so the offset is lost.
+    [InlineData("2026-11-18T10:00:00+02:00")]
+    [InlineData("2026-11-18T10:00:00.1234567890Z")]
+    public async Task GetOverdue_InvalidlyFormattedAsOfUtc_ReturnsValidationProblemDetails(string rawAsOfUtc)
     {
-        // The value is sent pre-encoded, so the binder receives a real trailing "\n"; the exact-format
-        // parse (DateTimeOffset.TryParseExact in AsOfUtcModelBinder) must reject it.
         using var response = await _client.GetAsync($"{Url}?asOfUtc={rawAsOfUtc}");
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>(JsonOptions);
         Assert.NotNull(problem);
-        Assert.Contains("asOfUtc", problem.Errors.Keys);
-    }
-
-    [Fact]
-    public async Task GetOverdue_AsOfUtcWithUnescapedPlus_ReturnsValidationProblemDetails()
-    {
-        // An unescaped "+" is decoded as a space in a query string, so the offset is lost.
-        using var response = await _client.GetAsync($"{Url}?asOfUtc=2026-11-18T10:00:00+02:00");
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>(JsonOptions);
-        Assert.NotNull(problem);
+        Assert.Equal(StatusCodes.Status400BadRequest, problem.Status);
         Assert.Contains("asOfUtc", problem.Errors.Keys);
     }
 
@@ -195,17 +165,6 @@ public sealed class TodosOverdueApiTests : IClassFixture<WebApplicationFactory<P
         using var response = await _client.GetAsync($"{Url}?asOfUtc={Uri.EscapeDataString(asOfUtc)}");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task GetOverdue_AsOfUtcWithTenFractionalDigits_ReturnsValidationProblemDetails()
-    {
-        using var response = await _client.GetAsync($"{Url}?asOfUtc=2026-11-18T10:00:00.1234567890Z");
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>(JsonOptions);
-        Assert.NotNull(problem);
-        Assert.Contains("asOfUtc", problem.Errors.Keys);
     }
 
     private Task<TodoItem> AddTaskAsync(

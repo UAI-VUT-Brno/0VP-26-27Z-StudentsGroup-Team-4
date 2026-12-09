@@ -46,16 +46,6 @@ public class TodoItemTests
     }
 
     [Fact]
-    public void Clone_ReturnsDifferentInstance()
-    {
-        var original = CreateItem();
-
-        var clone = original.Clone();
-
-        Assert.NotSame(original, clone);
-    }
-
-    [Fact]
     public void Clone_ChangingCloneDoesNotChangeOriginal()
     {
         var original = CreateItem();
@@ -64,6 +54,7 @@ public class TodoItemTests
         clone.Title = "Changed";
         clone.IsCompleted = false;
 
+        Assert.NotSame(original, clone);
         Assert.Equal("Original", original.Title);
         Assert.True(original.IsCompleted);
     }

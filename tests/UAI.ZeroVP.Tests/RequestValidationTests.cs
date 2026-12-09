@@ -8,10 +8,12 @@ public class RequestValidationTests
     private static bool IsValid(object model) =>
         Validator.TryValidateObject(model, new ValidationContext(model), new List<ValidationResult>(), validateAllProperties: true);
 
-    [Fact]
-    public void CreateRequest_EmptyTitle_IsInvalid()
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void CreateRequest_BlankTitle_IsInvalid(string title)
     {
-        var request = new CreateTodoItemRequest { Title = "" };
+        var request = new CreateTodoItemRequest { Title = title };
 
         Assert.False(IsValid(request));
     }

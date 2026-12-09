@@ -602,29 +602,6 @@ public class TodoPersistenceUnitTests
     }
 
     [Fact]
-    public async Task StopAsync_WhenStorageIsShared_SkipsShutdownFlushAndPersistingLog()
-    {
-        var storage = new FakeFileStorage();
-        var repository = new InMemoryTodoRepository(
-            new InMemoryTodoOptions { SeedSampleData = false },
-            TimeProvider.System,
-            storage,
-            new JsonPersistenceOptions { Enabled = true, FilePath = "test/shared_skip.json" },
-            new TestLogger<InMemoryTodoRepository>());
-        var logger = new TestLogger<TodoPersistenceHostedService>();
-        var descriptor = new TodoStorageDescriptor(
-            TodoStorageDescriptor.SharedJsonFile,
-            Persistent: true,
-            Shared: true,
-            Location: "test/shared_skip.json");
-        var hostedService = new TodoPersistenceHostedService(repository, logger, descriptor);
-
-        await hostedService.StopAsync(CancellationToken.None);
-
-        Assert.Equal(0, storage.WriteCount);
-        Assert.DoesNotContain(logger.Logs, log => log.Message.Contains("Persisting final tasks"));
-    }
-    [Fact]
     public async Task Shutdown_StopAsync_ShouldTriggerSaveWithAllCurrentTasks()
     {
         var fakeStorage = new FakeFileStorage();

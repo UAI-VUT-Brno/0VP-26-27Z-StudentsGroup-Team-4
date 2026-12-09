@@ -138,21 +138,6 @@ public class InMemoryTodoRepositoryAddRangeTests
     }
 
     [Fact]
-    public async Task AddRangeAsync_CancelledToken_ThrowsAndStoresNothing()
-    {
-        var repository = CreateEmptyRepository();
-        using var cts = new CancellationTokenSource();
-        cts.Cancel();
-
-        var task = repository.AddRangeAsync(new[] { CreateItem() }, cts.Token);
-
-        Assert.True(task.IsCanceled);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
-
-        Assert.Equal(0, await repository.CountAsync());
-    }
-
-    [Fact]
     public async Task AddRangeAsync_ConcurrentReadersNeverObserveAPartialBatch()
     {
         const int batchSize = 10_000;

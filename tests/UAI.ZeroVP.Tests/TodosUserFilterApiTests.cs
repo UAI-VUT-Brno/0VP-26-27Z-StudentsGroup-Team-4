@@ -78,35 +78,14 @@ public class TodosUserFilterApiTests : IClassFixture<WebApplicationFactory<Progr
         var annaTask1 = await CreateTaskAsync("Anna 1", anna);
         var annaTask2 = await CreateTaskAsync("Anna 2", anna);
         await CreateTaskAsync("Petr 1", petr);
+        await CreateTaskAsync("Petr completed", petr, complete: true);
+        await CreateTaskAsync("Task without owner", userId: null);
 
         var result = await GetTasksAsync($"?userId={anna}");
 
         Assert.Equal(2, result.Count);
         Assert.All(result, task => Assert.Equal(anna, task.UserId));
         Assert.Equivalent(new[] { annaTask1.Id, annaTask2.Id }, result.Select(t => t.Id));
-    }
-
-    [Fact]
-    public async Task GetAll_WithUserId_DoesNotLeakTasksOfOtherUsers()
-    {
-        var userA = NewUserId("a");
-        var userB = NewUserId("b");
-        var userC = NewUserId("c");
-        await CreateTaskAsync("A task", userA);
-        var foreign = new List<TodoItemDto>
-        {
-            await CreateTaskAsync("B task 1", userB),
-            await CreateTaskAsync("B task 2", userB, complete: true),
-            await CreateTaskAsync("C task 1", userC),
-            await CreateTaskAsync("Task without owner", userId: null)
-        };
-
-        var result = await GetTasksAsync($"?userId={userA}");
-
-        var item = Assert.Single(result);
-        Assert.Equal(userA, item.UserId);
-        var returnedIds = result.Select(t => t.Id).ToHashSet();
-        Assert.DoesNotContain(foreign, task => returnedIds.Contains(task.Id));
     }
 
     [Fact]

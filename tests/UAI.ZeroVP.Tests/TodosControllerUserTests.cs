@@ -72,20 +72,6 @@ public class TodosControllerUserTests
     }
 
     [Fact]
-    public async Task GetAll_UserId_ReturnsThatUsersTasks()
-    {
-        await AddItemAsync("Anna", "anna");
-        await AddItemAsync("Petr", "petr");
-
-        var result = await CreateController().GetAll(null, "anna", CancellationToken.None);
-
-        var ok = Assert.IsType<OkObjectResult>(result.Result);
-        var list = Assert.IsAssignableFrom<IReadOnlyList<TodoItemDto>>(ok.Value);
-        var dto = Assert.Single(list);
-        Assert.Equal("anna", dto.UserId);
-    }
-
-    [Fact]
     public async Task GetAll_WhitespaceOnlyUserId_ReturnsNoTasks()
     {
         await AddItemAsync("Anna", "anna");
