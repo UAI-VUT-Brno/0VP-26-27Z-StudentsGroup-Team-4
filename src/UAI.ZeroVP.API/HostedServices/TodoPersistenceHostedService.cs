@@ -11,8 +11,8 @@ namespace UAI.ZeroVP.API.HostedServices;
 /// Startup: <see cref="ITodoRepository.LoadAsync"/> runs before the server accepts requests. If the
 /// storage file is corrupted (<see cref="TodoStorageCorruptedException"/>) or cannot be read, the
 /// exception stops the startup, so the application never runs on top of data it could not load and
-/// the file is never overwritten: the host still calls <see cref="StopAsync"/> after a failed start,
-/// and the final save is skipped in that case.
+/// the file is never overwritten: if <see cref="StopAsync"/> is still called after the failed start
+/// (for example when a test host is disposed), the final save is skipped.
 /// </para>
 /// <para>
 /// Shutdown performs a single final save in <see cref="StopAsync"/> after the server has drained

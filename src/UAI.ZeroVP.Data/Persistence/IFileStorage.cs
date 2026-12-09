@@ -18,5 +18,4 @@ public interface IFileStorage
         string content,
         bool flushToDisk,
         CancellationToken cancellationToken = default);
-
 }

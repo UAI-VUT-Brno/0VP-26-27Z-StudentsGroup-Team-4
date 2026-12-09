@@ -48,7 +48,7 @@ public sealed record UpdateTodoItemRequest
     /// <summary>
     /// Optional task due date and time. This is a full update: omitting the field or sending
     /// <c>null</c> clears the existing due date. A supplied timestamp must include an explicit
-    /// UTC offset and is normalized to UTC by the API.
+    /// offset (for example <c>Z</c> or <c>+02:00</c>) and is normalized to UTC by the API.
     /// </summary>
     [JsonConverter(typeof(ExplicitOffsetDateTimeOffsetJsonConverter))]
     public DateTimeOffset? DueAtUtc { get; init; }

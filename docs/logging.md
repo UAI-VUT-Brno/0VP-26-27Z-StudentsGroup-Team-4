@@ -49,7 +49,7 @@ Configured in `appsettings.json` (or overridden via environment variables with `
   "RetainedFileCount": 14   // 0 disables retention pruning
 },
 "RequestLogging": {
-  "ExcludedPaths": [ "/health" ]   // avoids flooding logs with Docker HEALTHCHECK probes
+  "ExcludedPaths": [ "/health" ]   // avoids flooding logs with the Docker Compose healthcheck probes
 },
 "Logging": {
   "JsonFile": {

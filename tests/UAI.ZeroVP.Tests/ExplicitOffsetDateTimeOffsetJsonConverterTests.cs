@@ -71,7 +71,7 @@ public sealed class ExplicitOffsetDateTimeOffsetJsonConverterTests
         var exception = Assert.Throws<JsonException>(() =>
             JsonSerializer.Deserialize<DateTimeOffset?>(json, DirectOptions));
 
-        Assert.Contains("explicit UTC offset", exception.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("explicit offset", exception.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Theory]
@@ -85,7 +85,7 @@ public sealed class ExplicitOffsetDateTimeOffsetJsonConverterTests
         var exception = Assert.Throws<JsonException>(() =>
             JsonSerializer.Deserialize<DateTimeOffset?>(json, DirectOptions));
 
-        Assert.Contains("string with an explicit UTC offset", exception.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("string with an explicit offset", exception.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

@@ -59,7 +59,7 @@ See [docs/architecture.md](docs/architecture.md) for layers, request flow, stora
 
 ## Data storage
 
-Data lives in a process-local in-memory repository (`ConcurrentDictionary`), backed by JSON file
+Data lives in a process-local in-memory repository (a `Dictionary` guarded by a lock), backed by JSON file
 persistence (`JsonPersistence`) by default. On startup, tasks are loaded from the file; on graceful
 shutdown, they are persisted back (`TodoPersistenceHostedService`). Writes are atomic: content is
 written to a unique temporary file in the same directory and then replaces `todos.json`, so crashes

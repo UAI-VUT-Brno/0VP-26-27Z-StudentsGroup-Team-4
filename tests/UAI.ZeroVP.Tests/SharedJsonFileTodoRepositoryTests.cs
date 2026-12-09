@@ -248,6 +248,19 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
         Assert.Equal(0, await Create(fileStorage: storage).CountAsync());
     }
 
+    [Fact]
+    public async Task Load_WhenFileIsBlank_WarnsAndLeavesTheFileUnchanged()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+        await File.WriteAllTextAsync(FilePath, "  ");
+        var logger = new ListLogger();
+
+        await Create(seed: true, logger: logger).LoadAsync();
+
+        Assert.Contains(logger.Entries, entry => entry.Level == LogLevel.Warning && entry.Message.Contains("is empty"));
+        Assert.Equal("  ", await File.ReadAllTextAsync(FilePath));
+    }
+
     [Theory]
     [InlineData("<<<not json>>>")]
     [InlineData("null")]

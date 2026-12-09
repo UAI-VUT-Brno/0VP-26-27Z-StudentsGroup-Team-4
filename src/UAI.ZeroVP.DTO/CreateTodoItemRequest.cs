@@ -34,7 +34,7 @@ public sealed record CreateTodoItemRequest
     public string? UserId { get; init; }
 
     /// <summary>
-    /// Optional task due date and time. A supplied timestamp must include an explicit UTC offset
+    /// Optional task due date and time. A supplied timestamp must include an explicit offset
     /// (for example <c>Z</c> or <c>+02:00</c>) and is normalized to UTC by the API.
     /// </summary>
     [JsonConverter(typeof(ExplicitOffsetDateTimeOffsetJsonConverter))]

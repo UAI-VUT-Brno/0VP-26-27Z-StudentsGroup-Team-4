@@ -201,6 +201,16 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
         ExecuteAsync(
             (items, file) =>
             {
+                if (file.IsBlank)
+                {
+                    _logger.LogWarning(
+                        PersistenceLogEvents.StorageFileEmpty,
+                        "Shared storage file '{FilePath}' is empty. Starting with no tasks.",
+                        _filePath);
+
+                    return (0, false);
+                }
+
                 if (file.Exists)
                 {
                     if (file.SkippedNullEntries > 0)
@@ -281,7 +291,8 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
             var content = await TodoFileReader.ReadAsync(_fileStorage, _filePath, cancellationToken).ConfigureAwait(false);
             var items = content?.Items.ToDictionary(item => item.Id) ?? [];
 
-            var (result, changed) = operation(items, new SharedFileState(content is not null, content?.SkippedNullEntries ?? 0));
+            var fileState = new SharedFileState(content is not null, content?.IsBlank ?? false, content?.SkippedNullEntries ?? 0);
+            var (result, changed) = operation(items, fileState);
 
             if (changed)
             {
@@ -372,6 +383,7 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
 
     /// <summary>What the operation needs to know about the file besides its tasks.</summary>
     /// <param name="Exists">The file existed when it was read.</param>
+    /// <param name="IsBlank">The file existed but was empty or contained only whitespace.</param>
     /// <param name="SkippedNullEntries">Number of <c>null</c> entries that were skipped while reading.</param>
-    private readonly record struct SharedFileState(bool Exists, int SkippedNullEntries);
+    private readonly record struct SharedFileState(bool Exists, bool IsBlank, int SkippedNullEntries);
 }
