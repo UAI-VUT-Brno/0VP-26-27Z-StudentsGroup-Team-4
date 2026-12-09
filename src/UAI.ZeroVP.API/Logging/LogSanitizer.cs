@@ -8,7 +8,8 @@ namespace UAI.ZeroVP.API.Logging;
 /// <para>
 /// Plain-text console logs print messages verbatim. A newline character inside a value would
 /// forge a new log line (CWE-117, log forging). Control characters are therefore replaced with
-/// visible escape sequences: <c>\r</c>, <c>\n</c>, <c>\t</c>, and others as <c>\uXXXX</c>.
+/// visible escape sequences: <c>\r</c>, <c>\n</c>, <c>\t</c>, and others as <c>\u</c> followed by four
+/// lowercase hexadecimal digits (for example <c>\u001b</c>).
 /// The JSON file logger escapes values itself; this helper protects plain-text outputs.
 /// </para>
 /// <para>
@@ -72,8 +73,11 @@ public static class LogSanitizer
         return builder?.ToString() ?? value;
     }
 
-    // Control characters (including U+0085 NEL) and Unicode line/paragraph separators that some
-    // log viewers also treat as line breaks.
+    // Control characters (including U+0085 NEL), Unicode line/paragraph separators that some
+    // log viewers also treat as line breaks, and invisible format characters such as U+202E
+    // (right-to-left override) that can make a log line read differently than it is.
     private static bool NeedsEscaping(char character) =>
-        char.IsControl(character) || character is '\x2028' or '\x2029';
+        char.IsControl(character)
+        || character is '\x2028' or '\x2029'
+        || CharUnicodeInfo.GetUnicodeCategory(character) == UnicodeCategory.Format;
 }

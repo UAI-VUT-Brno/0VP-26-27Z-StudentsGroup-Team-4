@@ -1,6 +1,6 @@
-﻿using System.Reflection;
-using Microsoft.AspNetCore.Hosting.Server;
+﻿using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
+using UAI.ZeroVP.API.Instances;
 
 namespace UAI.ZeroVP.API.Logging;
 
@@ -34,7 +34,8 @@ public sealed class ApplicationLifecycleLogger : IApplicationLifecycleLogger
 
     /// <summary>
     /// Logs the <c>ApplicationStarting</c> event and subscribes to the remaining lifecycle events.
-    /// Called once just before starting the server.
+    /// Program calls it once, just before starting the server; calling it again would register the
+    /// handlers twice (this is not guarded).
     /// </summary>
     public void LogStarting()
     {
@@ -42,13 +43,9 @@ public sealed class ApplicationLifecycleLogger : IApplicationLifecycleLogger
         _lifetime.ApplicationStopping.Register(OnStopping);
         _lifetime.ApplicationStopped.Register(OnStopped);
 
-        var version = typeof(ApplicationLifecycleLogger).Assembly
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-            ?? "unknown";
-
         _logger.LogInformation(LogEvents.ApplicationStarting,
             "Application is starting (environment {Environment}, version {Version}).",
-            _environment.EnvironmentName, version);
+            _environment.EnvironmentName, ApplicationVersion.Current);
     }
 
     /// <summary>Logs the <c>ApplicationFailed</c> event - startup or execution failed with an error.</summary>
@@ -58,10 +55,15 @@ public sealed class ApplicationLifecycleLogger : IApplicationLifecycleLogger
     private void OnStarted()
     {
         var addresses = _server.Features.Get<IServerAddressesFeature>()?.Addresses;
-        var urls = addresses is null ? string.Empty : string.Join(", ", addresses);
+        if (addresses is null || addresses.Count == 0)
+        {
+            // For example the in-memory test server, which has no network address.
+            _logger.LogInformation(LogEvents.ApplicationStarted, "Application started.");
+            return;
+        }
 
         _logger.LogInformation(LogEvents.ApplicationStarted,
-            "Application started and is listening on {Urls}.", urls);
+            "Application started and is listening on {Urls}.", string.Join(", ", addresses));
     }
 
     private void OnStopping() =>

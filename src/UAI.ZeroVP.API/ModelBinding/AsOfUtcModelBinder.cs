@@ -3,13 +3,18 @@ using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace UAI.ZeroVP.API.ModelBinding;
 
-/// <summary>Binds an optional ISO 8601 timestamp that must include an explicit UTC offset.</summary>
+/// <summary>Binds an optional ISO 8601 timestamp that must include an explicit offset (<c>Z</c> or <c>±HH:MM</c>).</summary>
 public sealed class AsOfUtcModelBinder : IModelBinder
 {
     private const string InvalidValueMessage =
         "The 'asOfUtc' value must be a valid ISO 8601 date and time with an explicit offset ('Z' or '+/-HH:MM'), e.g. '2026-11-18T10:00:00Z'.";
 
-    private static readonly string[] DateTimeFormats = CreateDateTimeFormats();
+    private static readonly string[] DateTimeFormats =
+    [
+        "yyyy-MM-dd'T'HH:mmzzz",
+        "yyyy-MM-dd'T'HH:mm:sszzz",
+        "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFzzz"
+    ];
 
     /// <summary>Binds the query value or records a model-state error for an invalid value.</summary>
     public Task BindModelAsync(ModelBindingContext bindingContext)
@@ -102,19 +107,5 @@ public sealed class AsOfUtcModelBinder : IModelBinder
         }
 
         return string.Concat(value.AsSpan(0, dotIndex + 8), value.AsSpan(offsetIndex));
-    }
-
-    private static string[] CreateDateTimeFormats()
-    {
-        var dateTimeParts = new[]
-        {
-            "yyyy-MM-dd'T'HH:mm",
-            "yyyy-MM-dd'T'HH:mm:ss",
-            "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF"
-        };
-        var offsetParts = new[] { "zzz" };
-        return dateTimeParts
-            .SelectMany(dateTimePart => offsetParts.Select(offsetPart => dateTimePart + offsetPart))
-            .ToArray();
     }
 }

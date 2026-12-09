@@ -1,6 +1,6 @@
 # Unified encoding and formatting across editors.
-# UTF-8 with BOM is a must for C# source files: without a BOM the compiler on Windows
-# decodes the source with the system ANSI code page and diacritics get corrupted.
+# C# source files use UTF-8 with BOM. The compiler reads valid UTF-8 without a BOM as well; the BOM
+# is a team convention that keeps older editors and tools from guessing the system code page.
 root = true
 
 [*]
@@ -26,7 +26,7 @@ indent_size = 2
 end_of_line = lf
 
 # Docker and nginx read these files line by line; LF and no BOM.
-[{Dockerfile,Dockerfile.*,*.dockerignore,.dockerignore,compose.yaml,compose.*.yaml,*.conf,*.env,.git-blame-ignore-revs}]
+[{Dockerfile,Dockerfile.*,*.dockerignore,.dockerignore,compose.yaml,compose.*.yaml,docker-compose.yml,docker-compose.*.yml,*.conf,*.env,.git-blame-ignore-revs}]
 charset = utf-8
 end_of_line = lf
 indent_size = 2

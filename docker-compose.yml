@@ -56,8 +56,10 @@ services:
       - JsonPersistence__Enabled=true
       - JsonPersistence__Shared=true
       - JsonPersistence__FilePath=/data/todos.json
-      # Logs without collisions: every replica has its own container and its own file
-      # zerovp-<instanceId>-yyyyMMdd.log. Console output: docker compose logs api
+      # File logs stay inside each replica's container (/app/logs is not a volume), so they disappear with
+      # "docker compose down"; use "docker compose logs api" for the console output. The instance ID in the
+      # file name (zerovp-<instanceId>-yyyyMMdd.log) keeps the replicas apart if /app/logs is ever mounted
+      # as one shared volume.
       - FileLogging__Directory=/app/logs
       - FileLogging__IncludeInstanceId=true
     volumes:

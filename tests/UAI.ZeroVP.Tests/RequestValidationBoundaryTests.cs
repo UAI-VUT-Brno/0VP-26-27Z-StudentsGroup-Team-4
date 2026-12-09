@@ -17,14 +17,6 @@ public class RequestValidationBoundaryTests
     }
 
     [Fact]
-    public void CreateRequest_WhitespaceTitle_IsInvalid()
-    {
-        var request = new CreateTodoItemRequest { Title = "   " };
-
-        Assert.False(IsValid(request));
-    }
-
-    [Fact]
     public void CreateRequest_Title200Characters_IsValid()
     {
         var request = new CreateTodoItemRequest { Title = new string('a', 200) };

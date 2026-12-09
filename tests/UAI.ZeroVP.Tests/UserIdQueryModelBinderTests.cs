@@ -46,12 +46,27 @@ public sealed class UserIdQueryModelBinderTests
         Assert.Equal(expected, bindingContext.Result.Model);
     }
 
-    private static ModelBindingContext CreateBindingContext(string? value)
+    [Fact]
+    public async Task BindModelAsync_ValueSentTwice_FailsAndAddsModelError()
+    {
+        var bindingContext = CreateBindingContext(new StringValues(["anna", "petr"]));
+
+        await new UserIdQueryModelBinder().BindModelAsync(bindingContext);
+
+        Assert.False(bindingContext.Result.IsModelSet);
+        Assert.False(bindingContext.ModelState.IsValid);
+        Assert.Contains("userId", bindingContext.ModelState.Keys);
+    }
+
+    private static ModelBindingContext CreateBindingContext(string? value) =>
+        CreateBindingContext(value is null ? StringValues.Empty : new StringValues(value), present: value is not null);
+
+    private static ModelBindingContext CreateBindingContext(StringValues value, bool present = true)
     {
         var values = new Dictionary<string, StringValues>(StringComparer.OrdinalIgnoreCase);
-        if (value is not null)
+        if (present)
         {
-            values.Add("userId", new StringValues(value));
+            values.Add("userId", value);
         }
 
         var httpContext = new DefaultHttpContext();

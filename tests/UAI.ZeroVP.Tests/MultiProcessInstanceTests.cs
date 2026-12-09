@@ -84,6 +84,7 @@ public sealed class MultiProcessInstanceTests : IAsyncLifetime
         var storageA = (await a.GetFromJsonAsync<JsonElement>("/api/info")).GetProperty("storage");
         var storageB = (await b.GetFromJsonAsync<JsonElement>("/api/info")).GetProperty("storage");
         Assert.Equal("SharedJsonFile", storageA.GetProperty("type").GetString());
+        Assert.NotNull(storageA.GetProperty("location").GetString());
         Assert.Equal(storageA.GetProperty("location").GetString(), storageB.GetProperty("location").GetString());
     }
 
@@ -147,6 +148,49 @@ public sealed class MultiProcessInstanceTests : IAsyncLifetime
         var task = await restartedClient.GetFromJsonAsync<JsonElement>($"/api/todos/{id}");
         Assert.Equal("survives restart", task.GetProperty("title").GetString());
     }
+
+    [Fact]
+    public async Task InvalidFileLoggingOptions_ExitWithCodeOne_InsteadOfAnUnhandledException()
+    {
+        // The FileLogging section is validated while the logger provider is created, before StartAsync.
+        var (exitCode, output) = await ApiProcess.RunUntilExitAsync(
+            "proc-invalid-logging",
+            DataFile,
+            LogDirectory,
+            new Dictionary<string, string> { ["FileLogging__QueueCapacity"] = "0" });
+
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Application failed to start", output);
+        Assert.Contains("Queue capacity must be greater than zero.", output);
+        Assert.DoesNotContain("Unhandled exception", output);
+    }
+
+    [Theory]
+    [InlineData(false, "<<<not json>>>")]
+    [InlineData(true, "<<<not json>>>")]
+    [InlineData(false, "")]
+    [InlineData(true, "  \r\n")]
+    public async Task CorruptedOrEmptyFile_AtStartup_ExitsWithCodeOne_AndLeavesTheFileUnchanged(bool shared, string content)
+    {
+        // Both storage modes read the file before the server listens, so a damaged file (including an
+        // empty one, which the application never writes) stops the process instead of starting empty.
+        Directory.CreateDirectory(Path.GetDirectoryName(DataFile)!);
+        await File.WriteAllTextAsync(DataFile, content);
+
+        var (exitCode, output) = await ApiProcess.RunUntilExitAsync(
+            $"proc-corrupted-{(shared ? "shared" : "snapshot")}",
+            DataFile,
+            LogDirectory,
+            new Dictionary<string, string> { ["JsonPersistence__Shared"] = shared ? "true" : "false" });
+
+        Assert.Equal(1, exitCode);
+        Assert.Contains("is corrupted", output);
+        Assert.DoesNotContain("Now listening on", output);
+        Assert.Equal(content, await File.ReadAllTextAsync(DataFile));
+        Assert.DoesNotContain(
+            Directory.GetFiles(Path.GetDirectoryName(DataFile)!),
+            file => Path.GetFileName(file).Contains("corrupt", StringComparison.OrdinalIgnoreCase));
+    }
 }
 
 /// <summary>One API process started on an OS-assigned port (<c>--urls http://127.0.0.1:0</c>).</summary>
@@ -195,6 +239,86 @@ internal sealed class ApiProcess : IAsyncDisposable
         ConcurrentBag<ApiProcess> owner,
         IReadOnlyDictionary<string, string>? extraEnvironment = null)
     {
+        var startInfo = CreateStartInfo(instanceId, dataFile, logDirectory, extraEnvironment);
+
+        var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
+        var instance = new ApiProcess(process, instanceId);
+        owner.Add(instance);
+
+        process.OutputDataReceived += (_, e) => instance.OnLine(e.Data);
+        process.ErrorDataReceived += (_, e) => instance.OnLine(e.Data);
+        process.Exited += (_, _) => instance._listening.TrySetException(new InvalidOperationException(
+            $"Instance '{instanceId}' exited before it started listening.{Environment.NewLine}{instance.Output}"));
+
+        process.Start();
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+
+        var finished = await Task.WhenAny(instance._listening.Task, Task.Delay(TimeSpan.FromSeconds(60)));
+
+        if (finished != instance._listening.Task)
+        {
+            throw new TimeoutException($"Instance '{instanceId}' did not start listening within 60 s.{Environment.NewLine}{instance.Output}");
+        }
+
+        instance.BaseUrl = await instance._listening.Task;
+
+        return instance;
+    }
+
+    /// <summary>
+    /// Starts an instance that is expected to fail during startup and waits until the process exits.
+    /// Returns its exit code and everything it wrote to standard output and error.
+    /// </summary>
+    public static async Task<(int ExitCode, string Output)> RunUntilExitAsync(
+        string instanceId,
+        string dataFile,
+        string logDirectory,
+        IReadOnlyDictionary<string, string> extraEnvironment)
+    {
+        using var process = new Process { StartInfo = CreateStartInfo(instanceId, dataFile, logDirectory, extraEnvironment) };
+        var output = new StringBuilder();
+        var outputLock = new object();
+        DataReceivedEventHandler collect = (_, e) =>
+        {
+            if (e.Data is not null)
+            {
+                lock (outputLock)
+                {
+                    output.AppendLine(e.Data);
+                }
+            }
+        };
+        process.OutputDataReceived += collect;
+        process.ErrorDataReceived += collect;
+
+        process.Start();
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        try
+        {
+            await process.WaitForExitAsync(timeout.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            process.Kill(entireProcessTree: true);
+            throw new TimeoutException($"Instance '{instanceId}' did not exit within 60 s.{Environment.NewLine}{output}");
+        }
+
+        lock (outputLock)
+        {
+            return (process.ExitCode, output.ToString());
+        }
+    }
+
+    private static ProcessStartInfo CreateStartInfo(
+        string instanceId,
+        string dataFile,
+        string logDirectory,
+        IReadOnlyDictionary<string, string>? extraEnvironment)
+    {
         var (dll, projectDirectory) = Locate();
 
         var startInfo = new ProcessStartInfo
@@ -226,6 +350,8 @@ internal sealed class ApiProcess : IAsyncDisposable
         startInfo.Environment["JsonPersistence__FilePath"] = dataFile;
         startInfo.Environment["FileLogging__Directory"] = logDirectory;
         startInfo.Environment["FileLogging__IncludeInstanceId"] = "true";
+        // Production hides the file path in GET /api/info by default; the tests compare it between instances.
+        startInfo.Environment["Info__ExposeStorageLocation"] = "true";
 
         if (extraEnvironment is not null)
         {
@@ -235,29 +361,7 @@ internal sealed class ApiProcess : IAsyncDisposable
             }
         }
 
-        var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
-        var instance = new ApiProcess(process, instanceId);
-        owner.Add(instance);
-
-        process.OutputDataReceived += (_, e) => instance.OnLine(e.Data);
-        process.ErrorDataReceived += (_, e) => instance.OnLine(e.Data);
-        process.Exited += (_, _) => instance._listening.TrySetException(new InvalidOperationException(
-            $"Instance '{instanceId}' exited before it started listening.{Environment.NewLine}{instance.Output}"));
-
-        process.Start();
-        process.BeginOutputReadLine();
-        process.BeginErrorReadLine();
-
-        var finished = await Task.WhenAny(instance._listening.Task, Task.Delay(TimeSpan.FromSeconds(60)));
-
-        if (finished != instance._listening.Task)
-        {
-            throw new TimeoutException($"Instance '{instanceId}' did not start listening within 60 s.{Environment.NewLine}{instance.Output}");
-        }
-
-        instance.BaseUrl = await instance._listening.Task;
-
-        return instance;
+        return startInfo;
     }
 
     public async ValueTask DisposeAsync()

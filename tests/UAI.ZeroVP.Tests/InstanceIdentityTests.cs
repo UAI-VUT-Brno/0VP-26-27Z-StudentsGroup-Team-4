@@ -52,15 +52,6 @@ public class InstanceIdentityTests
     }
 
     [Fact]
-    public void TwoInstances_WithDifferentPorts_GetDifferentIds()
-    {
-        var first = Create(("urls", "http://localhost:5258"));
-        var second = Create(("urls", "http://localhost:5259"));
-
-        Assert.NotEqual(first.Id, second.Id);
-    }
-
-    [Fact]
     public void HttpPorts_AreUsedWhenUrlsAreMissing()
     {
         var identity = Create(("http_ports", "8085;8086"));

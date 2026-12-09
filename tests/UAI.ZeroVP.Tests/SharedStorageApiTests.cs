@@ -34,7 +34,12 @@ public sealed class SharedStorageApiTests : IDisposable
         }
     }
 
-    private HttpClient StartInstance(string id, bool seed = false, bool shared = true)
+    private HttpClient StartInstance(
+        string id,
+        bool seed = false,
+        bool shared = true,
+        string? snapshotFile = null,
+        int? lockTimeoutMilliseconds = null)
     {
         var settings = new Dictionary<string, string?>
         {
@@ -48,6 +53,16 @@ public sealed class SharedStorageApiTests : IDisposable
             settings["JsonPersistence:Enabled"] = "true";
             settings["JsonPersistence:Shared"] = "true";
             settings["JsonPersistence:FilePath"] = DataFile;
+
+            if (lockTimeoutMilliseconds is { } timeout)
+            {
+                settings["JsonPersistence:LockTimeoutMilliseconds"] = timeout.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+        }
+        else if (snapshotFile is not null)
+        {
+            settings["JsonPersistence:Enabled"] = "true";
+            settings["JsonPersistence:FilePath"] = snapshotFile;
         }
 
         var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
@@ -202,5 +217,81 @@ public sealed class SharedStorageApiTests : IDisposable
         Assert.Equal("InMemory", storage.GetProperty("type").GetString());
         Assert.False(storage.GetProperty("shared").GetBoolean());
         Assert.Equal(JsonValueKind.Null, storage.GetProperty("location").ValueKind);
+    }
+
+    [Fact]
+    public async Task CorruptedSharedFile_AtRuntime_Returns503_AndLeavesTheFileUnchanged()
+    {
+        var client = StartInstance("api-1");
+        await CreateTaskAsync(client, "Before corruption");
+
+        const string corrupted = "<<<not json>>>";
+        await File.WriteAllTextAsync(DataFile, corrupted);
+
+        using var list = await client.GetAsync("/api/todos");
+        using var create = await client.PostAsJsonAsync("/api/todos", new { title = "Lost" });
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, list.StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, create.StatusCode);
+        var problem = await list.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Task storage is corrupted", problem.GetProperty("title").GetString());
+        Assert.DoesNotContain(DataFile, problem.GetProperty("detail").GetString());
+        Assert.Equal(corrupted, await File.ReadAllTextAsync(DataFile));
+    }
+
+    [Fact]
+    public async Task SharedFileLockedTooLong_AtRuntime_Returns503WithRetryAfter()
+    {
+        var client = StartInstance("api-1", lockTimeoutMilliseconds: 150);
+        await CreateTaskAsync(client, "Before the lock");
+
+        // Another "instance" holds the lock file and never lets go.
+        using (new FileStream(DataFile + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+        {
+            using var list = await client.GetAsync("/api/todos");
+
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, list.StatusCode);
+            Assert.Equal(TimeSpan.FromSeconds(1), list.Headers.RetryAfter?.Delta);
+            var problem = await list.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("Task storage is busy", problem.GetProperty("title").GetString());
+            Assert.DoesNotContain(DataFile, problem.GetProperty("detail").GetString());
+        }
+
+        // Once the lock is released, the same request succeeds again.
+        using var afterRelease = await client.GetAsync("/api/todos");
+        Assert.Equal(HttpStatusCode.OK, afterRelease.StatusCode);
+    }
+
+    [Fact]
+    public async Task CorruptedSharedFile_AtRuntime_MakesHealthEndpointUnhealthy()
+    {
+        var client = StartInstance("api-1");
+        await CreateTaskAsync(client, "Before corruption");
+
+        using var healthyResponse = await client.GetAsync("/health");
+        Assert.Equal(HttpStatusCode.OK, healthyResponse.StatusCode);
+
+        await File.WriteAllTextAsync(DataFile, "<<<not json>>>");
+
+        using var unhealthyResponse = await client.GetAsync("/health");
+        var body = await unhealthyResponse.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, unhealthyResponse.StatusCode);
+        Assert.Equal("Unhealthy", body);
+    }
+
+    [Fact]
+    public void CorruptedFile_AtStartup_StopsTheApplication_AndLeavesTheFileUnchanged()
+    {
+        const string corrupted = "<<<not json>>>";
+        Directory.CreateDirectory(Path.GetDirectoryName(DataFile)!);
+        File.WriteAllText(DataFile, corrupted);
+
+        // The test host disposes the application before Program can log the failure, so the exception
+        // seen here is not always the original one; TodoPersistenceHostedServiceTests checks its type.
+        var exception = Record.Exception(() => StartInstance("api-1", shared: false, snapshotFile: DataFile));
+
+        Assert.NotNull(exception);
+        Assert.Equal(corrupted, File.ReadAllText(DataFile));
     }
 }

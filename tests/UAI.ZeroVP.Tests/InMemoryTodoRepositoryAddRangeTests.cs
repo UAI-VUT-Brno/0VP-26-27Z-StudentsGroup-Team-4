@@ -1,6 +1,7 @@
 ﻿using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.Data.InMemory;
+using UAI.ZeroVP.Data.Querying;
 using UAI.ZeroVP.DTO;
 
 namespace UAI.ZeroVP.Tests;
@@ -100,14 +101,8 @@ public class InMemoryTodoRepositoryAddRangeTests
             new TodoItem { Id = first.Id, Title = "Same id as first", CreatedAtUtc = Created }
         };
 
-        Task<IReadOnlyList<TodoItem>>? task = null;
-        var call = Record.Exception(() =>
-        {
-            task = repository.AddRangeAsync(batch);
-        });
-        Assert.Null(call);
-
-        await Assert.ThrowsAsync<TodoAlreadyExistsException>(() => task!);
+        // A repeated id inside the batch is a caller error, not a conflict with stored data.
+        Assert.Throws<ArgumentException>(() => { _ = repository.AddRangeAsync(batch); });
 
         Assert.Equal(0, await repository.CountAsync());
     }
@@ -132,72 +127,12 @@ public class InMemoryTodoRepositoryAddRangeTests
     }
 
     [Fact]
-    public async Task AddRangeAsync_Null_Throws()
-    {
-        var repository = CreateEmptyRepository();
-
-        Task<IReadOnlyList<TodoItem>>? task = null;
-        var call = Record.Exception(() =>
-        {
-            task = repository.AddRangeAsync(null!);
-        });
-
-        Assert.Null(call);
-        await Assert.ThrowsAsync<ArgumentNullException>(() => task!);
-    }
-
-    [Fact]
     public async Task AddRangeAsync_NullItem_ThrowsAndStoresNothing()
     {
         var repository = CreateEmptyRepository();
         var batch = new TodoItem[] { CreateItem("A"), null! };
 
-        var task = repository.AddRangeAsync(batch);
-
-        await Assert.ThrowsAsync<ArgumentException>(() => task);
-
-        Assert.Equal(0, await repository.CountAsync());
-    }
-
-    [Fact]
-    public async Task AddRangeAsync_CancelledToken_ThrowsAndStoresNothing()
-    {
-        var repository = CreateEmptyRepository();
-        using var cts = new CancellationTokenSource();
-        cts.Cancel();
-
-        var task = repository.AddRangeAsync(new[] { CreateItem() }, cts.Token);
-
-        Assert.True(task.IsCanceled);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
-
-        Assert.Equal(0, await repository.CountAsync());
-    }
-
-    [Fact]
-    public async Task AddRangeAsync_EnumerationThrowsOperationCanceledException_ReturnsCanceledTaskAndStoresNothing()
-    {
-        var repository = CreateEmptyRepository();
-        using var cts = new CancellationTokenSource();
-        var first = CreateItem("First");
-
-        IEnumerable<TodoItem> CancelDuringEnumeration()
-        {
-            yield return first;
-            cts.Cancel();
-            cts.Token.ThrowIfCancellationRequested();
-        }
-
-        Task<IReadOnlyList<TodoItem>>? task = null;
-        var call = Record.Exception(() =>
-        {
-            task = repository.AddRangeAsync(CancelDuringEnumeration());
-        });
-
-        Assert.Null(call);
-        Assert.True(task!.IsCanceled);
-        Assert.False(task.IsFaulted);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
+        Assert.Throws<ArgumentException>(() => { _ = repository.AddRangeAsync(batch); });
 
         Assert.Equal(0, await repository.CountAsync());
     }
@@ -234,7 +169,7 @@ public class InMemoryTodoRepositoryAddRangeTests
             var observedCounts = new List<int>();
             do
             {
-                observedCounts.Add((await repository.GetAllAsync()).Count);
+                observedCounts.Add((await repository.GetAllAsync(TodoQuery.All)).Count);
                 readerObservedInFlight.Set();
             }
             while (!writer.IsCompleted);
@@ -256,12 +191,12 @@ public class InMemoryTodoRepositoryAddRangeTests
     {
         const int batchSize = 5_000;
         var repository = CreateEmptyRepository();
+        var existing = await repository.AddAsync(CreateItem("Already stored"));
         var batch = Enumerable.Range(0, batchSize - 1).Select(index => CreateItem($"Task {index}")).ToList();
-        var duplicateId = batch[0].Id;
         batch.Add(new TodoItem
         {
-            Id = duplicateId,
-            Title = "Duplicate at end",
+            Id = existing.Id,
+            Title = "Collides with the stored task at the end",
             Priority = TodoPriority.Normal,
             CreatedAtUtc = Created
         });
@@ -292,7 +227,7 @@ public class InMemoryTodoRepositoryAddRangeTests
             var observedCounts = new List<int>();
             do
             {
-                observedCounts.Add((await repository.GetAllAsync()).Count);
+                observedCounts.Add((await repository.GetAllAsync(TodoQuery.All)).Count);
                 readerObservedInFlight.Set();
             }
             while (!writer.IsCompleted);
@@ -305,8 +240,8 @@ public class InMemoryTodoRepositoryAddRangeTests
 
         Assert.NotEmpty(counts);
         Assert.True(readerObservedInFlight.IsSet);
-        Assert.All(counts, count => Assert.Equal(0, count));
-        Assert.Equal(0, await repository.CountAsync());
+        Assert.All(counts, count => Assert.Equal(1, count));
+        Assert.Equal(1, await repository.CountAsync());
     }
 
     [Fact]
@@ -321,7 +256,7 @@ public class InMemoryTodoRepositoryAddRangeTests
             CreateItem("Week 1", dueAfterWeeks: 1)
         });
 
-        var titles = (await repository.GetAllAsync()).Select(i => i.Title).ToArray();
+        var titles = (await repository.GetAllAsync(TodoQuery.All)).Select(i => i.Title).ToArray();
 
         Assert.Equal(new[] { "Week 0", "Week 1", "Week 2" }, titles);
     }

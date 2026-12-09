@@ -27,8 +27,8 @@ function Get-ExpectedEol {
     $name = [System.IO.Path]::GetFileName($Path)
     $ext = [System.IO.Path]::GetExtension($Path).ToLowerInvariant()
     if (@('.md', '.sh', '.conf', '.env') -contains $ext) { return 'LF' }
-    if (@('Dockerfile', '.dockerignore', '.git-blame-ignore-revs', 'compose.yaml') -contains $name) { return 'LF' }
-    if ($name -like 'Dockerfile.*' -or $name -like 'compose.*.yaml' -or $name -like '*.dockerignore') { return 'LF' }
+    if (@('Dockerfile', '.dockerignore', '.git-blame-ignore-revs', 'compose.yaml', 'docker-compose.yml') -contains $name) { return 'LF' }
+    if ($name -like 'Dockerfile.*' -or $name -like 'compose.*.yaml' -or $name -like 'docker-compose.*.yml' -or $name -like '*.dockerignore') { return 'LF' }
     return 'CRLF'
 }
 

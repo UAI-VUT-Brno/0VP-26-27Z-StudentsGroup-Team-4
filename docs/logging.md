@@ -49,7 +49,7 @@ Configured in `appsettings.json` (or overridden via environment variables with `
   "RetainedFileCount": 14   // 0 disables retention pruning
 },
 "RequestLogging": {
-  "ExcludedPaths": [ "/health" ]   // avoids flooding logs with Docker HEALTHCHECK probes
+  "ExcludedPaths": [ "/health" ]   // avoids flooding logs with the Docker Compose healthcheck probes
 },
 "Logging": {
   "JsonFile": {
@@ -114,10 +114,27 @@ and `Failure` otherwise. Other entries derive `Failure` when an exception is att
 | 3000 | `TodoCreated` | Information | Task created. | `TodoId`, `Title` |
 | 3001 | `TodoDeleted` | Information | Task deleted. | `TodoId` |
 | 3002 | `WeeklyTodosCreated` | Information | Weekly task sequence created (`POST /api/todos/repeat`). | `Count`, `Title`, `FirstDueAtUtc`, `LastDueAtUtc` |
-| 3003 | `TodoUpdateConflict` | Warning | `PUT` or `POST /complete` hit a stale `version` (`409 Conflict`). | `TodoId`, `ExpectedVersion` |
+| 3003 | `TodoUpdateConflict` | Warning | `PUT` or `POST /complete` hit a stale `version`, or the task's version reached its maximum value (`409 Conflict`). | `TodoId`, `ExpectedVersion` |
+| 3004 | `TodoUpdated` | Information | Task updated by `PUT`. | `Operation`, `TodoId`, `Version` |
+| 3005 | `TodoCompleted` | Information | Open task completed by `POST /complete` (an already-completed task is not logged again). | `Operation`, `TodoId`, `Version` |
+| 4000 | `StorageLoading` | Information | Loading tasks at startup (skipped when persistence is off). | - |
+| 4001 | `StorageLoaded` | Information | Tasks loaded from the file (in-memory mode) or the shared file checked at startup. | `Count`, `FilePath` |
+| 4002 | `StorageFileMissing` | Information | The task file does not exist yet; the app starts empty or with sample data. | `FilePath`, `Count` (sample tasks) |
+| 4003 | - | - | Retired (was `StorageFileEmpty`): an empty task file is now corrupted, like invalid JSON (`1004 ApplicationFailed` at startup, `4009 StorageCorrupted` in the shared mode at run time). | - |
+| 4004 | `StorageNullEntriesSkipped` | Warning | `null` entries in the JSON array were skipped. | `FilePath`, `SkippedCount` |
+| 4005 | `StorageSaving` | Information | Host is stopping; the final snapshot save starts (in-memory mode only). | - |
+| 4006 | `StorageSaved` | Information | Snapshot written to the file. | `Count`, `FilePath` |
+| 4007 | `StorageSaveFailed` | Error | The final save failed; changes since startup are lost. | - (`exception` attached) |
+| 4008 | `StorageSaveTimedOut` | Warning | The final save did not finish within the shutdown timeout. | `TimeoutSeconds` |
+| 4009 | `StorageCorrupted` | Error | Shared mode: the file became corrupted while running; the REST request got `503` or the MCP tool returned an error. | `Message` (`exception` attached) |
+| 4010 | `StorageLockTimedOut` | Warning | Shared mode: the request did not get exclusive access to the file within `LockTimeoutMilliseconds` (another instance held the file lock, or earlier requests of the same instance were still queued); the REST request got `503` with `Retry-After: 1` or the MCP tool returned an error. Retrying can succeed. | `Message` (`exception` attached) |
 
 `TraceId` matches ASP.NET Core `HttpContext.TraceIdentifier`, and `Route` records the route template
 (`api/todos/{id:guid}`) so entries aggregate cleanly per endpoint.
+
+Events `4xxx` are defined in the data layer (`UAI.ZeroVP.Data.Logging.PersistenceLogEvents`) because the
+repositories log them too. A corrupted file at startup is not a separate event: the startup fails and the
+error is logged as `1004 ApplicationFailed` with a `TodoStorageCorruptedException` naming the file and the reason.
 
 ### Intentionally excluded & sanitized data
 
@@ -125,8 +142,10 @@ Query strings, request headers, request bodies, and client IP addresses are omit
 Note that event `3000` and `3002` intentionally include user-supplied `Title`.
 
 JSON string values are automatically JSON-escaped against log forging. For plain-text console output,
-`LogSanitizer.ForLog` escapes control characters (`\r`, `\n`, `\t`, and `\uXXXX`) in `Title` (`3000`, `3002`)
+`LogSanitizer.ForLog` escapes control characters and invisible format characters such as U+202E (`\r`, `\n`, `\t`, and `\uXXXX`) in `Title` (`3000`, `3002`)
 and decoded request `Path` values (`2000`-`2002`, where `%0D%0A` decodes to CRLF) while leaving stored task data unchanged.
+
+The whole Unicode *Format* category is escaped, so legitimate invisible characters are escaped as well: for example the zero-width joiner U+200D inside an emoji sequence or the soft hyphen U+00AD appear in the log as `\u200d` / `\u00ad`. The stored task title and the API responses are not affected, only the log text.
 
 ## Examples
 

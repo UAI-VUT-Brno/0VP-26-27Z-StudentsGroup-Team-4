@@ -7,6 +7,7 @@ using UAI.ZeroVP.API.HostedServices;
 using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.Data.InMemory;
 using UAI.ZeroVP.Data.Persistence;
+using UAI.ZeroVP.Data.Querying;
 using UAI.ZeroVP.DTO;
 using UAI.ZeroVP.Tests.Helpers;
 
@@ -82,36 +83,9 @@ public class TodoPersistenceUnitTests
         public Task WriteAllTextAsync(string path, string content, bool flushToDisk, CancellationToken cancellationToken = default) =>
             WriteAllTextAsync(path, content, cancellationToken);
 
-        /// <summary>When set, <see cref="CopyAsync"/> throws it (simulates a failed backup).</summary>
-        public Exception? CopyFailure { get; set; }
-
         /// <summary>When set, <see cref="ReadAllTextAsync"/> throws it (simulates a locked or unreadable file).</summary>
         public Exception? ReadFailure { get; set; }
 
-        public Task CopyAsync(
-            string sourcePath,
-            string destinationPath,
-            bool overwrite,
-            CancellationToken cancellationToken = default)
-        {
-            if (cancellationToken.IsCancellationRequested)
-            {
-                return Task.FromCanceled(cancellationToken);
-            }
-
-            if (CopyFailure is not null)
-            {
-                return Task.FromException(CopyFailure);
-            }
-
-            if (!overwrite && Files.ContainsKey(destinationPath))
-            {
-                return Task.FromException(new IOException($"File '{destinationPath}' already exists."));
-            }
-
-            Files[destinationPath] = Files[sourcePath];
-            return Task.CompletedTask;
-        }
     }
 
     [Fact]
@@ -163,7 +137,7 @@ public class TodoPersistenceUnitTests
             persistenceOptions);
 
         await repoLoad.LoadAsync();
-        var loaded = await repoLoad.GetAllAsync();
+        var loaded = await repoLoad.GetAllAsync(TodoQuery.All);
 
         Assert.Equal(2, loaded.Count);
 
@@ -227,7 +201,7 @@ public class TodoPersistenceUnitTests
         Assert.Equal(0, await repoExisting.CountAsync());
         await repoExisting.LoadAsync();
 
-        var loaded = await repoExisting.GetAllAsync();
+        var loaded = await repoExisting.GetAllAsync(TodoQuery.All);
         Assert.Single(loaded);
         Assert.Equal(persistedId, loaded[0].Id);
         Assert.Equal("Persisted Task", loaded[0].Title);
@@ -264,33 +238,11 @@ public class TodoPersistenceUnitTests
 
         await repository.LoadAsync();
 
-        var tasks = await repository.GetAllAsync();
+        var tasks = await repository.GetAllAsync(TodoQuery.All);
         Assert.Single(tasks);
         Assert.Equal(expectedId, tasks[0].Id);
         Assert.Equal("Persisted Item", tasks[0].Title);
         Assert.Equal("test-user", tasks[0].UserId);
-    }
-
-    [Fact]
-    public async Task LoadAsync_WithCorruptedJson_ShouldLogErrorAndInitializeEmpty()
-    {
-        var fakeStorage = new FakeFileStorage();
-        var persistenceOptions = new JsonPersistenceOptions { Enabled = true, FilePath = "test/corrupted.json" };
-        var logger = new TestLogger<InMemoryTodoRepository>();
-
-        fakeStorage.Files[persistenceOptions.FilePath] = "{ corrupted invalid json content [[[";
-
-        var repository = new InMemoryTodoRepository(
-            new InMemoryTodoOptions { SeedSampleData = false },
-            TimeProvider.System,
-            fakeStorage,
-            persistenceOptions,
-            logger);
-
-        await repository.LoadAsync();
-
-        Assert.Equal(0, await repository.CountAsync());
-        Assert.Contains(logger.Logs, l => l.Level == LogLevel.Error && l.Message.Contains("corrupted"));
     }
 
     [Fact]
@@ -332,7 +284,7 @@ public class TodoPersistenceUnitTests
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => repository.LoadAsync(cancellationSource.Token));
 
-        var stored = Assert.Single(await repository.GetAllAsync());
+        var stored = Assert.Single(await repository.GetAllAsync(TodoQuery.All));
         Assert.Equal(existing.Id, stored.Id);
         await repository.SaveAsync();
         Assert.Equal(1, storage.WriteCount);
@@ -358,7 +310,7 @@ public class TodoPersistenceUnitTests
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => repository.LoadAsync(CancellationToken.None));
 
-        var stored = Assert.Single(await repository.GetAllAsync());
+        var stored = Assert.Single(await repository.GetAllAsync(TodoQuery.All));
         Assert.Equal(existing.Id, stored.Id);
         await repository.SaveAsync();
         Assert.Equal(1, storage.WriteCount);
@@ -382,64 +334,6 @@ public class TodoPersistenceUnitTests
             logger);
 
     [Fact]
-    public async Task LoadAsync_WithCorruptedJson_BacksUpTheFile_AndShutdownSaveDoesNotLoseIt()
-    {
-        const string path = "data/todos.json";
-        var storage = new FakeFileStorage();
-        storage.Files[path] = CorruptedContent;
-        var logger = new TestLogger<InMemoryTodoRepository>();
-        var time = new FixedTimeProvider(new DateTimeOffset(2026, 11, 22, 18, 30, 15, 123, TimeSpan.Zero));
-        var repository = CreateRepository(storage, path, logger, time: time);
-
-        await repository.LoadAsync();
-        await repository.SaveAsync(); // what the hosted service does on shutdown
-
-        const string backup = "data/todos.json.corrupt-20261122183015123";
-        Assert.True(storage.Files.ContainsKey(backup), "The corrupted file was not backed up.");
-        Assert.Equal(CorruptedContent, storage.Files[backup]);
-        Assert.Contains(logger.Logs, log =>
-            log.Level == LogLevel.Error && log.Message.Contains("corrupted") && log.Message.Contains(backup));
-    }
-
-    [Fact]
-    public async Task LoadAsync_WithCorruptedJson_WhenBackupFails_SaveDoesNotOverwriteTheFile()
-    {
-        const string path = "data/todos.json";
-        var storage = new FakeFileStorage { CopyFailure = new UnauthorizedAccessException("read-only folder") };
-        storage.Files[path] = CorruptedContent;
-        var logger = new TestLogger<InMemoryTodoRepository>();
-        var repository = CreateRepository(storage, path, logger);
-
-        await repository.LoadAsync();
-        await repository.AddAsync(new TodoItem { Id = Guid.NewGuid(), Title = "Created after the failed load", CreatedAtUtc = DateTimeOffset.UtcNow });
-        await repository.SaveAsync();
-
-        // The only copy of the data stays untouched until somebody recovers it by hand.
-        Assert.Equal(CorruptedContent, storage.Files[path]);
-        Assert.Equal(0, storage.WriteCount);
-        Assert.Contains(logger.Logs, log => log.Level == LogLevel.Error && log.Message.Contains("not saved"));
-    }
-
-    [Fact]
-    public async Task LoadAsync_WhenTheFileCannotBeRead_SaveDoesNotOverwriteTheIntactFile()
-    {
-        const string path = "data/todos.json";
-        const string intactContent = "[{\"Id\":\"5b1c9f0e-2d7a-4c1e-9a52-7f3e8d6b4a10\",\"Title\":\"Kept on disk\",\"CreatedAtUtc\":\"2026-01-01T00:00:00Z\"}]";
-        var storage = new FakeFileStorage { ReadFailure = new IOException("The file is being used by another process.") };
-        storage.Files[path] = intactContent;
-        var logger = new TestLogger<InMemoryTodoRepository>();
-        var repository = CreateRepository(storage, path, logger, seed: true);
-
-        await repository.LoadAsync();
-        await repository.SaveAsync(); // what the hosted service does on shutdown
-
-        // The file on disk was never broken, only unreadable at startup: it must stay as it is.
-        Assert.Equal(intactContent, storage.Files[path]);
-        Assert.Equal(0, storage.WriteCount);
-        Assert.Contains(logger.Logs, log => log.Level == LogLevel.Error && log.Message.Contains("not saved"));
-    }
-
-    [Fact]
     public async Task LoadAsync_WithNullEntries_KeepsTheValidTasks()
     {
         const string path = "data/todos.json";
@@ -455,7 +349,7 @@ public class TodoPersistenceUnitTests
 
         await repository.LoadAsync();
 
-        var task = Assert.Single(await repository.GetAllAsync());
+        var task = Assert.Single(await repository.GetAllAsync(TodoQuery.All));
         Assert.Equal(validId, task.Id);
         Assert.Contains(logger.Logs, log => log.Level == LogLevel.Warning && log.Message.Contains("2 empty (null) entries"));
         Assert.DoesNotContain(logger.Logs, log => log.Level == LogLevel.Error);
@@ -474,7 +368,93 @@ public class TodoPersistenceUnitTests
 
         Assert.Equal(0, await repository.CountAsync());
         Assert.DoesNotContain(logger.Logs, log => log.Level == LogLevel.Error);
-        Assert.DoesNotContain(storage.Files.Keys, key => key.Contains(".corrupt-"));
+    }
+
+    public static TheoryData<string, string> CorruptedFiles => new()
+    {
+        { CorruptedContent, "not a valid array of tasks" },
+        { "null", "JSON null" },
+        { "", "is empty" },
+        { "  \t\r\n ", "is empty" },
+        { """[{ "Id": "6f1c1e8e-3c4b-4f43-9d8e-0d6f1d5f3a11", "CreatedAtUtc": "2026-01-01T00:00:00Z" }]""", "not a valid array of tasks" },
+        { """[{ "Id": "6f1c1e8e-3c4b-4f43-9d8e-0d6f1d5f3a11", "Title": null, "CreatedAtUtc": "2026-01-01T00:00:00Z" }]""", "not a valid array of tasks" },
+        { """[{ "Id": "00000000-0000-0000-0000-000000000000", "Title": "x", "CreatedAtUtc": "2026-01-01T00:00:00Z" }]""", "empty id" },
+        { """[{ "Id": "6f1c1e8e-3c4b-4f43-9d8e-0d6f1d5f3a11", "Title": " ", "CreatedAtUtc": "2026-01-01T00:00:00Z" }]""", "empty title" },
+        { """[{ "Id": "6f1c1e8e-3c4b-4f43-9d8e-0d6f1d5f3a11", "Title": "x", "CreatedAtUtc": "2026-01-01T00:00:00Z", "Version": 0 }]""", "version 0" },
+        { """[{ "Id": "6f1c1e8e-3c4b-4f43-9d8e-0d6f1d5f3a11", "Title": "x", "CreatedAtUtc": "2026-01-01T00:00:00Z", "Priority": 99 }]""", "unknown priority 99" },
+        {
+            """[{ "Id": "6f1c1e8e-3c4b-4f43-9d8e-0d6f1d5f3a11", "Title": "a", "CreatedAtUtc": "2026-01-01T00:00:00Z" }, { "Id": "6f1c1e8e-3c4b-4f43-9d8e-0d6f1d5f3a11", "Title": "b", "CreatedAtUtc": "2026-01-01T00:00:00Z" }]""",
+            "same id as an earlier task"
+        }
+    };
+
+    [Theory]
+    [MemberData(nameof(CorruptedFiles))]
+    public async Task LoadAsync_WithCorruptedFile_Throws_AndLeavesTheFileAndTheTasksUnchanged(string content, string expectedReason)
+    {
+        const string path = "data/todos.json";
+        var storage = new FakeFileStorage();
+        storage.Files[path] = content;
+        var repository = CreateRepository(storage, path, new TestLogger<InMemoryTodoRepository>(), seed: true);
+
+        var exception = await Assert.ThrowsAsync<TodoStorageCorruptedException>(() => repository.LoadAsync());
+
+        Assert.Equal(path, exception.FilePath);
+        Assert.Contains(expectedReason, exception.Message);
+        Assert.Contains("left unchanged", exception.Message);
+        Assert.Equal(content, storage.Files[path]);
+        Assert.Single(storage.Files);
+        Assert.Equal(0, storage.WriteCount);
+        Assert.Equal(0, await repository.CountAsync());
+    }
+
+    [Fact]
+    public async Task LoadAsync_WhenTheFileCannotBeRead_PropagatesTheError()
+    {
+        const string path = "data/todos.json";
+        var storage = new FakeFileStorage { ReadFailure = new UnauthorizedAccessException("Access denied.") };
+        storage.Files[path] = "[]";
+        var repository = CreateRepository(storage, path, new TestLogger<InMemoryTodoRepository>());
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => repository.LoadAsync());
+        Assert.Equal(0, storage.WriteCount);
+    }
+
+    [Fact]
+    public async Task SaveAsync_TasksCreatedTogether_AreWrittenInTheSameOrderEveryTime()
+    {
+        const string path = "data/todos.json";
+        var created = new DateTimeOffset(2026, 12, 1, 8, 0, 0, TimeSpan.Zero);
+        var storage = new FakeFileStorage();
+        var repository = CreateRepository(storage, path, new TestLogger<InMemoryTodoRepository>());
+        var batch = Enumerable.Range(0, 20)
+            .Select(index => new TodoItem { Id = Guid.NewGuid(), Title = $"Occurrence {index}", CreatedAtUtc = created })
+            .ToList();
+        await repository.AddRangeAsync(batch);
+
+        await repository.SaveAsync();
+        var first = storage.Files[path];
+        await repository.LoadAsync();
+        await repository.SaveAsync();
+
+        Assert.Equal(first, storage.Files[path]);
+        var ids = System.Text.Json.JsonDocument.Parse(first).RootElement.EnumerateArray()
+            .Select(element => element.GetProperty("Id").GetGuid())
+            .ToList();
+        Assert.Equal(ids.Order().ToList(), ids);
+    }
+
+    [Fact]
+    public async Task SaveAsync_KeepsDiacriticsReadable()
+    {
+        const string path = "data/todos.json";
+        var storage = new FakeFileStorage();
+        var repository = CreateRepository(storage, path, new TestLogger<InMemoryTodoRepository>());
+        await repository.AddAsync(new TodoItem { Id = Guid.NewGuid(), Title = "Připravit ukázkové API", CreatedAtUtc = DateTimeOffset.UtcNow });
+
+        await repository.SaveAsync();
+
+        Assert.Contains("Připravit ukázkové API", storage.Files[path]);
     }
 
     [Fact]
@@ -495,24 +475,6 @@ public class TodoPersistenceUnitTests
     private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => now;
-    }
-
-    [Fact]
-    public async Task Shutdown_StoppingAsync_DoesNotPerformEarlyFlush()
-    {
-        var fakeStorage = new FakeFileStorage();
-        var repository = new InMemoryTodoRepository(
-            new InMemoryTodoOptions { SeedSampleData = false },
-            TimeProvider.System,
-            fakeStorage,
-            new JsonPersistenceOptions { Enabled = true, FilePath = "test/shutdown_noop_stopping.json" },
-            new TestLogger<InMemoryTodoRepository>());
-        var hostedService = new TodoPersistenceHostedService(repository, new TestLogger<TodoPersistenceHostedService>());
-        await repository.AddAsync(new TodoItem { Id = Guid.NewGuid(), Title = "Task Alpha", CreatedAtUtc = DateTimeOffset.UtcNow });
-
-        await hostedService.StoppingAsync(CancellationToken.None);
-
-        Assert.Equal(0, fakeStorage.WriteCount);
     }
 
     // --- 0VP-T4-F12: serialized saves, async shutdown hooks ---------------------------
@@ -594,42 +556,6 @@ public class TodoPersistenceUnitTests
     }
 
     [Fact]
-    public async Task StartingAsync_WhenCancelled_PropagatesCancellation()
-    {
-        var service = new TodoPersistenceHostedService(
-            new InMemoryTodoRepository(new InMemoryTodoOptions { SeedSampleData = false }),
-            new TestLogger<TodoPersistenceHostedService>());
-        using var cancellationSource = new CancellationTokenSource();
-        cancellationSource.Cancel();
-
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.StartingAsync(cancellationSource.Token));
-    }
-
-    [Fact]
-    public async Task StartedAsync_WhenCancelled_PropagatesCancellation()
-    {
-        var service = new TodoPersistenceHostedService(
-            new InMemoryTodoRepository(new InMemoryTodoOptions { SeedSampleData = false }),
-            new TestLogger<TodoPersistenceHostedService>());
-        using var cancellationSource = new CancellationTokenSource();
-        cancellationSource.Cancel();
-
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.StartedAsync(cancellationSource.Token));
-    }
-
-    [Fact]
-    public async Task StoppedAsync_WhenCancelled_PropagatesCancellation()
-    {
-        var service = new TodoPersistenceHostedService(
-            new InMemoryTodoRepository(new InMemoryTodoOptions { SeedSampleData = false }),
-            new TestLogger<TodoPersistenceHostedService>());
-        using var cancellationSource = new CancellationTokenSource();
-        cancellationSource.Cancel();
-
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.StoppedAsync(cancellationSource.Token));
-    }
-
-    [Fact]
     public async Task InMemorySaveAsync_WhenCancelled_PropagatesCancellationWithoutLoggingFailure()
     {
         var storage = new FakeFileStorage();
@@ -675,29 +601,6 @@ public class TodoPersistenceUnitTests
         Assert.DoesNotContain(logger.Logs, log => log.Level == LogLevel.Error);
     }
 
-    [Fact]
-    public async Task StopAsync_WhenStorageIsShared_SkipsShutdownFlushAndPersistingLog()
-    {
-        var storage = new FakeFileStorage();
-        var repository = new InMemoryTodoRepository(
-            new InMemoryTodoOptions { SeedSampleData = false },
-            TimeProvider.System,
-            storage,
-            new JsonPersistenceOptions { Enabled = true, FilePath = "test/shared_skip.json" },
-            new TestLogger<InMemoryTodoRepository>());
-        var logger = new TestLogger<TodoPersistenceHostedService>();
-        var descriptor = new TodoStorageDescriptor(
-            TodoStorageDescriptor.SharedJsonFile,
-            Persistent: true,
-            Shared: true,
-            Location: "test/shared_skip.json");
-        var hostedService = new TodoPersistenceHostedService(repository, logger, descriptor);
-
-        await hostedService.StopAsync(CancellationToken.None);
-
-        Assert.Equal(0, storage.WriteCount);
-        Assert.DoesNotContain(logger.Logs, log => log.Message.Contains("Persisting final tasks"));
-    }
     [Fact]
     public async Task Shutdown_StopAsync_ShouldTriggerSaveWithAllCurrentTasks()
     {

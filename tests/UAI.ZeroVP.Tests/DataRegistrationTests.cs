@@ -17,10 +17,10 @@ public class DataRegistrationTests
     }
 
     [Fact]
-    public void AddInMemoryTodoData_RegistersRepositoryAsSingleton()
+    public void AddTodoData_RegistersRepositoryAsSingleton()
     {
         var services = new ServiceCollection();
-        services.AddInMemoryTodoData(o => o.SeedSampleData = false);
+        services.AddTodoData(o => o.SeedSampleData = false);
         using var provider = services.BuildServiceProvider();
 
         var first = provider.GetRequiredService<ITodoRepository>();
@@ -31,10 +31,10 @@ public class DataRegistrationTests
     }
 
     [Fact]
-    public async Task AddInMemoryTodoData_ConfigureCallback_DisablesSeed()
+    public async Task AddTodoData_ConfigureCallback_DisablesSeed()
     {
         var services = new ServiceCollection();
-        services.AddInMemoryTodoData(o => o.SeedSampleData = false);
+        services.AddTodoData(o => o.SeedSampleData = false);
         using var provider = services.BuildServiceProvider();
 
         var repository = provider.GetRequiredService<ITodoRepository>();

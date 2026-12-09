@@ -26,6 +26,15 @@ public sealed class LogFileNamingTests
         Assert.Equal("zerovp-api-1", LogFileNaming.BuildPrefix("zerovp", "api-1", includeInstanceId: true));
     }
 
+    [Theory]
+    [InlineData("../evil", ".._evil")]
+    [InlineData("logs/zerovp", "logs_zerovp")]
+    [InlineData(@"C:\temp\x", "C__temp_x")]
+    public void BuildPrefix_PathCharactersInPrefix_AreReplaced(string prefix, string expected)
+    {
+        Assert.Equal(expected, LogFileNaming.BuildPrefix(prefix, null, includeInstanceId: false));
+    }
+
     [Fact]
     public void BuildFileName_AppendsUtcDate()
     {

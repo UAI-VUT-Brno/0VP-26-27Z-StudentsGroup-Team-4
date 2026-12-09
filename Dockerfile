@@ -34,9 +34,9 @@ WORKDIR /app
 EXPOSE 8080
 ENV ASPNETCORE_HTTP_PORTS=8080
 
-# The folder for file logs must exist and belong to the non-root user
-# (otherwise the app cannot write to it). Created before switching to USER.
-RUN mkdir -p /app/logs && chown $APP_UID /app/logs
+# The folders for file logs and the task file must exist and belong to the non-root user
+# (otherwise the app cannot write to them). Created before switching to USER.
+RUN mkdir -p /app/logs /app/data && chown $APP_UID /app/logs /app/data
 
 # Run as a non-root user ($APP_UID = 1654)
 USER $APP_UID

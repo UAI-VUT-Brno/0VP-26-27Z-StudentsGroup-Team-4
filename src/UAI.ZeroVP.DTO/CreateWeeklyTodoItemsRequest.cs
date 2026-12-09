@@ -10,7 +10,7 @@ namespace UAI.ZeroVP.DTO;
 /// <see cref="RepeatCount"/> additional occurrences, each exactly seven days after the previous one.
 /// For example, <c>RepeatCount = 3</c> creates four tasks.
 /// </para>
-/// The task fields (<see cref="Title"/>, <see cref="Description"/>, <see cref="Priority"/>) follow
+/// The task fields (<see cref="Title"/>, <see cref="Description"/>, <see cref="Priority"/>, <see cref="UserId"/>) follow
 /// the same rules as in <see cref="CreateTodoItemRequest"/>. Validation attributes are evaluated
 /// automatically thanks to <c>[ApiController]</c>.
 /// </summary>
@@ -19,7 +19,10 @@ public sealed record CreateWeeklyTodoItemsRequest : IValidatableObject
     /// <summary>Smallest allowed number of additional weekly repetitions.</summary>
     public const int MinRepeatCount = 1;
 
-    /// <summary>Largest allowed number of additional weekly repetitions (one year).</summary>
+    /// <summary>
+    /// Largest allowed number of additional weekly repetitions; with the first occurrence that is
+    /// 53 tasks covering one year.
+    /// </summary>
     public const int MaxRepeatCount = 52;
 
     /// <summary>Distance between two consecutive occurrences, in days.</summary>
@@ -53,7 +56,8 @@ public sealed record CreateWeeklyTodoItemsRequest : IValidatableObject
     public string? UserId { get; init; }
 
     /// <summary>
-    /// Date and time of the first occurrence, in UTC. Required and must include an explicit offset.
+    /// Date and time of the first occurrence. Required; must include an explicit offset (<c>Z</c> or
+    /// <c>±HH:MM</c>) and is normalized to UTC.
     /// <para>
     /// Nullable on purpose: a missing value must be distinguishable from a real date and be
     /// reported by <c>[Required]</c> instead of silently becoming <c>0001-01-01</c>.
@@ -67,14 +71,20 @@ public sealed record CreateWeeklyTodoItemsRequest : IValidatableObject
     /// Number of additional weekly repetitions after the first occurrence, 1 to 52.
     /// A missing value is read as 0 and rejected by the range check.
     /// </summary>
-    [Range(MinRepeatCount, MaxRepeatCount, ErrorMessage = "Repeat count must be between 1 and 52.")]
+    [Range(MinRepeatCount, MaxRepeatCount, ErrorMessage = "Repeat count must be between {1} and {2}.")]
     public int RepeatCount { get; init; }
 
     /// <summary>
     /// Cross-field rule: the last occurrence must still be a representable date.
     /// Without it, a first due date close to the end of the supported range would make the
     /// date calculation throw and the client would get 500 instead of 400.
-    /// Runs only when the property-level checks above have passed.
+    /// <para>
+    /// ASP.NET Core calls this method only after the property-level checks above have passed, but it can
+    /// also be called directly (for example by <c>Validator.TryValidateObject</c> without
+    /// <c>validateAllProperties</c>). The repeat count is therefore checked again here, so an out-of-range
+    /// value is ignored instead of overflowing the date calculation; the range error itself comes from
+    /// <c>[Range]</c>.
+    /// </para>
     /// </summary>
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {

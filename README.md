@@ -59,7 +59,7 @@ See [docs/architecture.md](docs/architecture.md) for layers, request flow, stora
 
 ## Data storage
 
-Data lives in a process-local in-memory repository (`ConcurrentDictionary`), backed by JSON file
+Data lives in a process-local in-memory repository (a `Dictionary` guarded by a lock), backed by JSON file
 persistence (`JsonPersistence`) by default. On startup, tasks are loaded from the file; on graceful
 shutdown, they are persisted back (`TodoPersistenceHostedService`). Writes are atomic: content is
 written to a unique temporary file in the same directory and then replaces `todos.json`, so crashes
@@ -96,13 +96,23 @@ Startup behavior in default (non-shared) in-memory mode:
 
 - a missing file is not an error: the app starts with sample data (`Todo__SeedSampleData=true`) or empty
   and creates the file on shutdown; logs record the actual in-memory task count;
+- an empty file (only whitespace) is corrupted, not "no tasks": the app always writes at least `[]` (atomically),
+  so an empty file was truncated or replaced from outside and may have held tasks; the startup stops as below;
 - `null` entries inside the JSON array are skipped with a warning while valid tasks are loaded;
-- a corrupted file (invalid JSON) is logged (`corrupted`), backed up to `todos.json.corrupt-<UTC time>`,
-  and the app starts with an empty state so shutdown saves preserve the backup copy. If creating the backup fails
-  (e.g., read-only directory), the app **refuses to overwrite** the file on shutdown so manual recovery remains possible
-  and logs `"Tasks were not saved"`;
-- an unreadable file (locked by another process or access denied) is likewise **never overwritten** on shutdown
-  so valid on-disk data is not destroyed by an empty in-memory state.
+- a corrupted file (invalid JSON, `null` instead of an array, a task without id or title, a version below 1,
+  an unknown priority or the same id twice) **stops the startup** with an error saying which file is corrupted
+  and why. The file is left exactly as it is (no backup copy, no overwrite); repair or remove it and start again
+  (see [Repairing a corrupted task file](#repairing-a-corrupted-task-file));
+- an unreadable file (locked by another process or access denied) also stops the startup and is never overwritten.
+
+The in-memory snapshot is written only when the application shuts down gracefully. A crash or `docker kill`
+loses changes made since the start; use the shared mode (`JsonPersistence__Shared=true`) when every change must be
+on disk immediately. In the shared mode a file that becomes corrupted while the app is running makes the task
+endpoints answer `503 Service Unavailable` and `GET /health` reports `Unhealthy` until the file is repaired;
+the file is never overwritten.
+
+A relative `JsonPersistence:FilePath` is resolved against the application's content root (the project folder
+with `dotnet run`, `/app` in the container), the same way as the log directory.
 
 ### Shared storage
 
@@ -114,16 +124,20 @@ makes the **JSON file the single source of truth**:
   semaphore), reads the latest file content, applies any change, and writes to a temporary file that **atomically
   replaces** `todos.json` (`FileOptions.WriteThrough` when flushing durability is required);
 - concurrent writes across instances are **serialized**: no update is lost and transient lock contention retries
-  with short backoff up to `LockTimeoutMilliseconds` before failing with `TimeoutException`. Permanent path/permission
-  errors (e.g., `UnauthorizedAccessException` or `DirectoryNotFoundException`) fail immediately without waiting;
+  with short backoff up to `LockTimeoutMilliseconds` (must be greater than zero; only checked in the shared mode)
+  before failing. The limit covers the whole wait, including the queue of requests inside one instance. The request then gets `503 Service Unavailable` with `Retry-After: 1` (event `4010 StorageLockTimedOut`).
+  Permanent path/permission errors (e.g., `UnauthorizedAccessException` or `DirectoryNotFoundException`) fail
+  immediately without waiting;
 - nothing extra is flushed at shutdown because every mutation is already persisted;
 - when multiple instances start simultaneously without an existing file, only the first seeds sample tasks;
-- when `SharedJsonFileTodoRepository` encounters a corrupted file, it logs the error and backs up the corrupted
-  content to `todos.json.corrupt-<sha256>` (content-addressed hash so multiple instances do not duplicate backups),
-  allowing reads to return an empty list while the next write heals the file. If creating the backup copy fails,
-  reads continue returning empty, while **mutating writes are suspended** with bounded backoff (throwing `IOException`)
-  so the original corrupted file is never overwritten, recovering automatically once backoff expires or file content changes;
-- when JSON persistence is enabled, `GET /health` verifies write accessibility in the persistence directory.
+- when the shared file is corrupted, the application does not start; if it becomes corrupted while running,
+  task endpoints answer `503 Service Unavailable` (event `4009 StorageCorrupted`) and the file is **never overwritten
+  or copied**. `GET /health` then reports `Unhealthy` (`503`), so Docker marks the replicas unhealthy too.
+  Repair or remove the file and the next request works again. A merely busy lock is different: `GET /health` waits
+  at most 3 s for it (below the 4 s timeout of the container probe) and then reports `Degraded` (`200`), so a
+  temporary wait never marks a replica unhealthy;
+- when JSON persistence is enabled, `GET /health` verifies write accessibility in the persistence directory and,
+  in the shared mode, that the shared file can be read and contains valid tasks (a missing file is fine; an empty one is corrupted).
 
 ```bash
 JsonPersistence__Enabled=true
@@ -145,22 +159,69 @@ multi-host deployments should use a real database.
 ```
 
 `type` is `InMemory`, `JsonFile` (single instance), or `SharedJsonFile`. Instances with the same `location` and
-`shared: true` observe the same data.
+`shared: true` observe the same data. The endpoint has no authentication, so the absolute `location` is shown only
+when `Info:ExposeStorageLocation` is `true` (`Info__ExposeStorageLocation=true`); it defaults to `true` in the
+Development environment (`dotnet run`, `run-instances`, `docker-compose.yml`) and to `false` elsewhere, where
+`location` is `null`.
 
 ### Startup behavior and seeding
 
 When the application starts without an existing persistence file, four sample tasks are seeded if
-`Todo:SeedSampleData` is enabled. When a persisted file already exists, loaded tasks take precedence and
-sample data is discarded.
+`Todo:SeedSampleData` is enabled (one of them is already overdue, so `GET /api/todos/overdue` has something to
+show). When a persisted file already exists, only the loaded tasks are used and no sample data is added.
+
+Seeding is **off** by default (`appsettings.json`) and **on** in the Development environment
+(`appsettings.Development.json`); Docker Compose sets `Todo__SeedSampleData=true` explicitly.
 
 Disable sample seeding via configuration or environment variable:
 
 ```jsonc
-// appsettings.json
+// appsettings.Development.json
 "Todo": { "SeedSampleData": false }
 ```
 
 or `Todo__SeedSampleData=false`.
+
+### Repairing a corrupted task file
+
+The application never changes a corrupted `todos.json`, so nothing is lost, but someone has to fix it by hand.
+
+**Where to find the reason.** At startup the error is logged as `1004 ApplicationFailed` (console and log file,
+in Docker `docker compose logs api`); in the shared mode at run time as `4009 StorageCorrupted`. The message names
+the file, the position of the bad task in the array (index from 0), its id and what is wrong, for example:
+
+```text
+Task storage file '/data/todos.json' is corrupted: the task at index 2 (id 5b0c...) has an empty title.
+```
+
+**What to fix.** Property names in the file are `PascalCase` (`Id`, `Title`, `Priority`, ...):
+
+| Message says | Fix |
+|---|---|
+| not a valid array of tasks | Fix the JSON syntax (missing comma, bracket, quote) or a value of the wrong type. A missing required property (`Id`, `Title`, `CreatedAtUtc`) or an unknown `Priority` name is reported here too. |
+| contains JSON null instead of an array | Replace `null` with `[]` (no tasks). |
+| is empty | Restore the tasks from a copy, or write `[]` for no tasks. |
+| has an empty id / the same id as an earlier task | Delete the task, or give it a new GUID. |
+| has an empty title | Fill in `Title`. |
+| has unknown priority | Use `Low`, `Normal` or `High`. |
+| has version N, but versions start at 1 | Set `Version` to `1` or more (a missing `Version` is read as `1`). |
+
+**Starting over** is also an option: delete the file (sample data is created again when `Todo:SeedSampleData`
+is on), or write `[]` into it for no tasks. Keep a copy if the tasks matter.
+
+**Where the file is.** With `dotnet run` it is `src/UAI.ZeroVP.API/data/todos.json`, with the helper scripts
+`<repo>/data/todos.json`. In Docker it lives in the volume `todo-data`; copy it out, edit it and copy it back
+(the `chown` gives it back to the application user, `docker compose cp` stores it as `root`):
+
+```bash
+docker compose cp storage:/data/todos.json ./todos.json
+# edit ./todos.json
+docker compose cp ./todos.json storage:/data/todos.json
+docker compose exec storage chown 1654:1654 /data/todos.json
+```
+
+The shared mode reads the file on every request, so the API works again right away. Replicas that failed to
+start are restarted by Docker (`restart: unless-stopped`); without Docker, start the application again.
 
 ## Running
 
@@ -179,13 +240,13 @@ No port is hardcoded in application code; URLs are controlled entirely by config
 | `GET` | `/api/todos` | List tasks; optional filters `?isCompleted=true\|false` and `?userId=anna` |
 | `GET` | `/api/todos/overdue` | Incomplete tasks due before current UTC time; optional `?asOfUtc=2026-11-18T10:00:00Z` (ISO 8601 with explicit offset `Z` or `±HH:MM`, otherwise `400`; encode `+` as `%2B` in URLs because unencoded `+` decodes as space and returns `400`) and `?userId=anna`; ordered by due date ascending, then priority descending |
 | `GET` | `/api/todos/{id}` | Get task by ID |
-| `POST` | `/api/todos` | Create task -> `201 Created` + `Location` header; duplicate ID -> `409 ProblemDetails` |
+| `POST` | `/api/todos` | Create task, optionally with `dueAtUtc` (explicit offset `Z` or `±HH:MM`, normalized to UTC) -> `201 Created` + `Location` header; duplicate ID -> `409 ProblemDetails` |
 | `POST` | `/api/todos/repeat` | Create a weekly sequence of tasks (`repeatCount` + 1 items, 7 days apart) -> `201 Created` + task list, see [docs/weekly-recurring-todos.md](docs/weekly-recurring-todos.md); duplicate ID -> `409 ProblemDetails` |
 | `PUT` | `/api/todos/{id}` | Full update including optional `dueAtUtc` (omitted or `null` clears due date; non-null requires explicit offset `Z` or `±HH:MM`); requires `version` (optimistic concurrency) -> `400`/`409` on validation/conflict |
 | `POST` | `/api/todos/{id}/complete` | Mark task completed (idempotent if already completed; enforces optimistic concurrency on open tasks) |
 | `DELETE` | `/api/todos/{id}` | Delete task -> `204 No Content` |
 | `GET` | `/api/info` | Instance identity (`instanceId`, `urls`, `port`), active `storage`, machine name, environment, uptime, task count |
-| `GET` | `/health` | Health probe - verifies write capability in the persistence directory when JSON persistence is enabled; used by `docker-compose.yml` |
+| `GET` | `/health` | Health probe - verifies write capability in the persistence directory when JSON persistence is enabled and, in the shared mode, that the shared file is valid; used by `docker-compose.yml` |
 | `GET` | `/swagger` | Interactive Swagger UI |
 | `GET` | `/openapi/v1.json` | Machine-readable OpenAPI 3.1 document |
 
@@ -319,17 +380,17 @@ ASPNETCORE_ENVIRONMENT=Production Swagger__Enabled=true dotnet UAI.ZeroVP.API.dl
 | `200` / `201` / `204` | success | `TodoItemDto`, array of `TodoItemDto`, `InstanceInfoDto`, or empty body (`204`) | per endpoint |
 | `400` | invalid input (body validation, missing/invalid `version`, invalid `isCompleted`, missing offset or bad format in `asOfUtc`/`dueAtUtc`/`firstDueAtUtc`) | `ValidationProblemDetails` | `POST`, `PUT`, `GET /api/todos`, `GET /api/todos/overdue`, `POST /api/todos/repeat` |
 | `404` | task with `id` does not exist | `ProblemDetails` | endpoints taking `{id}` |
-| `409` | state conflict: stored `version` differs from requested version (optimistic concurrency) or duplicate task ID on create | `ProblemDetails` | `PUT`, `POST /api/todos/{id}/complete`, `POST /api/todos`, `POST /api/todos/repeat` |
+| `409` | state conflict: stored `version` differs from requested version (optimistic concurrency), the task's `version` reached its maximum value (`2147483647`), or duplicate task ID on create | `ProblemDetails` | `PUT`, `POST /api/todos/{id}/complete`, `POST /api/todos`, `POST /api/todos/repeat` |
 | `500` | unhandled server error | `ProblemDetails` | all endpoints |
 
 `priority` is serialized as a string (`Low`, `Normal`, `High`). OpenAPI schemas carry example values used by
 Swagger UI.
 
 A task can carry an optional `userId` (any string up to 200 characters, e.g., username or email) as a future
-authentication placeholder. Filtering with `?userId=` is case-insensitive; an empty `?userId=` matches no tasks.
+authentication placeholder. Filtering with `?userId=` is case-insensitive; an empty `?userId=` returns only tasks without an owner. Sending `userId` more than once returns `400`.
 `PUT` performs a full replacement: omitted or empty `userId` clears assignment (`null`), and omitted or `null`
 `dueAtUtc` clears the due date (provided `dueAtUtc` and `firstDueAtUtc` in `POST /api/todos/repeat` require
-an explicit `Z` or `±HH:MM` offset and normalize to UTC).
+an explicit `Z` or `±HH:MM` offset and normalize to UTC). `POST /api/todos` accepts the same optional `dueAtUtc`.
 
 #### Optimistic concurrency (`version`)
 
@@ -362,8 +423,8 @@ as the `security-scan` job. Details are in [docs/ci-pipeline.md](docs/ci-pipelin
 
 ## Encoding note
 
-C# source files are stored as **UTF-8 with BOM** (`charset = utf-8-bom` in `.editorconfig`) so the Windows C# compiler
-never falls back to system ANSI encoding for non-ASCII literals. Markdown files use UTF-8 without BOM and LF line endings.
+C# source files are stored as **UTF-8 with BOM** (`charset = utf-8-bom` in `.editorconfig`). The compiler reads UTF-8
+without a BOM too; the BOM is a team convention so that older editors and tools do not guess the system code page. Markdown files use UTF-8 without BOM and LF line endings.
 
 ### Git blame without formatting commits
 

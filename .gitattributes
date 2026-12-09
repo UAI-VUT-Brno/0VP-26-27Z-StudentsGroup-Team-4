@@ -28,4 +28,6 @@ Dockerfile.*    text eol=lf
 *.env           text eol=lf
 compose.yaml    text eol=lf
 compose.*.yaml  text eol=lf
+docker-compose.yml   text eol=lf
+docker-compose.*.yml text eol=lf
 .git-blame-ignore-revs text eol=lf

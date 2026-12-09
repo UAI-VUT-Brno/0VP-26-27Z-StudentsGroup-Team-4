@@ -18,10 +18,10 @@ UAI.ZeroVP.sln                      Solution root (builds both locally and in Do
 ├── .gitleaks.toml                  Secret-scan rules and narrow false-positive allowlist
 ├── nginx/default.conf              Reverse-proxy container config load-balancing across all `api` replicas
 ├── src/
-│   ├── UAI.ZeroVP.DTO/             API contracts (8 .cs files, 417 LOC)
-│   ├── UAI.ZeroVP.Data/            Domain entity, query helpers, dual repositories (15 .cs files, 1724 LOC)
-│   └── UAI.ZeroVP.API/             Controllers, binders, mappers, logging, MCP, hosted lifecycle (24 .cs files, 2677 LOC)
-├── tests/UAI.ZeroVP.Tests/         Unit, HTTP API, concurrency, logging, MCP, Compose & perf tests (63 .cs files, 10601 LOC)
+│   ├── UAI.ZeroVP.DTO/             API contracts (8 .cs files, 446 LOC)
+│   ├── UAI.ZeroVP.Data/            Domain entity, query helpers, dual repositories (24 .cs files, 1869 LOC)
+│   └── UAI.ZeroVP.API/             Controllers, binders, mappers, logging, MCP, hosted lifecycle (29 .cs files, 2997 LOC)
+├── tests/UAI.ZeroVP.Tests/         Unit, HTTP API, concurrency, logging, MCP, Compose & perf tests (68 .cs files, 10819 LOC)
 ├── scripts/                        Local multi-instance runners, security scan, skill sync, text-format check
 ├── skills/                         Source of truth for /issue-to-pr and /review-pr AI skills + SOUL.md
 ├── .claude/ & .github/skills/      Synced agent copies (27 files, CI-checked against skills/)
@@ -33,7 +33,7 @@ UAI.ZeroVP.sln                      Solution root (builds both locally and in Do
 
 Compared to minimal ToDo API implementations, this repository contains more tracked files (`252` on `origin/main` prior to this report) and raw lines for three transparent, non-code-bloat reasons:
 
-1. **Test-heavy C# codebase (`68.8%` tests):** Production code is compact (`47` `.cs` files / `4818` lines across `DTO`, `Data`, and `API`). By contrast, `tests/UAI.ZeroVP.Tests/` comprises `63` `.cs` files (`10601` lines) covering edge-case validation, concurrency and file locking, crash-safe backups, log-injection defense, multi-process startup, MCP, static Compose checks, and `< 500 ms` performance benchmarks.
+1. **Test-heavy C# codebase (`67.1%` tests):** Production code is compact (`61` `.cs` files / `5312` lines across `DTO`, `Data`, and `API`). By contrast, `tests/UAI.ZeroVP.Tests/` comprises `68` `.cs` files (`10819` lines) covering edge-case validation, concurrency and file locking, crash-safe atomic writes and corrupted-file handling, log-injection defense, multi-process startup, MCP, static Compose checks, and `< 500 ms` performance benchmarks.
 2. **Archived raw AI execution transcripts (`47` files):** Under `docs/benchmark/transcripts/`, the team preserved complete JSON/JSONL audit logs from controlled benchmark runs (`e2e-issue-101`, `unattended-run-*`) and the 12 post-benchmark remediation runs (`issue-126` to `issue-137`) — accounting for ~70k lines of JSON audit artifacts outside `src/`.
 3. **Deterministic AI skill mirrors (`27` files):** `skills/` is mirrored into `.claude/` and `.github/skills/` by `scripts/sync-claude-skills.*` and enforced by CI (`skills-sync-check`), rather than duplicating logic inside production `.NET` code.
 
@@ -47,10 +47,10 @@ Dependencies form a strict unidirectional chain:
 
 `UAI.ZeroVP.DTO` $\rightarrow$ `UAI.ZeroVP.Data` $\rightarrow$ `UAI.ZeroVP.API`
 
-Controllers depend only on `ITodoRepository` and DTO contracts, keeping storage and persistence details isolated behind dependency injection (`AddInMemoryTodoData`).
+Controllers depend only on `ITodoRepository` and DTO contracts, keeping storage and persistence details isolated behind dependency injection (`AddTodoData`). Filters cross the repository boundary as explicit query objects (`TodoQuery`, `OverdueTodoQuery`, `TodoCompletionStatus`, built by `TodoQueryMapper`) instead of loose nullable arguments.
 
 **Exposed Endpoints:**
-- `GET /api/todos` — optional `isCompleted` and `userId` filters; deterministic sort order: `Priority` descending $\rightarrow$ `CreatedAtUtc` ascending $\rightarrow$ `DueAtUtc` ascending.
+- `GET /api/todos` — optional `isCompleted` and `userId` filters; deterministic sort order: `Priority` descending $\rightarrow$ `CreatedAtUtc` ascending $\rightarrow$ `DueAtUtc` ascending $\rightarrow$ `Id`.
 - `GET /api/todos/{id:guid}` — retrieves a single task or uniform `404 ProblemDetails`.
 - `GET /api/todos/overdue` — returns incomplete tasks with `DueAtUtc` earlier than `asOfUtc` (defaults to current UTC time), sorted by `DueAtUtc` ascending $\rightarrow$ `Priority` descending.
 - `POST /api/todos` — creates a task (`201 Created` + `Location` header).
@@ -59,7 +59,7 @@ Controllers depend only on `ITodoRepository` and DTO contracts, keeping storage 
 - `POST /api/todos/{id:guid}/complete` — idempotent completion transition (if already completed, returns current state unchanged; if open, reads current `version` and passes it to `UpdateAsync`, returning `409 Conflict` on concurrent edits).
 - `DELETE /api/todos/{id:guid}` — deletes a task (`204 No Content` / `404 Not Found`).
 - `GET /api/info` — returns `InstanceInfoDto` (`machineName`, `environment`, `version`, `utcNow`, monotonic `uptime`, `todoCount`, `instanceId`, `urls`, `port`, and `storage` descriptor).
-- `GET /health` — runs `JsonPersistenceDirectoryHealthCheck` (`200 Healthy` or `503 ServiceUnavailable` without leaking host filesystem paths).
+- `GET /health` — runs `JsonPersistenceDirectoryHealthCheck` and, in shared mode, `SharedStorageFileHealthCheck` (a corrupted shared file is `Unhealthy`; a merely busy file lock is `Degraded` after at most 3 s); `200 Healthy` / `200 Degraded` or `503 ServiceUnavailable` without leaking host filesystem paths.
 - `POST /mcp` — optional read-only MCP endpoint (`list_todos`, `get_todo`), enabled only when `Mcp:Enabled=true`.
 - `/swagger` & `/openapi/v1.json` — OpenAPI 3 specification and Swagger UI (enabled in `Development` or via `Swagger:Enabled=true`).
 
@@ -70,15 +70,15 @@ Controllers depend only on `ITodoRepository` and DTO contracts, keeping storage 
 
 ### 2.2 Dual Persistence Modes, Concurrency & Shutdown Safety
 
-`AddInMemoryTodoData` selects between two `ITodoRepository` implementations based on `JsonPersistence`:
+`AddTodoData` selects between two `ITodoRepository` implementations based on `JsonPersistence`:
 
 1. **`InMemoryTodoRepository` (default / single-instance mode):**
-   - Stores tasks in `ConcurrentDictionary<Guid, TodoItem>` guarded by `lock (_itemsLock)` for multi-step invariants (atomic `AddRangeAsync` batch inserts, optimistic `version` checks, and one-time sample seeding) and `SemaphoreSlim _saveGate` for serialized JSON persistence.
+   - Stores tasks in a `Dictionary<Guid, TodoItem>` guarded by a `Lock` (atomic `AddRangeAsync` batch inserts, optimistic `version` checks, and one-time sample seeding) and a `SemaphoreSlim` that serializes loading and saving the JSON file.
    - `TodoPersistenceHostedService` loads persisted tasks on `StartAsync` and performs a single final flush in `StopAsync` bounded by an independent 5-second `CancellationTokenSource` (avoiding premature cancellation from an expired host shutdown token).
-   - If `todos.json` is corrupted, a timestamped backup is created and logged; if creating that backup fails, `_saveSuspended` prevents overwriting the original file.
+   - If `todos.json` is corrupted (invalid JSON, an invalid record, or an empty / whitespace-only file — the application always writes at least `[]`, so an empty file means it was truncated from outside), `TodoStorageCorruptedException` stops the startup with exit code `1`, the file name and the reason; the file is left unchanged (no `.corrupt-*` copy is created) and the shutdown save is skipped.
 2. **`SharedJsonFileTodoRepository` (shared cross-process / Docker Compose mode):**
    - Activated via `JsonPersistence:Shared=true` (enabled for all `api` replicas in `docker-compose.yml`, and by `scripts/run-instances.*` for local instances `api-1`, `api-2`, ...).
-   - Coordinates multi-process reads/writes via `SemaphoreSlim _gate` and an OS-level exclusive lock file (`FileShare.None`) with bounded retry/backoff. On corrupted JSON backup failure, writes abort by throwing `IOException` so existing disk state is preserved.
+   - Coordinates multi-process reads/writes via `SemaphoreSlim _gate` and an OS-level exclusive lock file (`FileShare.None`) with bounded retry/backoff. A corrupted or empty file makes every operation throw `TodoStorageCorruptedException` (HTTP `503`) without touching the file; both repositories validate the file through the same `TodoFileReader`, so snapshot and shared mode accept exactly the same content.
    - `TodoPersistenceHostedService.StopAsync` skips redundant shutdown flushes when `_storageDescriptor` reports `Persistent == false` or `Shared == true`.
 
 Both modes persist through `IFileStorage` / `PhysicalFileStorage.WriteAllTextAsync`, which writes to a unique temporary file in the target directory with `FileOptions.WriteThrough` and atomically replaces `todos.json`. Disk persistence uses `TodoJson.Options` (`PascalCase` properties + string enums), while HTTP/MCP uses standard `camelCase`.
@@ -98,24 +98,26 @@ Both modes persist through `IFileStorage` / `PhysicalFileStorage.WriteAllTextAsy
 
 | Area | Earlier Baseline / Audit Finding | Final State on `main` |
 |---|---|---|
-| Request & Query Binding | Direct `Request?.Query` parsing in controller (`asOfUtc`), optional `PUT` due-date gaps, missing `null` body guards | Dedicated `AsOfUtcModelBinder` (up to 9 fractional digits), `ExplicitOffsetDateTimeOffsetJsonConverter` (`Z`/`z`/offset), shared validation helpers, strict `null` guards |
-| Concurrency & Atomicity | Non-atomic batch seeding/inserts, LWW race in `Complete`, blocking `.Wait()` / sync I/O in async paths | `lock (_itemsLock)` atomic batches, optimistic `version` `409 Conflict` across `PUT` and `POST /complete`, true async `IFileStorage` with `FileOptions.WriteThrough` |
-| Shared Storage & Shutdown | Unbounded or host-token-aborted shutdown flush; risk of overwriting corrupted JSON if backup failed | Independent 5 s shutdown persistence timeout; skipped flush for `Shared` mode; corruption backup + `_saveSuspended` / `IOException` write protection; `/health` dir probe |
+| Request & Query Binding | Direct `Request?.Query` parsing in controller (`asOfUtc`), optional `PUT` due-date gaps, missing `null` body guards, loose `bool? isCompleted` passed through the data layer | Dedicated `AsOfUtcModelBinder` (up to 9 fractional digits), `ExplicitOffsetDateTimeOffsetJsonConverter` (`Z`/`z`/offset), explicit `TodoQuery` / `OverdueTodoQuery` objects on `ITodoRepository`, `UserIdQueryModelBinder`; a missing body or `version` on `PUT` is rejected by `[ApiController]` + `[Required]` on `UpdateTodoItemRequest.Version` (no duplicate guards in the controller) |
+| Concurrency & Atomicity | Non-atomic batch seeding/inserts, LWW race in `Complete`, blocking `.Wait()` / sync I/O in async paths | `lock (_itemsLock)` atomic batches, optimistic `version` `409 Conflict` across `PUT` and `POST /complete`, a task whose `version` reached `int.MaxValue` is rejected with `409` (`VersionExhausted`, checked in `TodoRepositoryRules` for both repositories) instead of overflowing into a negative version, true async `IFileStorage` with `FileOptions.WriteThrough` |
+| Shared Storage & Shutdown | Unbounded or host-token-aborted shutdown flush; risk of overwriting corrupted JSON if backup failed | Independent 5 s shutdown persistence timeout; skipped flush for `Shared` mode; fail-fast on a corrupted or empty file (startup stops, `503` in shared mode, the file is never overwritten, no `.corrupt-*` copy); `/health` dir probe and shared file validation |
 | Observability & Security | Dropped log entries under retry not preserved; unauthenticated MCP exposure risk in Compose | Pending log entries retained until flush; CWE-117 `LogSanitizer`; explicit `Mcp__Enabled=false` in `docker-compose.yml`; non-root container UID `1654` with volume `chown -R` |
 | Tooling & Hygiene | Mixed Czech/English strings, `.editorconfig` drift, missing non-C# checks, agent permission/encoding bugs | 100% English `src/`, `tests/`, and `docs/`; `verify-text-format.ps1` in CI (the Docker build enforces the `.editorconfig` security analyzers); UTF-8 PowerShell agent guards; orphan-agent check in `sync-claude-skills.*` |
 
 ### 2.5 Testing Strategy, Live Code Coverage & Verification Commands
 
-Live code coverage across production assemblies (`UAI.ZeroVP.DTO`, `UAI.ZeroVP.Data`, `UAI.ZeroVP.API`; `46` classes across `43` files with sequence points, `4,751` total lines), aggregated from Cobertura via `ReportGenerator 5.6.3.0` (excluding test assemblies and Roslyn `OpenApiXmlCommentSupport` generated sources):
+Live code coverage across production assemblies (`UAI.ZeroVP.DTO`, `UAI.ZeroVP.Data`, `UAI.ZeroVP.API`; `60` classes across `55` files with sequence points, `5,204` total lines), aggregated from Cobertura (`coverlet.collector`) via `ReportGenerator` (excluding test assemblies and Roslyn `OpenApiXmlCommentSupport` generated sources):
 
 | Assembly | Line Coverage | Branch Coverage | Key Highlights |
 |---|---|---|---|
-| `UAI.ZeroVP.DTO` | **95.4%** (`105` / `110`) | **95.4%** (`42` / `44`) | `ExplicitOffsetDateTimeOffsetJsonConverter` **100% / 100%**; `CreateWeeklyTodoItemsRequest` **100% / 75%** |
-| `UAI.ZeroVP.Data` | **95.2%** (`1,220` / `1,281`) | **94.5%** (`329` / `348`) | `SharedJsonFileTodoRepository` **95.6% / 96.7%**; `InMemoryTodoRepository` **93.3% / 90.1%**; `PhysicalFileStorage` **97.3% / 85.7%**; `TodoQueryExtensions` **100% / 100%** |
-| `UAI.ZeroVP.API` | **89.2%** (`1,177` / `1,320`) | **90.7%** (`408` / `450`) | `TodosController` **99.2% / 94.1%**; `InfoController`, `TodoMapper`, `TodoMcpTools`, `TodoPersistenceHostedService`, `RequestLoggingMiddleware`, `LogSanitizer`, `UserIdQueryModelBinder` **100% line**; `AsOfUtcModelBinder` **94.8% / 95.8%**; `InstanceIdentity` **94.6% / 94.6%**; `JsonFileLoggerProvider` **86.0% / 90.6%**; `Program` **38.2%** (`87` uncovered lines are Swagger/OpenAPI schema examples & CLI shutdown wait) |
-| **Solution Total (`src/`)** | **92.3%** (`2,502` / `2,711`) | **92.5%** (`779` / `842`) | `584 / 584` non-performance CI tests passing (`FullApiPerformanceTests` runs separately via `performance.yml`) |
+| `UAI.ZeroVP.DTO` | **95.5%** (`107` / `112`) | **95.4%** (`42` / `44`) | `ExplicitOffsetDateTimeOffsetJsonConverter` **100% / 100%**; `CreateWeeklyTodoItemsRequest` **100%** line |
+| `UAI.ZeroVP.Data` | **97.3%** (`1,008` / `1,035`) | **96.5%** (`309` / `320`) | `SharedJsonFileTodoRepository` **95.7% / 95.9%**; `InMemoryTodoRepository` **99.0% / 98.5%**; `PhysicalFileStorage` **100% / 80.0%**; `TodoFileReader` **100% / 100%**; `TodoQueryExtensions` **96.7% / 97.0%** |
+| `UAI.ZeroVP.API` | **90.0%** (`1,327` / `1,474`) | **91.1%** (`413` / `453`) | `TodosController` **99.1% / 91.3%**; `TodoPersistenceHostedService`, `TodoMcpTools`, `TodoQueryMapper` **100% / 100%**; `InstanceIdentity` **94.6% / 94.6%**; `AsOfUtcModelBinder` **94.3% / 95.8%**; `JsonFileLoggerProvider` **86.0% / 91.9%**; `SharedStorageFileHealthCheck` **72.7% / 100%**; `Program` **49.1% / 53.3%** (`85` uncovered lines, mostly Swagger/OpenAPI schema examples & CLI shutdown wait) |
+| **Solution Total (`src/`)** | **93.1%** (`2,442` / `2,621`) | **93.5%** (`764` / `817`) | `630 / 630` non-performance CI tests passing (`FullApiPerformanceTests` runs separately via `performance.yml`) |
 
-*Coverage tooling note:* the Cobertura collector and `ReportGenerator` are not part of the repository (no coverage package in `UAI.ZeroVP.Tests.csproj` and no coverage step in CI). The figures above come from a local measurement run with external tooling and are not reproduced by CI.
+*Coverage tooling note:* the Cobertura collector and `ReportGenerator` are not part of the repository (no coverage package in `UAI.ZeroVP.Tests.csproj` and no coverage step in CI). The figures above come from a local measurement run with external tooling (9 Dec 2026, integrated branch before the merge to `main`) and are not reproduced by CI. `McpServerIntegrationTests` start the API as a separate OS process, which the collector does not instrument, so `TodoMcpTools` is covered only through the in-process tests (`TodoMcpToolsStorageTests`).
+
+*Performance workflow note:* `FullApiPerformanceTests` (2500 concurrent requests per endpoint, limit 500 ms) are timing-sensitive. On the shared GitHub-hosted runner, manual `performance.yml` runs of the 18 cases ended with one failing case each time, on different endpoints (`POST /api/todos/{id}/complete` at 508 ms, `POST /api/todos/repeat` at 682 ms), while the other 17 passed; on a slower local machine 9 of 18 exceeded the limit. The tests run in-memory and are therefore a regression guard, not a guarantee for every environment.
 
 **Quick Local Verification Commands:**
 
@@ -134,7 +136,7 @@ pwsh -File scripts/sync-claude-skills.ps1 -Skill review-pr -Check
 pwsh -File scripts/security-scan.ps1
 ```
 
-> *Windows local-test note:* On Windows hosts, `WebApplication.CreateBuilder` registers `EventLogLoggerProvider` (`Warning+`). During `JsonPersistenceHealthCheckTests.HealthEndpoint_WhenPersistenceDirectoryIsInaccessible_ReturnsUnhealthyWithoutPath`, intentional shutdown save failure calls `_logger.LogError(...)` while `WebApplicationFactory.DisposeAsync()` tears down services, which can throw `ObjectDisposedException` on `EventLogInternal`. Linux CI (`ubuntu-latest`) has no Windows EventLog provider and passes `584/584` cleanly; setting `Logging__EventLog__LogLevel__Default=None` aligns local Windows runs with CI.
+> *Windows local-test note:* On Windows hosts, `WebApplication.CreateBuilder` registers `EventLogLoggerProvider` (`Warning+`). During `JsonPersistenceHealthCheckTests.HealthEndpoint_WhenPersistenceDirectoryIsInaccessible_ReturnsUnhealthyWithoutPath`, intentional shutdown save failure calls `_logger.LogError(...)` while `WebApplicationFactory.DisposeAsync()` tears down services, which can throw `ObjectDisposedException` on `EventLogInternal`. Linux CI (`ubuntu-latest`) has no Windows EventLog provider and passes `630/630` cleanly; setting `Logging__EventLog__LogLevel__Default=None` aligns local Windows runs with CI.
 
 ### 2.6 Known Scope & Conscious Boundaries
 
@@ -226,10 +228,10 @@ Out of **71 merged PRs**, **60 PRs (84.5%)** were merged by a **different** team
 Zero extra logging NuGet dependencies keep the container image lean, deterministic, and vulnerability-clean (`dotnet list package --vulnerable`). The custom provider gives exact control over CWE-117 log sanitization (`LogSanitizer`), bounded `Channel<string>` non-blocking queues with explicit drop counters, deterministic per-instance `.jsonl` file names (`LogFileNaming`), and strict queue flush on `DisposeAsync()`.
 
 ### Q3: Why JSON file persistence + file locking (`SharedJsonFileTodoRepository`) instead of PostgreSQL, SQLite, or EF Core?
-The course focus is containerization, multi-instance stateless/shared-volume topologies, and clean abstractions rather than external database administration. Hiding persistence behind `ITodoRepository` lets the API run with zero DB containers while still demonstrating atomic temp-file writes (`FileOptions.WriteThrough`), cross-process exclusive file locking (`FileShare.None`), corruption backups, and optimistic concurrency — and swaps cleanly to an RDBMS implementation in DI without touching controllers.
+The course focus is containerization, multi-instance stateless/shared-volume topologies, and clean abstractions rather than external database administration. Hiding persistence behind `ITodoRepository` lets the API run with zero DB containers while still demonstrating atomic temp-file writes (`FileOptions.WriteThrough`), cross-process exclusive file locking (`FileShare.None`), fail-fast detection of a corrupted file, and optimistic concurrency — and swaps cleanly to an RDBMS implementation in DI without touching controllers.
 
 ### Q4: Why does `InMemoryTodoRepository` return `Task.FromResult` instead of offloading work with `Task.Run`?
-Wrapping fast in-memory `ConcurrentDictionary` lookups inside `Task.Run` wastes ASP.NET Core thread-pool threads and introduces unnecessary context-switching under load. Keeping `ITodoRepository` asynchronous allows `SharedJsonFileTodoRepository` and future database repositories to perform genuine async I/O (`await`), while `InMemoryTodoRepository` completes synchronously without thread-pool starvation.
+Wrapping fast in-memory dictionary lookups inside `Task.Run` wastes ASP.NET Core thread-pool threads and introduces unnecessary context-switching under load. Keeping `ITodoRepository` asynchronous allows `SharedJsonFileTodoRepository` and future database repositories to perform genuine async I/O (`await`), while `InMemoryTodoRepository` completes synchronously without thread-pool starvation.
 
 ### Q5: Why use strict custom UTC-offset binding (`AsOfUtcModelBinder` & `ExplicitOffsetDateTimeOffsetJsonConverter`) instead of plain `DateTimeOffset?`?
 Default `DateTimeOffset` binding silently assumes the server's local timezone when an offset is omitted, causing subtle drift across developer laptops (CET/CEST) and Linux containers (UTC). Rejecting offsetless inputs and supporting explicit offsets (`Z`, `z`, `+HH:mm`, up to 9 fractional digits on queries) guarantees unambiguous UTC comparisons for `overdue` and `dueAtUtc` endpoints.

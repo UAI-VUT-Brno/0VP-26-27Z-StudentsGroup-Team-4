@@ -43,30 +43,34 @@ public sealed class TodoItem
     public string? UserId { get; set; }
 
     /// <summary>
-    /// Record version for optimistic concurrency (<c>architecture.md</c> section 4.1). A new task
-    /// starts at version 1; incrementing it is the sole responsibility of the repository on a
-    /// successful <c>UpdateAsync</c>, never the mapping layer or caller. Older records stored without
-    /// this field are read from file as version 1 (the default value below).
+    /// Record version for optimistic concurrency
+    /// (<c>skills/issue-to-pr/rules/architecture.md</c>, section 4.1). The repository sets it:
+    /// a new task always starts at version 1 and every successful <c>UpdateAsync</c> increments it,
+    /// whatever value the caller passes. Older records stored without this field are read from file
+    /// as version 1 (the default value below).
     /// </summary>
     public int Version { get; set; } = 1;
 
     /// <summary>
-    /// Creates a deep copy of the entity. The in-memory repository uses it so callers cannot
+    /// Creates a deep copy of the entity. The repositories use it so callers cannot
     /// accidentally mutate stored state outside the repository (a database store achieves the same
     /// by mapping rows).
     /// </summary>
-    public TodoItem Clone() => new()
+    public TodoItem Clone() => CopyWith(CreatedAtUtc, Version);
+
+    /// <summary>Copies the entity with a different creation time and version (used by the repositories).</summary>
+    internal TodoItem CopyWith(DateTimeOffset createdAtUtc, int version) => new()
     {
         Id = Id,
         Title = Title,
         Description = Description,
         Priority = Priority,
         IsCompleted = IsCompleted,
-        CreatedAtUtc = CreatedAtUtc,
+        CreatedAtUtc = createdAtUtc,
         CompletedAtUtc = CompletedAtUtc,
         DueAtUtc = DueAtUtc,
         UpdatedAtUtc = UpdatedAtUtc,
         UserId = UserId,
-        Version = Version
+        Version = version
     };
 }

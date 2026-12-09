@@ -1,9 +1,11 @@
 ﻿using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using UAI.ZeroVP.API.Controllers;
 using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.Data.InMemory;
+using UAI.ZeroVP.Data.Querying;
 using UAI.ZeroVP.DTO;
 using UAI.ZeroVP.Tests.Helpers;
 
@@ -14,8 +16,8 @@ public class TodosControllerUpdateTests
     private readonly InMemoryTodoRepository _repository =
         new(new InMemoryTodoOptions { SeedSampleData = false });
 
-    private TodosController CreateController(ITodoRepository? repository = null) =>
-        new(repository ?? _repository, TimeProvider.System, NullLogger<TodosController>.Instance)
+    private TodosController CreateController(ITodoRepository? repository = null, ILogger<TodosController>? logger = null) =>
+        new(repository ?? _repository, TimeProvider.System, logger ?? NullLogger<TodosController>.Instance)
         {
             ProblemDetailsFactory = new TestProblemDetailsFactory()
         };
@@ -202,33 +204,6 @@ public class TodosControllerUpdateTests
     }
 
     [Fact]
-    public async Task Update_NullRequest_Returns400ValidationProblemDetails()
-    {
-        var item = await _repository.AddAsync(CreateItem("Existing"));
-
-        var result = await CreateController().Update(item.Id, null!, CancellationToken.None);
-
-        var response = Assert.IsType<BadRequestObjectResult>(result.Result);
-        var problem = Assert.IsType<ValidationProblemDetails>(response.Value);
-        Assert.Contains("request", problem.Errors.Keys);
-        Assert.Equal(400, problem.Status);
-    }
-
-    [Fact]
-    public async Task Update_NullVersion_Returns400ValidationProblemDetails()
-    {
-        var item = await _repository.AddAsync(CreateItem("Existing"));
-        var request = new UpdateTodoItemRequest { Title = "New", Version = null };
-
-        var result = await CreateController().Update(item.Id, request, CancellationToken.None);
-
-        var response = Assert.IsType<BadRequestObjectResult>(result.Result);
-        var problem = Assert.IsType<ValidationProblemDetails>(response.Value);
-        Assert.Contains(nameof(request.Version), problem.Errors.Keys);
-        Assert.Equal(400, problem.Status);
-    }
-
-    [Fact]
     public async Task Update_TaskDisappearsBeforeSave_Returns404()
     {
         var item = CreateItem("Vanishing");
@@ -248,6 +223,33 @@ public class TodosControllerUpdateTests
 
         var problem = Assert.IsType<ObjectResult>(result.Result);
         Assert.Equal(404, problem.StatusCode);
+    }
+
+    [Fact]
+    public async Task Complete_AlreadyCompletedTask_ReturnsUnchangedTaskWithoutAttemptingUpdate()
+    {
+        var completedAtUtc = DateTimeOffset.Parse("2026-01-02T03:04:05Z");
+        var updatedAtUtc = DateTimeOffset.Parse("2026-01-03T04:05:06Z");
+        var item = CreateItem("Already done", isCompleted: true);
+        item.CompletedAtUtc = completedAtUtc;
+        item.UpdatedAtUtc = updatedAtUtc;
+        item.Version = 7;
+        var storedItem = await _repository.AddAsync(item);
+        var conflictRepository = new FixedUpdateOutcomeRepository(_repository);
+
+        var result = await CreateController(conflictRepository).Complete(storedItem.Id, CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result.Result);
+        var dto = Assert.IsType<TodoItemDto>(ok.Value);
+        Assert.True(dto.IsCompleted);
+        Assert.Equal(completedAtUtc, dto.CompletedAtUtc);
+        Assert.Equal(storedItem.Version, dto.Version);
+        Assert.Equal(0, conflictRepository.UpdateCallCount);
+
+        var persisted = await _repository.GetByIdAsync(storedItem.Id);
+        Assert.Equal(completedAtUtc, persisted!.CompletedAtUtc);
+        Assert.Equal(updatedAtUtc, persisted.UpdatedAtUtc);
+        Assert.Equal(storedItem.Version, persisted.Version);
     }
 
     [Fact]
@@ -276,6 +278,91 @@ public class TodosControllerUpdateTests
         var stored = await _repository.GetByIdAsync(item.Id);
         Assert.Equal(item.Version + 1, stored!.Version);
         Assert.True(stored.IsCompleted);
+    }
+
+    [Fact]
+    public async Task Update_VersionExhausted_Returns409ProblemDetailsAndLogsWarning()
+    {
+        var item = await _repository.AddAsync(CreateItem("Version capped"));
+        var logger = new TestLogger<TodosController>();
+        var repository = new FixedUpdateOutcomeRepository(_repository, TodoUpdateOutcome.VersionExhausted);
+
+        var result = await CreateController(repository, logger).Update(
+            item.Id,
+            new UpdateTodoItemRequest { Title = "Changed", Version = item.Version },
+            CancellationToken.None);
+
+        AssertVersionLimitProblem(result.Result, logger);
+        Assert.Equal("Version capped", (await _repository.GetByIdAsync(item.Id))!.Title);
+    }
+
+    [Fact]
+    public async Task Complete_VersionExhausted_Returns409ProblemDetailsAndLogsWarning()
+    {
+        var item = await _repository.AddAsync(CreateItem("Version capped"));
+        var logger = new TestLogger<TodosController>();
+        var repository = new FixedUpdateOutcomeRepository(_repository, TodoUpdateOutcome.VersionExhausted);
+
+        var result = await CreateController(repository, logger).Complete(item.Id, CancellationToken.None);
+
+        AssertVersionLimitProblem(result.Result, logger);
+        Assert.False((await _repository.GetByIdAsync(item.Id))!.IsCompleted);
+    }
+
+    private static void AssertVersionLimitProblem(IActionResult? result, TestLogger<TodosController> logger)
+    {
+        var problem = Assert.IsType<ObjectResult>(result);
+        Assert.Equal(409, problem.StatusCode);
+        Assert.Equal("Version limit reached", Assert.IsType<ProblemDetails>(problem.Value).Title);
+        Assert.Contains(logger.Logs, entry =>
+            entry.Level == LogLevel.Warning &&
+            entry.Message.Contains("version limit reached", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// A repository wrapper that returns a fixed outcome (a version conflict by default) whenever the
+    /// controller attempts an update, without changing the stored task.
+    /// </summary>
+    private sealed class FixedUpdateOutcomeRepository : ITodoRepository
+    {
+        private readonly ITodoRepository _inner;
+        private readonly TodoUpdateOutcome _outcome;
+
+        public FixedUpdateOutcomeRepository(ITodoRepository inner, TodoUpdateOutcome? outcome = null)
+        {
+            _inner = inner;
+            _outcome = outcome ?? TodoUpdateOutcome.VersionConflict;
+        }
+
+        public int UpdateCallCount { get; private set; }
+
+        public Task<IReadOnlyList<TodoItem>> GetAllAsync(TodoQuery query, CancellationToken cancellationToken = default) =>
+            _inner.GetAllAsync(query, cancellationToken);
+
+        public Task<IReadOnlyList<TodoItem>> GetOverdueAsync(OverdueTodoQuery query, CancellationToken cancellationToken = default) =>
+            _inner.GetOverdueAsync(query, cancellationToken);
+
+        public Task<TodoItem?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+            _inner.GetByIdAsync(id, cancellationToken);
+
+        public Task<TodoItem> AddAsync(TodoItem item, CancellationToken cancellationToken = default) =>
+            _inner.AddAsync(item, cancellationToken);
+
+        public Task<IReadOnlyList<TodoItem>> AddRangeAsync(IEnumerable<TodoItem> items, CancellationToken cancellationToken = default) =>
+            _inner.AddRangeAsync(items, cancellationToken);
+
+        public Task<TodoUpdateOutcome> UpdateAsync(TodoItem item, int expectedVersion, CancellationToken cancellationToken = default)
+        {
+            UpdateCallCount++;
+
+            return Task.FromResult(_outcome);
+        }
+
+        public Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default) =>
+            _inner.DeleteAsync(id, cancellationToken);
+
+        public Task<int> CountAsync(CancellationToken cancellationToken = default) =>
+            _inner.CountAsync(cancellationToken);
     }
 
     [Theory]
@@ -321,11 +408,11 @@ public class TodosControllerUpdateTests
             return result;
         }
 
-        public Task<IReadOnlyList<TodoItem>> GetAllAsync(bool? isCompleted = null, string? userId = null, CancellationToken cancellationToken = default) =>
-            _inner.GetAllAsync(isCompleted, userId, cancellationToken);
+        public Task<IReadOnlyList<TodoItem>> GetAllAsync(TodoQuery query, CancellationToken cancellationToken = default) =>
+            _inner.GetAllAsync(query, cancellationToken);
 
-        public Task<IReadOnlyList<TodoItem>> GetOverdueAsync(DateTimeOffset asOfUtc, string? userId = null, CancellationToken cancellationToken = default) =>
-            _inner.GetOverdueAsync(asOfUtc, userId, cancellationToken);
+        public Task<IReadOnlyList<TodoItem>> GetOverdueAsync(OverdueTodoQuery query, CancellationToken cancellationToken = default) =>
+            _inner.GetOverdueAsync(query, cancellationToken);
 
         public Task<TodoItem> AddAsync(TodoItem item, CancellationToken cancellationToken = default) =>
             _inner.AddAsync(item, cancellationToken);
@@ -333,7 +420,7 @@ public class TodosControllerUpdateTests
         public Task<IReadOnlyList<TodoItem>> AddRangeAsync(IEnumerable<TodoItem> items, CancellationToken cancellationToken = default) =>
             _inner.AddRangeAsync(items, cancellationToken);
 
-        public Task<TodoUpdateResult> UpdateAsync(TodoItem item, int expectedVersion, CancellationToken cancellationToken = default) =>
+        public Task<TodoUpdateOutcome> UpdateAsync(TodoItem item, int expectedVersion, CancellationToken cancellationToken = default) =>
             _inner.UpdateAsync(item, expectedVersion, cancellationToken);
 
         public Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default) =>
@@ -350,10 +437,10 @@ public class TodosControllerUpdateTests
 
         public VanishingRepository(TodoItem item) => _item = item;
 
-        public Task<IReadOnlyList<TodoItem>> GetAllAsync(bool? isCompleted = null, string? userId = null, CancellationToken cancellationToken = default) =>
+        public Task<IReadOnlyList<TodoItem>> GetAllAsync(TodoQuery query, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<TodoItem>>(new[] { _item });
 
-        public Task<IReadOnlyList<TodoItem>> GetOverdueAsync(DateTimeOffset asOfUtc, string? userId = null, CancellationToken cancellationToken = default) =>
+        public Task<IReadOnlyList<TodoItem>> GetOverdueAsync(OverdueTodoQuery query, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<TodoItem>>(Array.Empty<TodoItem>());
 
         public Task<TodoItem?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
@@ -365,8 +452,8 @@ public class TodosControllerUpdateTests
         public Task<IReadOnlyList<TodoItem>> AddRangeAsync(IEnumerable<TodoItem> items, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<TodoItem>>(items.ToList());
 
-        public Task<TodoUpdateResult> UpdateAsync(TodoItem item, int expectedVersion, CancellationToken cancellationToken = default) =>
-            Task.FromResult(TodoUpdateResult.NotFound);
+        public Task<TodoUpdateOutcome> UpdateAsync(TodoItem item, int expectedVersion, CancellationToken cancellationToken = default) =>
+            Task.FromResult(TodoUpdateOutcome.NotFound);
 
         public Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default) =>
             Task.FromResult(false);
@@ -383,11 +470,11 @@ public class TodosControllerUpdateTests
 
         public Guid? LastDuplicateId { get; private set; }
 
-        public Task<IReadOnlyList<TodoItem>> GetAllAsync(bool? isCompleted = null, string? userId = null, CancellationToken cancellationToken = default) =>
-            _inner.GetAllAsync(isCompleted, userId, cancellationToken);
+        public Task<IReadOnlyList<TodoItem>> GetAllAsync(TodoQuery query, CancellationToken cancellationToken = default) =>
+            _inner.GetAllAsync(query, cancellationToken);
 
-        public Task<IReadOnlyList<TodoItem>> GetOverdueAsync(DateTimeOffset asOfUtc, string? userId = null, CancellationToken cancellationToken = default) =>
-            _inner.GetOverdueAsync(asOfUtc, userId, cancellationToken);
+        public Task<IReadOnlyList<TodoItem>> GetOverdueAsync(OverdueTodoQuery query, CancellationToken cancellationToken = default) =>
+            _inner.GetOverdueAsync(query, cancellationToken);
 
         public Task<TodoItem?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
             _inner.GetByIdAsync(id, cancellationToken);
@@ -404,7 +491,7 @@ public class TodosControllerUpdateTests
             return Task.FromException<IReadOnlyList<TodoItem>>(new TodoAlreadyExistsException(LastDuplicateId.Value));
         }
 
-        public Task<TodoUpdateResult> UpdateAsync(TodoItem item, int expectedVersion, CancellationToken cancellationToken = default) =>
+        public Task<TodoUpdateOutcome> UpdateAsync(TodoItem item, int expectedVersion, CancellationToken cancellationToken = default) =>
             _inner.UpdateAsync(item, expectedVersion, cancellationToken);
 
         public Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default) =>

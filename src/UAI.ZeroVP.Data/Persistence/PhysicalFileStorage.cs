@@ -1,5 +1,4 @@
-﻿using System.IO;
-using System.Text;
+﻿using System.Text;
 
 namespace UAI.ZeroVP.Data.Persistence;
 
@@ -13,7 +12,6 @@ public sealed class PhysicalFileStorage : IFileStorage
     private static readonly UTF8Encoding Utf8WithoutBom = new(encoderShouldEmitUTF8Identifier: false);
 
     private readonly Action<string> _deleteFile;
-    private readonly Func<Stream, Stream, CancellationToken, Task> _copyStreamsAsync;
 
     /// <summary>Creates the default physical file storage.</summary>
     public PhysicalFileStorage()
@@ -22,12 +20,9 @@ public sealed class PhysicalFileStorage : IFileStorage
     }
 
     // Test seam for unit tests; DI resolves the public parameterless constructor.
-    internal PhysicalFileStorage(
-        Action<string> deleteFile,
-        Func<Stream, Stream, CancellationToken, Task>? copyStreamsAsync = null)
+    internal PhysicalFileStorage(Action<string> deleteFile)
     {
         _deleteFile = deleteFile ?? throw new ArgumentNullException(nameof(deleteFile));
-        _copyStreamsAsync = copyStreamsAsync ?? CopyStreamCoreAsync;
     }
 
     /// <inheritdoc />
@@ -35,20 +30,9 @@ public sealed class PhysicalFileStorage : IFileStorage
         File.ReadAllTextAsync(path, cancellationToken);
 
     /// <inheritdoc />
-    public Task<Stream> OpenReadAsync(string path, CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-
-        Stream stream = new FileStream(
-            path,
-            FileMode.Open,
-            FileAccess.Read,
-            FileShare.Read,
-            bufferSize: 4096,
-            FileOptions.Asynchronous | FileOptions.SequentialScan);
-
-        return Task.FromResult(stream);
-    }
+    /// <remarks>Same as the overload with <c>flushToDisk: true</c>.</remarks>
+    public Task WriteAllTextAsync(string path, string content, CancellationToken cancellationToken = default) =>
+        WriteAllTextAsync(path, content, flushToDisk: true, cancellationToken);
 
     /// <summary>
     /// Atomically replaces <paramref name="path"/> with <paramref name="content"/> (UTF-8 without BOM).
@@ -65,10 +49,6 @@ public sealed class PhysicalFileStorage : IFileStorage
     /// write has different device-cache guarantees than an explicit <c>fsync</c>/<c>FlushFileBuffers</c>.
     /// </para>
     /// </summary>
-    public Task WriteAllTextAsync(string path, string content, CancellationToken cancellationToken = default) =>
-        WriteAllTextAsync(path, content, flushToDisk: true, cancellationToken);
-
-    /// <inheritdoc />
     public async Task WriteAllTextAsync(
         string path,
         string content,
@@ -118,56 +98,6 @@ public sealed class PhysicalFileStorage : IFileStorage
         }
     }
 
-    /// <summary>
-    /// Asynchronously copies an existing file to a new file via an atomic temporary-file move.
-    /// Intended for best-effort corruption backups, so it uses <see cref="FileOptions.Asynchronous"/>
-    /// without <see cref="FileOptions.WriteThrough"/> or an explicit flush to disk.
-    /// </summary>
-    public async Task CopyAsync(
-        string sourcePath,
-        string destinationPath,
-        bool overwrite,
-        CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-
-        var (fullDestinationPath, temporaryPath) = PrepareTemporaryFilePath(destinationPath, nameof(destinationPath));
-
-        try
-        {
-            var source = new FileStream(
-                sourcePath,
-                FileMode.Open,
-                FileAccess.Read,
-                FileShare.Read,
-                bufferSize: 4096,
-                FileOptions.Asynchronous | FileOptions.SequentialScan);
-            await using (source.ConfigureAwait(false))
-            {
-                var destination = new FileStream(
-                    temporaryPath,
-                    FileMode.CreateNew,
-                    FileAccess.Write,
-                    FileShare.None,
-                    bufferSize: 4096,
-                    FileOptions.Asynchronous);
-                await using (destination.ConfigureAwait(false))
-                {
-                    await _copyStreamsAsync(source, destination, cancellationToken).ConfigureAwait(false);
-                }
-            }
-
-            File.Move(temporaryPath, fullDestinationPath, overwrite);
-        }
-        finally
-        {
-            TryDeleteTemporaryFile(temporaryPath);
-        }
-    }
-
-    private static Task CopyStreamCoreAsync(Stream source, Stream destination, CancellationToken cancellationToken) =>
-        source.CopyToAsync(destination, 81920, cancellationToken);
-
     private static (string FullPath, string TemporaryPath) PrepareTemporaryFilePath(string path, string paramName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path, paramName);
@@ -194,11 +124,7 @@ public sealed class PhysicalFileStorage : IFileStorage
         {
             _deleteFile(temporaryPath);
         }
-        catch (IOException)
-        {
-            // Best effort: a leftover temporary file never replaces the real data.
-        }
-        catch (UnauthorizedAccessException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             // Best effort: a leftover temporary file never replaces the real data.
         }

@@ -10,7 +10,8 @@
 /// </para>
 /// <para>
 /// <b>Docker / <c>docker-compose.yml</c> is a special case.</b> The <c>api</c> service runs with
-/// <c>ASPNETCORE_ENVIRONMENT=Development</c> (for Swagger and sample-data seeding), which makes
+/// <c>ASPNETCORE_ENVIRONMENT=Development</c> (Swagger and sample data are switched on there by their own
+/// variables, so they do not depend on it), which makes
 /// <c>appsettings.Development.json</c> - not <c>appsettings.json</c> - apply there too. That would
 /// turn this endpoint on for every replica behind the gateway unless <c>docker-compose.yml</c> also
 /// sets <c>Mcp__Enabled=false</c> explicitly for the <c>api</c> service; see <c>docs/mcp.md</c>.

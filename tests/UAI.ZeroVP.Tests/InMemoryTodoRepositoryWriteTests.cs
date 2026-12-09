@@ -25,7 +25,7 @@ public class InMemoryTodoRepositoryWriteTests
         var changed = item.Clone();
         changed.Title = "After";
 
-        var result = await repository.UpdateAsync(changed, item.Version);
+        var result = (await repository.UpdateAsync(changed, item.Version)).Result;
 
         Assert.Equal(TodoUpdateResult.Updated, result);
         var stored = await repository.GetByIdAsync(item.Id);
@@ -43,7 +43,7 @@ public class InMemoryTodoRepositoryWriteTests
         var changed = item.Clone();
         changed.Title = "After";
 
-        var result = await repository.UpdateAsync(changed, item.Version + 1);
+        var result = (await repository.UpdateAsync(changed, item.Version + 1)).Result;
 
         Assert.Equal(TodoUpdateResult.VersionConflict, result);
         var stored = await repository.GetByIdAsync(item.Id);
@@ -56,7 +56,7 @@ public class InMemoryTodoRepositoryWriteTests
     {
         var repository = CreateEmptyRepository();
 
-        var result = await repository.UpdateAsync(CreateItem(), expectedVersion: 1);
+        var result = (await repository.UpdateAsync(CreateItem(), expectedVersion: 1)).Result;
 
         Assert.Equal(TodoUpdateResult.NotFound, result);
         Assert.Equal(0, await repository.CountAsync());
@@ -98,7 +98,7 @@ public class InMemoryTodoRepositoryWriteTests
                     var next = current.Clone();
                     next.Description = (int.Parse(current.Description ?? "0") + 1).ToString();
 
-                    result = await repository.UpdateAsync(next, current.Version);
+                    result = (await repository.UpdateAsync(next, current.Version)).Result;
                 }
                 while (result == TodoUpdateResult.VersionConflict);
             }
@@ -126,35 +126,6 @@ public class InMemoryTodoRepositoryWriteTests
     }
 
     [Fact]
-    public async Task AddAsync_Null_Throws()
-    {
-        var repository = CreateEmptyRepository();
-
-        Task<TodoItem>? task = null;
-        var call = Record.Exception(() =>
-        {
-            task = repository.AddAsync(null!);
-        });
-
-        Assert.Null(call);
-        await Assert.ThrowsAsync<ArgumentNullException>(() => task!);
-    }
-
-    [Fact]
-    public async Task AddRangeAsync_NullInputs_ReturnFaultedTasks()
-    {
-        var repository = CreateEmptyRepository();
-
-        var nullCollectionTask = repository.AddRangeAsync(null!);
-        var nullItemTask = repository.AddRangeAsync([null!]);
-
-        Assert.True(nullCollectionTask.IsFaulted);
-        Assert.True(nullItemTask.IsFaulted);
-        await Assert.ThrowsAsync<ArgumentNullException>(() => nullCollectionTask);
-        await Assert.ThrowsAsync<ArgumentException>(() => nullItemTask);
-    }
-
-    [Fact]
     public async Task AddAndAddRange_WhenPreCancelled_ReturnCanceledTasks()
     {
         var repository = CreateEmptyRepository();
@@ -166,17 +137,9 @@ public class InMemoryTodoRepositoryWriteTests
 
         Assert.True(addTask.IsCanceled);
         Assert.True(addRangeTask.IsCanceled);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => addTask);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => addRangeTask);
         Assert.Equal(0, await repository.CountAsync());
     }
 
-    [Fact]
-    public async Task UpdateAsync_Null_ReturnsFaultedTask()
-    {
-        var repository = CreateEmptyRepository();
-
-        var updateTask = repository.UpdateAsync(null!, expectedVersion: 1);
-
-        Assert.True(updateTask.IsFaulted);
-        await Assert.ThrowsAsync<ArgumentNullException>(() => updateTask);
-    }
 }

@@ -1,5 +1,6 @@
 ﻿using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.Data.InMemory;
+using UAI.ZeroVP.Data.Querying;
 
 namespace UAI.ZeroVP.Tests;
 
@@ -67,8 +68,8 @@ public class InMemoryTodoRepositoryUserTests
         await repository.AddAsync(CreateItem("Petr 1", userId: "petr"));
         await repository.AddAsync(CreateItem("Nobody"));
 
-        var annas = await repository.GetAllAsync(userId: "anna");
-        var all = await repository.GetAllAsync();
+        var annas = await repository.GetAllAsync(new TodoQuery(UserId: "anna"));
+        var all = await repository.GetAllAsync(TodoQuery.All);
 
         Assert.Equal(2, annas.Count);
         Assert.All(annas, item => Assert.Equal("anna", item.UserId));
@@ -81,7 +82,7 @@ public class InMemoryTodoRepositoryUserTests
         var repository = CreateEmptyRepository();
         await repository.AddAsync(CreateItem("A", userId: "Anna@Example.com"));
 
-        var result = await repository.GetAllAsync(userId: "anna@example.com");
+        var result = await repository.GetAllAsync(new TodoQuery(UserId: "anna@example.com"));
 
         Assert.Single(result);
     }
@@ -92,7 +93,7 @@ public class InMemoryTodoRepositoryUserTests
         var repository = CreateEmptyRepository();
         await repository.AddAsync(CreateItem("A", userId: "anna"));
 
-        var result = await repository.GetAllAsync(userId: "nobody");
+        var result = await repository.GetAllAsync(new TodoQuery(UserId: "nobody"));
 
         Assert.Empty(result);
     }
@@ -105,7 +106,7 @@ public class InMemoryTodoRepositoryUserTests
         await repository.AddAsync(CreateItem("Anna open", userId: "anna"));
         await repository.AddAsync(CreateItem("Petr done", userId: "petr", isCompleted: true));
 
-        var result = await repository.GetAllAsync(isCompleted: true, userId: "anna");
+        var result = await repository.GetAllAsync(new TodoQuery(TodoCompletionStatus.Completed, "anna"));
 
         var item = Assert.Single(result);
         Assert.Equal("Anna done", item.Title);
@@ -120,7 +121,7 @@ public class InMemoryTodoRepositoryUserTests
         await repository.AddAsync(CreateItem("Petr open", userId: "petr"));
         await repository.AddAsync(CreateItem("Nobody open"));
 
-        var result = await repository.GetAllAsync(isCompleted: false, userId: "anna");
+        var result = await repository.GetAllAsync(new TodoQuery(TodoCompletionStatus.Incomplete, "anna"));
 
         var item = Assert.Single(result);
         Assert.Equal("Anna open", item.Title);

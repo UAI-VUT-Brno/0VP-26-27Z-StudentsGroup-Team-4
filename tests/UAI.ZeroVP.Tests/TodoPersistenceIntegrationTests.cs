@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.Data.InMemory;
 using UAI.ZeroVP.Data.Persistence;
+using UAI.ZeroVP.Data.Querying;
 using UAI.ZeroVP.DTO;
 using UAI.ZeroVP.Tests.Helpers;
 
@@ -87,52 +88,11 @@ public sealed class TodoPersistenceIntegrationTests : IDisposable
             NullLogger<InMemoryTodoRepository>.Instance);
 
         await repo2.LoadAsync();
-        var reloaded = await repo2.GetAllAsync();
+        var reloaded = await repo2.GetAllAsync(TodoQuery.All);
 
         Assert.Equal(2, reloaded.Count);
         Assert.Contains(reloaded, t => t.Id == task1.Id && t.Title == "Integration Task 1" && t.UserId == "integration-user");
         Assert.Contains(reloaded, t => t.Id == task2.Id && t.Title == "Integration Task 2" && t.IsCompleted);
-    }
-
-    [Fact]
-    public async Task EdgeCase_PhysicallyCorruptedFile_ShouldNotCrashAndStartEmpty()
-    {
-        await File.WriteAllTextAsync(_tempFilePath, "<<<corrupted raw data that is not valid json>>>");
-        var logger = new TestLogger<InMemoryTodoRepository>();
-
-        var repo = new InMemoryTodoRepository(
-            new InMemoryTodoOptions { SeedSampleData = false },
-            TimeProvider.System,
-            _storage,
-            _options,
-            logger);
-
-        var ex = await Record.ExceptionAsync(() => repo.LoadAsync());
-
-        Assert.Null(ex);
-        Assert.Equal(0, await repo.CountAsync());
-        Assert.Contains(logger.Logs, l => l.Level == LogLevel.Error && l.Message.Contains("corrupted"));
-    }
-
-    [Fact]
-    public async Task EdgeCase_PhysicallyCorruptedFile_IsBackedUpOnDisk_AndSurvivesTheShutdownSave()
-    {
-        const string corrupted = "<<<corrupted raw data that is not valid json>>>";
-        await File.WriteAllTextAsync(_tempFilePath, corrupted);
-
-        var repo = new InMemoryTodoRepository(
-            new InMemoryTodoOptions { SeedSampleData = false },
-            TimeProvider.System,
-            _storage,
-            _options,
-            new TestLogger<InMemoryTodoRepository>());
-
-        await repo.LoadAsync();
-        await repo.SaveAsync(); // shutdown save overwrites todos.json with the current (empty) state
-
-        var backup = Assert.Single(Directory.GetFiles(_tempDirectory, "todos.json.corrupt-*"));
-        Assert.Equal(corrupted, await File.ReadAllTextAsync(backup));
-        Assert.Equal("[]", (await File.ReadAllTextAsync(_tempFilePath)).Trim());
     }
 
     [Fact]

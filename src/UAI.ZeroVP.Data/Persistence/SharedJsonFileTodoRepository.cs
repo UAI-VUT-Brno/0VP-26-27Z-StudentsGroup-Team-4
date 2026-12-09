@@ -1,12 +1,11 @@
-﻿using System.Diagnostics;
-using System.Runtime.ExceptionServices;
-using System.Security.Cryptography;
+﻿using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.Data.InMemory;
+using UAI.ZeroVP.Data.Logging;
 using UAI.ZeroVP.Data.Querying;
 
 namespace UAI.ZeroVP.Data.Persistence;
@@ -21,14 +20,13 @@ namespace UAI.ZeroVP.Data.Persistence;
 /// </list>
 /// As a result, a task created by one instance is immediately visible to all others, concurrent writes
 /// are serialized (no lost or corrupted data), and a crash mid-write never leaves a partially written file.
-/// Does not require <see cref="LoadAsync"/> or <see cref="SaveAsync"/> to function; shutdown persistence
-/// is unnecessary because every change is written immediately.
+/// The file content is validated on every read exactly as in the snapshot mode (<see cref="TodoFileReader"/>);
+/// if it is corrupted, every operation throws <see cref="TodoStorageCorruptedException"/> and the file is
+/// never overwritten. <see cref="LoadAsync"/> only prepares the file on startup; <see cref="SaveAsync"/>
+/// does nothing because every change is written immediately.
 /// </summary>
 public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
 {
-    private static readonly byte[] Utf8Bom = [0xEF, 0xBB, 0xBF];
-    private static readonly TimeSpan FailedBackupRetryInterval = TimeSpan.FromSeconds(30);
-
     private readonly string _filePath;
     private readonly string _lockPath;
     private readonly JsonPersistenceOptions _options;
@@ -38,10 +36,6 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
     private readonly IFileStorage _fileStorage;
     private readonly Func<string, FileStream> _openLockFile;
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private string? _reportedCorruptionStamp;
-    private string? _failedBackupStamp;
-    private Exception? _lastBackupFailure;
-    private DateTimeOffset _nextBackupRetryAtUtc;
 
     /// <summary>Creates a repository backed by the file specified in <see cref="JsonPersistenceOptions.FilePath"/>.</summary>
     public SharedJsonFileTodoRepository(
@@ -78,16 +72,24 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
     public string FilePath => _filePath;
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<TodoItem>> GetAllAsync(bool? isCompleted = null, string? userId = null, CancellationToken cancellationToken = default) =>
-        ExecuteAsync<IReadOnlyList<TodoItem>>(
-            (items, _) => (items.Values.QueryAll(isCompleted, userId), false),
+    public Task<IReadOnlyList<TodoItem>> GetAllAsync(TodoQuery query, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+
+        return ExecuteAsync<IReadOnlyList<TodoItem>>(
+            (items, _) => (items.Values.QueryAll(query), false),
             cancellationToken);
+    }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<TodoItem>> GetOverdueAsync(DateTimeOffset asOfUtc, string? userId = null, CancellationToken cancellationToken = default) =>
-        ExecuteAsync<IReadOnlyList<TodoItem>>(
-            (items, _) => (items.Values.QueryOverdue(asOfUtc, userId), false),
+    public Task<IReadOnlyList<TodoItem>> GetOverdueAsync(OverdueTodoQuery query, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+
+        return ExecuteAsync<IReadOnlyList<TodoItem>>(
+            (items, _) => (items.Values.QueryOverdue(query), false),
             cancellationToken);
+    }
 
     /// <inheritdoc />
     public Task<TodoItem?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
@@ -98,12 +100,7 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
     /// <inheritdoc />
     public Task<TodoItem> AddAsync(TodoItem item, CancellationToken cancellationToken = default)
     {
-        if (item is null)
-        {
-            return Task.FromException<TodoItem>(new ArgumentNullException(nameof(item)));
-        }
-
-        var stored = item.Clone();
+        var stored = TodoRepositoryRules.PrepareNew(item, nameof(item));
 
         return ExecuteAsync(
             (items, _) =>
@@ -121,32 +118,23 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
     /// <inheritdoc />
     public Task<IReadOnlyList<TodoItem>> AddRangeAsync(IEnumerable<TodoItem> items, CancellationToken cancellationToken = default)
     {
-        if (items is null)
-        {
-            return Task.FromException<IReadOnlyList<TodoItem>>(new ArgumentNullException(nameof(items)));
-        }
+        var toStore = TodoRepositoryRules.PrepareNewBatch(items, nameof(items));
 
-        List<TodoItem> toStore = [];
-        foreach (var item in items)
+        if (toStore.Count == 0)
         {
-            if (item is null)
-            {
-                return Task.FromException<IReadOnlyList<TodoItem>>(
-                    new ArgumentException("The batch must not contain null items.", nameof(items)));
-            }
-
-            toStore.Add(item.Clone());
+            // Nothing to store, so there is no reason to lock and rewrite the file.
+            return cancellationToken.IsCancellationRequested
+                ? Task.FromCanceled<IReadOnlyList<TodoItem>>(cancellationToken)
+                : Task.FromResult<IReadOnlyList<TodoItem>>([]);
         }
 
         return ExecuteAsync<IReadOnlyList<TodoItem>>(
             (existing, _) =>
             {
-                // The batch is atomic: check every ID before adding any item.
-                var seen = new HashSet<Guid>();
-
+                // The batch is atomic: check every identifier before adding any task.
                 foreach (var item in toStore)
                 {
-                    if (existing.ContainsKey(item.Id) || !seen.Add(item.Id))
+                    if (existing.ContainsKey(item.Id))
                     {
                         throw new TodoAlreadyExistsException(item.Id);
                     }
@@ -154,10 +142,10 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
 
                 foreach (var item in toStore)
                 {
-                    existing[item.Id] = item;
+                    existing.Add(item.Id, item);
                 }
 
-                return (toStore.Select(item => item.Clone()).ToList(), true);
+                return (toStore.ConvertAll(item => item.Clone()), true);
             },
             cancellationToken);
     }
@@ -171,31 +159,32 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
     /// <paramref name="expectedVersion"/> and gets <see cref="TodoUpdateResult.VersionConflict"/>
     /// (issue 0VP-T4-F13).
     /// </remarks>
-    public Task<TodoUpdateResult> UpdateAsync(TodoItem item, int expectedVersion, CancellationToken cancellationToken = default)
+    public Task<TodoUpdateOutcome> UpdateAsync(TodoItem item, int expectedVersion, CancellationToken cancellationToken = default)
     {
-        if (item is null)
-        {
-            return Task.FromException<TodoUpdateResult>(new ArgumentNullException(nameof(item)));
-        }
+        TodoRepositoryRules.ValidateUpdate(item, expectedVersion);
 
-        return ExecuteAsync<TodoUpdateResult>(
+        return ExecuteAsync(
             (items, _) =>
             {
                 if (!items.TryGetValue(item.Id, out var existing))
                 {
-                    return (TodoUpdateResult.NotFound, false);
+                    return (TodoUpdateOutcome.NotFound, false);
                 }
 
                 if (existing.Version != expectedVersion)
                 {
-                    return (TodoUpdateResult.VersionConflict, false);
+                    return (TodoUpdateOutcome.VersionConflict, false);
                 }
 
-                var replacement = item.Clone();
-                replacement.Version = expectedVersion + 1;
+                if (TodoRepositoryRules.IsVersionExhausted(existing))
+                {
+                    return (TodoUpdateOutcome.VersionExhausted, false);
+                }
+
+                var replacement = TodoRepositoryRules.PrepareReplacement(existing, item);
                 items[item.Id] = replacement;
 
-                return (TodoUpdateResult.Updated, true);
+                return (TodoUpdateOutcome.Updated(replacement.Clone()), true);
             },
             cancellationToken);
     }
@@ -216,24 +205,41 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
         ExecuteAsync((items, _) => (items.Count, false), cancellationToken);
 
     /// <summary>
-    /// Initializes the shared file on instance startup: if it does not exist, creates it with sample data
+    /// Prepares the shared file on instance startup: if it does not exist, creates it with sample data
     /// (when <see cref="InMemoryTodoOptions.SeedSampleData"/> is enabled). When multiple instances start
     /// concurrently, only the first one seeds it; the others see the existing file.
     /// </summary>
+    /// <exception cref="TodoStorageCorruptedException">The file exists but its content cannot be used.</exception>
     public Task LoadAsync(CancellationToken cancellationToken = default) =>
         ExecuteAsync(
-            (items, fileExists) =>
+            (items, file) =>
             {
-                if (fileExists)
+                if (file.Exists)
                 {
-                    _logger.LogInformation("Shared task storage '{FilePath}' is in use ({Count} task(s)).", _filePath, items.Count);
+                    if (file.SkippedNullEntries > 0)
+                    {
+                        _logger.LogWarning(
+                            PersistenceLogEvents.StorageNullEntriesSkipped,
+                            "Shared storage file '{FilePath}' contains {SkippedCount} empty (null) entries; they are skipped and removed on the next write.",
+                            _filePath,
+                            file.SkippedNullEntries);
+                    }
+
+                    _logger.LogInformation(
+                        PersistenceLogEvents.StorageLoaded,
+                        "Shared storage file '{FilePath}' is in use ({Count} task(s)).",
+                        _filePath,
+                        items.Count);
 
                     return (items.Count, false);
                 }
 
                 if (!_todoOptions.SeedSampleData)
                 {
-                    _logger.LogInformation("Shared task storage file '{FilePath}' was not found. Starting with an empty state.", _filePath);
+                    _logger.LogInformation(
+                        PersistenceLogEvents.StorageFileMissing,
+                        "Shared storage file '{FilePath}' was not found. It is created on the first write.",
+                        _filePath);
 
                     return (0, false);
                 }
@@ -243,11 +249,27 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
                     items[sample.Id] = sample;
                 }
 
-                _logger.LogInformation("Shared task storage file '{FilePath}' was not found. Created it with {Count} sample task(s).", _filePath, items.Count);
+                _logger.LogInformation(
+                    PersistenceLogEvents.StorageFileMissing,
+                    "Shared storage file '{FilePath}' was not found. Created it with {Count} sample task(s).",
+                    _filePath,
+                    items.Count);
 
                 return (items.Count, true);
             },
             cancellationToken);
+
+    /// <summary>
+    /// Reads and validates the shared file under the same locks as every other operation, without
+    /// changing it. A missing file is valid; an empty one is corrupted. Used by the health check, so a file that becomes
+    /// corrupted while the application runs is reported as unhealthy.
+    /// </summary>
+    /// <exception cref="TodoStorageCorruptedException">The file exists but its content cannot be used.</exception>
+    /// <exception cref="TodoStorageLockTimeoutException">The file lock (another instance, or the queue of requests in this one) stayed busy longer than <see cref="JsonPersistenceOptions.LockTimeoutMilliseconds"/>.</exception>
+    public Task VerifyFileAsync(CancellationToken cancellationToken = default) =>
+        // ExecuteAsync reads and validates the file; the operation itself has no result (true is a
+        // placeholder) and changes nothing (false), so the file is not rewritten.
+        ExecuteAsync((_, _) => (true, false), cancellationToken);
 
     /// <summary>No-op: shared mode persists every change immediately.</summary>
     public Task SaveAsync(CancellationToken cancellationToken = default) =>
@@ -259,29 +281,35 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
     public void Dispose() => _gate.Dispose();
 
     private async Task<T> ExecuteAsync<T>(
-        Func<Dictionary<Guid, TodoItem>, bool, (T Result, bool Changed)> operation,
+        Func<Dictionary<Guid, TodoItem>, SharedFileState, (T Result, bool Changed)> operation,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        // One deadline for both locks: waiting behind other requests of this process counts against
+        // LockTimeoutMilliseconds too, so a long in-process queue ends with a lock timeout (503)
+        // instead of an unbounded wait.
+        var timeout = TimeSpan.FromMilliseconds(_options.LockTimeoutMilliseconds);
+        var startedAt = _timeProvider.GetTimestamp();
+
+        if (!await _gate.WaitAsync(timeout, cancellationToken).ConfigureAwait(false))
+        {
+            throw new TodoStorageLockTimeoutException(_lockPath, _options.LockTimeoutMilliseconds);
+        }
 
         try
         {
-            using var fileLock = await AcquireFileLockAsync(cancellationToken).ConfigureAwait(false);
+            using var fileLock = await AcquireFileLockAsync(startedAt, timeout, cancellationToken).ConfigureAwait(false);
 
-            var (items, fileExists, backupFailure) = await ReadItemsAsync(cancellationToken).ConfigureAwait(false);
-            var (result, changed) = operation(items, fileExists);
+            // Throws TodoStorageCorruptedException before the operation runs, so a corrupted file is never overwritten.
+            var content = await TodoFileReader.ReadAsync(_fileStorage, _filePath, cancellationToken).ConfigureAwait(false);
+            var items = content?.Items.ToDictionary(item => item.Id) ?? [];
+
+            var fileState = new SharedFileState(content is not null, content?.SkippedNullEntries ?? 0);
+            var (result, changed) = operation(items, fileState);
 
             if (changed)
             {
-                if (backupFailure is not null)
-                {
-                    throw new IOException(
-                        "The corrupted task storage file could not be backed up; writes are suspended.",
-                        backupFailure);
-                }
-
                 await WriteItemsAsync(items.Values, cancellationToken).ConfigureAwait(false);
             }
 
@@ -295,9 +323,10 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
 
     /// <summary>
     /// Acquires an exclusive lock via the <c>.lock</c> file (<see cref="FileShare.None"/>). When held by
-    /// another process, retries with exponential backoff up to <see cref="JsonPersistenceOptions.LockTimeoutMilliseconds"/>.
+    /// another process, retries with exponential backoff until <paramref name="timeout"/> has elapsed since
+    /// <paramref name="startedAt"/> (the start of the whole operation, including the in-process wait).
     /// </summary>
-    private async Task<FileStream> AcquireFileLockAsync(CancellationToken cancellationToken)
+    private async Task<FileStream> AcquireFileLockAsync(long startedAt, TimeSpan timeout, CancellationToken cancellationToken)
     {
         var directory = Path.GetDirectoryName(_filePath);
         if (!string.IsNullOrEmpty(directory))
@@ -305,8 +334,6 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
             Directory.CreateDirectory(directory);
         }
 
-        var timeout = TimeSpan.FromMilliseconds(_options.LockTimeoutMilliseconds);
-        var waited = Stopwatch.StartNew();
         var delayMilliseconds = 2;
 
         while (true)
@@ -317,11 +344,9 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
             }
             catch (IOException exception) when (IsLockContention(exception))
             {
-                if (waited.Elapsed >= timeout)
+                if (_timeProvider.GetElapsedTime(startedAt) >= timeout)
                 {
-                    throw new TimeoutException(
-                        $"Timed out after {_options.LockTimeoutMilliseconds} ms waiting for exclusive access to '{_lockPath}'.",
-                        exception);
+                    throw new TodoStorageLockTimeoutException(_lockPath, _options.LockTimeoutMilliseconds, exception);
                 }
             }
 
@@ -330,6 +355,9 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
         }
     }
 
+    // True only when another process holds the lock file, which is worth retrying. The exact type check is
+    // deliberate: subclasses such as FileNotFoundException, DirectoryNotFoundException or PathTooLongException
+    // are permanent errors and must fail at once instead of waiting for the lock timeout.
     private static bool IsLockContention(IOException exception)
     {
         if (exception.GetType() != typeof(IOException))
@@ -343,177 +371,6 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
         const int posixWouldBlockBsd = 35;
 
         return exception.HResult is sharingViolation or lockViolation or posixWouldBlockLinux or posixWouldBlockBsd;
-    }
-
-    private async Task<(Dictionary<Guid, TodoItem> Items, bool FileExists, Exception? BackupFailure)> ReadItemsAsync(CancellationToken cancellationToken)
-    {
-        var items = new Dictionary<Guid, TodoItem>();
-
-        Stream stream;
-        try
-        {
-            stream = await _fileStorage.OpenReadAsync(_filePath, cancellationToken).ConfigureAwait(false);
-        }
-        catch (FileNotFoundException)
-        {
-            return (items, false, null);
-        }
-        catch (DirectoryNotFoundException)
-        {
-            return (items, false, null);
-        }
-
-        Exception? backupFailure = null;
-
-        await using (stream.ConfigureAwait(false))
-        {
-            try
-            {
-                var loaded = await JsonSerializer.DeserializeAsync<List<TodoItem>>(
-                    stream,
-                    TodoJson.Options,
-                    cancellationToken).ConfigureAwait(false);
-
-                foreach (var item in loaded ?? [])
-                {
-                    if (item is not null)
-                    {
-                        items[item.Id] = item;
-                    }
-                }
-            }
-            catch (JsonException exception)
-            {
-                // An empty or whitespace-only file is not valid JSON, but it means "no tasks" rather than corruption.
-                if (!await IsBlankAsync(cancellationToken).ConfigureAwait(false))
-                {
-                    backupFailure = await ReportCorruptionAsync(exception, cancellationToken).ConfigureAwait(false);
-                }
-            }
-        }
-
-        return (items, true, backupFailure);
-    }
-
-    /// <summary>
-    /// Checks in chunks whether the file contains nothing but an optional UTF-8 BOM and JSON whitespace.
-    /// The file is reopened, so the storage does not have to provide seekable streams.
-    /// </summary>
-    private async Task<bool> IsBlankAsync(CancellationToken cancellationToken)
-    {
-        var stream = await _fileStorage.OpenReadAsync(_filePath, cancellationToken).ConfigureAwait(false);
-
-        await using (stream.ConfigureAwait(false))
-        {
-            var buffer = new byte[4096];
-            var count = await stream.ReadAtLeastAsync(buffer, Utf8Bom.Length, throwOnEndOfStream: false, cancellationToken).ConfigureAwait(false);
-            var offset = buffer.AsSpan(0, count).StartsWith(Utf8Bom) ? Utf8Bom.Length : 0;
-
-            while (count > 0)
-            {
-                if (buffer.AsSpan(offset, count - offset).IndexOfAnyExcept(" \t\r\n"u8) >= 0)
-                {
-                    return false;
-                }
-
-                offset = 0;
-                count = await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
-            }
-
-            return true;
-        }
-    }
-
-    private async Task<Exception?> ReportCorruptionAsync(JsonException exception, CancellationToken cancellationToken)
-    {
-        string stamp;
-        try
-        {
-            await using var stream = await _fileStorage.OpenReadAsync(_filePath, cancellationToken).ConfigureAwait(false);
-            stamp = Convert.ToHexString(await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false));
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception)
-        {
-            stamp = $"{exception.LineNumber}-{exception.BytePositionInLine}";
-        }
-
-        // Report and back up a corrupted file only once rather than on every read.
-        if (_reportedCorruptionStamp == stamp)
-        {
-            return null;
-        }
-
-        var now = _timeProvider.GetUtcNow();
-        if (_failedBackupStamp == stamp && _lastBackupFailure is not null && now < _nextBackupRetryAtUtc)
-        {
-            return _lastBackupFailure;
-        }
-
-        var backup = $"{_filePath}.corrupt-{stamp}";
-
-        try
-        {
-            try
-            {
-                await _fileStorage.CopyAsync(_filePath, backup, overwrite: false, cancellationToken).ConfigureAwait(false);
-            }
-            catch (IOException copyAttemptException)
-            {
-                // A replica may already have preserved the same corrupted bytes, or a crash
-                // may have left a truncated deterministic backup behind.
-                string existingStamp;
-                try
-                {
-                    await using var existingBackup = await _fileStorage.OpenReadAsync(backup, cancellationToken).ConfigureAwait(false);
-                    existingStamp = Convert.ToHexString(await SHA256.HashDataAsync(existingBackup, cancellationToken).ConfigureAwait(false));
-                }
-                catch (FileNotFoundException)
-                {
-                    ExceptionDispatchInfo.Capture(copyAttemptException).Throw();
-                    throw;
-                }
-
-                if (!string.Equals(existingStamp, stamp, StringComparison.Ordinal))
-                {
-                    await _fileStorage.CopyAsync(_filePath, backup, overwrite: true, cancellationToken).ConfigureAwait(false);
-                }
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception copyException) when (copyException is IOException or UnauthorizedAccessException or NotSupportedException)
-        {
-            _logger.LogError(
-                exception,
-                "Shared storage file '{FilePath}' contains corrupted JSON and could not be backed up to '{BackupPath}'. Starting with an empty state; writes are suspended until backup succeeds.",
-                _filePath,
-                backup);
-            _logger.LogWarning(copyException, "Could not back up the corrupted file '{FilePath}'.", _filePath);
-            _reportedCorruptionStamp = null;
-            _failedBackupStamp = stamp;
-            _lastBackupFailure = copyException;
-            _nextBackupRetryAtUtc = now + FailedBackupRetryInterval;
-            return copyException;
-        }
-
-        _logger.LogError(
-            exception,
-            "Shared storage file '{FilePath}' contains corrupted JSON. Starting with an empty state; a copy was preserved at '{BackupPath}'.",
-            _filePath,
-            backup);
-
-        // Remember the file only after the backup attempt: a failed or cancelled copy must be retried by the next operation.
-        _reportedCorruptionStamp = stamp;
-        _failedBackupStamp = null;
-        _lastBackupFailure = null;
-        _nextBackupRetryAtUtc = default;
-        return null;
     }
 
     private static FileStream OpenLockFile(string path) =>
@@ -536,9 +393,10 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
             json,
             flushToDisk: true,
             cancellationToken).ConfigureAwait(false);
-        _reportedCorruptionStamp = null;
-        _failedBackupStamp = null;
-        _lastBackupFailure = null;
-        _nextBackupRetryAtUtc = default;
     }
+
+    /// <summary>What the operation needs to know about the file besides its tasks.</summary>
+    /// <param name="Exists">The file existed when it was read.</param>
+    /// <param name="SkippedNullEntries">Number of <c>null</c> entries that were skipped while reading.</param>
+    private readonly record struct SharedFileState(bool Exists, int SkippedNullEntries);
 }

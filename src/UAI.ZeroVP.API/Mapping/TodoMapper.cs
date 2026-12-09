@@ -40,13 +40,14 @@ public static class TodoMapper
         {
             Id = Guid.NewGuid(),
             Title = request.Title.Trim(),
-            Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim(),
+            Description = TrimToNull(request.Description),
             Priority = request.Priority,
             IsCompleted = false,
             CreatedAtUtc = nowUtc,
             CompletedAtUtc = null,
             UpdatedAtUtc = nowUtc,
-            UserId = string.IsNullOrWhiteSpace(request.UserId) ? null : request.UserId.Trim()
+            DueAtUtc = request.DueAtUtc?.ToUniversalTime(),
+            UserId = TrimToNull(request.UserId)
         };
     }
 
@@ -56,8 +57,9 @@ public static class TodoMapper
     /// after the previous one. The result is in chronological order.
     /// <para>
     /// Every occurrence is a separate, regular task with its own <c>Id</c> and due date.
-    /// Title, description and priority are copied (title and description trimmed as for a single
-    /// task) and every occurrence starts incomplete. All occurrences share the same creation time.
+    /// Title, description, priority and owner (<c>UserId</c>) are copied (trimmed as for a single
+    /// task; a blank owner becomes <c>null</c>) and every occurrence starts incomplete. All occurrences
+    /// share the same creation time.
     /// </para>
     /// <para>
     /// The first due date is normalized to UTC and the calculation is plain UTC arithmetic
@@ -74,8 +76,8 @@ public static class TodoMapper
             ?? throw new ArgumentException("FirstDueAtUtc must be set.", nameof(request));
 
         var title = request.Title.Trim();
-        var description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
-        var userId = string.IsNullOrWhiteSpace(request.UserId) ? null : request.UserId.Trim();
+        var description = TrimToNull(request.Description);
+        var userId = TrimToNull(request.UserId);
 
         var occurrences = new List<TodoItem>(request.RepeatCount + 1);
         for (var index = 0; index <= request.RepeatCount; index++)
@@ -110,15 +112,16 @@ public static class TodoMapper
         ArgumentNullException.ThrowIfNull(entity);
 
         entity.Title = request.Title.Trim();
-        entity.Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
+        entity.Description = TrimToNull(request.Description);
         entity.Priority = request.Priority;
         // Full update (see UpdateTodoItemRequest.UserId's XML doc): a missing or blank UserId
         // clears the assignment instead of keeping the old one, same as Description above -
         // the request body is the new truth, not a patch (0VP-T4-F13).
-        entity.UserId = string.IsNullOrWhiteSpace(request.UserId) ? null : request.UserId.Trim();
+        entity.UserId = TrimToNull(request.UserId);
         entity.DueAtUtc = request.DueAtUtc?.ToUniversalTime();
+
+        // Also sets UpdatedAtUtc.
         entity.SetCompletionState(request.IsCompleted, nowUtc);
-        entity.UpdatedAtUtc = nowUtc;
     }
 
     /// <summary>Sets the completion flag and updates the completion timestamp accordingly.</summary>
@@ -138,4 +141,8 @@ public static class TodoMapper
         entity.IsCompleted = isCompleted;
         entity.UpdatedAtUtc = nowUtc;
     }
+
+    // Optional text fields: surrounding whitespace is removed and a blank value is stored as null.
+    private static string? TrimToNull(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

@@ -11,8 +11,8 @@ namespace UAI.ZeroVP.API.Instances;
 /// The identifier comes from configuration (<c>Instance:Id</c>, or <c>Instance__Id</c> in the environment).
 /// If not set, it is derived from the machine name and port: <c>{MachineName}-{port}</c>.
 /// The port is read from <c>ASPNETCORE_URLS</c> / <c>--urls</c> / <c>urls</c>, or from
-/// <c>ASPNETCORE_HTTP_PORTS</c> or <c>Kestrel:Endpoints</c>. No port is hard-coded -
-/// without configuration, Kestrel's default port 5000 applies.
+/// <c>ASPNETCORE_HTTP_PORTS</c> or <c>Kestrel:Endpoints</c>. Only when none of these is set does
+/// the identity fall back to Kestrel's default address <see cref="DefaultUrl"/> (port 5000).
 /// </para>
 /// </summary>
 public sealed class InstanceIdentity : IInstanceIdentity

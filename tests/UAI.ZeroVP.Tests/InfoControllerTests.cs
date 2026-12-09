@@ -26,7 +26,8 @@ public class InfoControllerTests
         InstanceIdentity? instance = null,
         IServer? server = null,
         TodoStorageDescriptor? storage = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        bool? exposeStorageLocation = true)
     {
         var effectiveTimeProvider = timeProvider ?? TimeProvider.System;
         var environment = new FakeHostEnvironment { EnvironmentName = environmentName };
@@ -36,13 +37,22 @@ public class InfoControllerTests
             effectiveTimeProvider,
             instance ?? new InstanceIdentity("test-instance", new[] { "http://localhost:5258" }, effectiveTimeProvider),
             server ?? new FakeServer(),
-            storage ?? new TodoStorageDescriptor(TodoStorageDescriptor.InMemory, Persistent: false, Shared: false, Location: null));
+            storage ?? new TodoStorageDescriptor(TodoStorageDescriptor.InMemory, Persistent: false, Shared: false, Location: null),
+            BuildConfiguration(exposeStorageLocation));
 
         var result = await controller.Get(CancellationToken.None);
 
         var ok = Assert.IsType<OkObjectResult>(result.Result);
         return Assert.IsType<InstanceInfoDto>(ok.Value);
     }
+
+    // null leaves the setting out, so the controller falls back to its environment-based default.
+    private static IConfiguration BuildConfiguration(bool? exposeStorageLocation) =>
+        new ConfigurationBuilder()
+            .AddInMemoryCollection(exposeStorageLocation is { } expose
+                ? new Dictionary<string, string?> { [InfoController.ExposeStorageLocationSetting] = expose ? "true" : "false" }
+                : new Dictionary<string, string?>())
+            .Build();
 
     private static InMemoryTodoRepository EmptyRepository() =>
         new(new InMemoryTodoOptions { SeedSampleData = false });
@@ -165,6 +175,40 @@ public class InfoControllerTests
         Assert.Equal("/data/todos.json", info.Storage.Location);
     }
 
+    [Theory]
+    [InlineData("Production")]
+    [InlineData("Staging")]
+    public async Task Get_OutsideDevelopment_HidesStorageLocationByDefault(string environmentName)
+    {
+        var storage = new TodoStorageDescriptor(TodoStorageDescriptor.SharedJsonFile, Persistent: true, Shared: true, "/data/todos.json");
+
+        var info = await GetInfoAsync(EmptyRepository(), environmentName, storage: storage, exposeStorageLocation: null);
+
+        Assert.Equal("SharedJsonFile", info.Storage!.Type);
+        Assert.True(info.Storage.Shared);
+        Assert.Null(info.Storage.Location);
+    }
+
+    [Fact]
+    public async Task Get_InDevelopment_ShowsStorageLocationByDefault()
+    {
+        var storage = new TodoStorageDescriptor(TodoStorageDescriptor.SharedJsonFile, Persistent: true, Shared: true, "/data/todos.json");
+
+        var info = await GetInfoAsync(EmptyRepository(), "Development", storage: storage, exposeStorageLocation: null);
+
+        Assert.Equal("/data/todos.json", info.Storage!.Location);
+    }
+
+    [Fact]
+    public async Task Get_SettingOff_HidesStorageLocationEvenInDevelopment()
+    {
+        var storage = new TodoStorageDescriptor(TodoStorageDescriptor.JsonFile, Persistent: true, Shared: false, "/data/todos.json");
+
+        var info = await GetInfoAsync(EmptyRepository(), "Development", storage: storage, exposeStorageLocation: false);
+
+        Assert.Null(info.Storage!.Location);
+    }
+
     [Fact]
     public async Task Get_ReportsInMemoryStorageWithoutLocation()
     {
@@ -219,7 +263,6 @@ public class InfoControllerTests
         using var healthResponse = await client.GetAsync("/health");
         healthResponse.EnsureSuccessStatusCode();
         var afterStartup = TimeProvider.System.GetTimestamp();
-        await Task.Delay(40);
 
         var concrete = factory.Services.GetRequiredService<InstanceIdentity>();
         var interfaceIdentity = factory.Services.GetRequiredService<IInstanceIdentity>();

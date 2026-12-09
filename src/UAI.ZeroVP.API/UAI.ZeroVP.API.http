@@ -8,7 +8,7 @@ Accept: application/json
 GET {{UAI.ZeroVP.API_HostAddress}}/api/info
 Accept: application/json
 
-### Health check - this endpoint is also called by the HEALTHCHECK in the Dockerfile
+### Health check - this endpoint is also called by the healthcheck in docker-compose.yml
 GET {{UAI.ZeroVP.API_HostAddress}}/health
 
 ### All tasks

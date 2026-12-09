@@ -12,7 +12,7 @@ public class SharedStorageRegistrationTests
     private static ServiceProvider Build(Action<JsonPersistenceOptions> configure)
     {
         var services = new ServiceCollection();
-        services.AddInMemoryTodoData(todo => todo.SeedSampleData = false, configure);
+        services.AddTodoData(todo => todo.SeedSampleData = false, configure);
 
         return services.BuildServiceProvider();
     }
@@ -82,7 +82,7 @@ public class SharedStorageRegistrationTests
     {
         var calls = 0;
         var services = new ServiceCollection();
-        services.AddInMemoryTodoData(configurePersistence: _ => calls++);
+        services.AddTodoData(configurePersistence: _ => calls++);
 
         Assert.Equal(0, calls);
 

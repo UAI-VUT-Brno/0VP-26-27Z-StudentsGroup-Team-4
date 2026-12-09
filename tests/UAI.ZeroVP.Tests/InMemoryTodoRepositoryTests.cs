@@ -1,5 +1,6 @@
 ﻿using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.Data.InMemory;
+using UAI.ZeroVP.Data.Querying;
 
 namespace UAI.ZeroVP.Tests;
 
@@ -68,8 +69,8 @@ public class InMemoryTodoRepositoryTests
         using var cancellationSource = new CancellationTokenSource();
         await cancellationSource.CancelAsync();
 
-        var getAllTask = repository.GetAllAsync(cancellationToken: cancellationSource.Token);
-        var getOverdueTask = repository.GetOverdueAsync(DateTimeOffset.UtcNow, cancellationToken: cancellationSource.Token);
+        var getAllTask = repository.GetAllAsync(TodoQuery.All, cancellationSource.Token);
+        var getOverdueTask = repository.GetOverdueAsync(new OverdueTodoQuery(DateTimeOffset.UtcNow), cancellationSource.Token);
         var getByIdTask = repository.GetByIdAsync(Guid.NewGuid(), cancellationSource.Token);
         var deleteTask = repository.DeleteAsync(Guid.NewGuid(), cancellationSource.Token);
         var countTask = repository.CountAsync(cancellationSource.Token);

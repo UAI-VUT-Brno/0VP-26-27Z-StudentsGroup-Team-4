@@ -9,7 +9,7 @@ using UAI.ZeroVP.Tests.Logging;
 
 namespace UAI.ZeroVP.Tests;
 
-/// <summary>HTTP-level validation and round-trip tests for due-date timestamps in full task updates.</summary>
+/// <summary>HTTP-level validation and round-trip tests for due-date timestamps when creating and updating tasks.</summary>
 public sealed class TodosUpdateDueAtUtcApiTests : IClassFixture<WebApplicationFactory<Program>>, IDisposable
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
@@ -41,6 +41,49 @@ public sealed class TodosUpdateDueAtUtcApiTests : IClassFixture<WebApplicationFa
     private static StringContent Json(string body) => new(body, Encoding.UTF8, "application/json");
 
     [Fact]
+    public async Task Create_WithDueAtUtcOffset_StoresItNormalizedToUtc()
+    {
+        using var response = await _client.PostAsync(
+            "/api/todos",
+            Json("""{"title":"Task with deadline","dueAtUtc":"2026-11-02T10:00:00+01:00"}"""));
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var created = await response.Content.ReadFromJsonAsync<TodoItemDto>(JsonOptions);
+        Assert.NotNull(created);
+        Assert.Equal(new DateTimeOffset(2026, 11, 2, 9, 0, 0, TimeSpan.Zero), created.DueAtUtc);
+        Assert.Equal(TimeSpan.Zero, created.DueAtUtc!.Value.Offset);
+
+        var fetched = await _client.GetFromJsonAsync<TodoItemDto>($"/api/todos/{created.Id}", JsonOptions);
+        Assert.Equal(created.DueAtUtc, fetched!.DueAtUtc);
+    }
+
+    [Fact]
+    public async Task Create_WithoutDueAtUtc_HasNoDueDate()
+    {
+        using var response = await _client.PostAsync("/api/todos", Json("""{"title":"No deadline"}"""));
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var created = await response.Content.ReadFromJsonAsync<TodoItemDto>(JsonOptions);
+        Assert.Null(created!.DueAtUtc);
+    }
+
+    [Fact]
+    public async Task Create_OffsetlessDueAtUtc_Returns400ValidationProblemDetails()
+    {
+        using var response = await _client.PostAsync(
+            "/api/todos",
+            Json("""{"title":"Task","dueAtUtc":"2026-11-02T09:00:00"}"""));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var errorKeys = problem.RootElement.GetProperty("errors").EnumerateObject().Select(property => property.Name).ToList();
+        Assert.Contains(errorKeys, key => key.Contains("dueAtUtc", StringComparison.OrdinalIgnoreCase));
+
+        // Only the field that failed is reported, not an extra "The request field is required."
+        Assert.Single(errorKeys);
+    }
+
+    [Fact]
     public async Task Update_OffsetlessDueAtUtc_Returns400ValidationProblemDetails()
     {
         using var createdResponse = await _client.PostAsJsonAsync(
@@ -57,8 +100,9 @@ public sealed class TodosUpdateDueAtUtcApiTests : IClassFixture<WebApplicationFa
         using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal(400, problem.RootElement.GetProperty("status").GetInt32());
         Assert.True(problem.RootElement.TryGetProperty("errors", out var errors));
-        var errorKeys = errors.EnumerateObject().Select(property => property.Name);
+        var errorKeys = errors.EnumerateObject().Select(property => property.Name).ToList();
         Assert.Contains(errorKeys, key => key.Contains("dueAtUtc", StringComparison.OrdinalIgnoreCase));
+        Assert.Single(errorKeys);
     }
 
     [Fact]

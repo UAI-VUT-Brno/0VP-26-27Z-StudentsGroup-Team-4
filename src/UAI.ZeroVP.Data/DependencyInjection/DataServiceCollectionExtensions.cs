@@ -14,9 +14,10 @@ public static class DataServiceCollectionExtensions
 {
     /// <summary>
     /// Registers the task repository and supporting persistence services as singletons:
-    /// an in-memory repository with JSON snapshots, or a shared JSON file when <c>JsonPersistence:Shared=true</c>.
+    /// <see cref="InMemoryTodoRepository"/> (optionally with a JSON snapshot on disk), or
+    /// <see cref="SharedJsonFileTodoRepository"/> when <c>JsonPersistence:Shared=true</c>.
     /// </summary>
-    public static IServiceCollection AddInMemoryTodoData(
+    public static IServiceCollection AddTodoData(
         this IServiceCollection services,
         Action<InMemoryTodoOptions>? configureTodo = null,
         Action<JsonPersistenceOptions>? configurePersistence = null)
