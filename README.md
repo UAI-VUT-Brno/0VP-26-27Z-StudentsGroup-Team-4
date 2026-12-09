@@ -100,7 +100,8 @@ Startup behavior in default (non-shared) in-memory mode:
 - `null` entries inside the JSON array are skipped with a warning while valid tasks are loaded;
 - a corrupted file (invalid JSON, `null` instead of an array, a task without id or title, a version below 1,
   an unknown priority or the same id twice) **stops the startup** with an error saying which file is corrupted
-  and why. The file is left exactly as it is (no backup copy, no overwrite); repair or remove it and start again;
+  and why. The file is left exactly as it is (no backup copy, no overwrite); repair or remove it and start again
+  (see [Repairing a corrupted task file](#repairing-a-corrupted-task-file));
 - an unreadable file (locked by another process or access denied) also stops the startup and is never overwritten.
 
 The in-memory snapshot is written only when the application shuts down gracefully. A crash or `docker kill`
@@ -172,6 +173,46 @@ Disable sample seeding via configuration or environment variable:
 ```
 
 or `Todo__SeedSampleData=false`.
+
+### Repairing a corrupted task file
+
+The application never changes a corrupted `todos.json`, so nothing is lost, but someone has to fix it by hand.
+
+**Where to find the reason.** At startup the error is logged as `1004 ApplicationFailed` (console and log file,
+in Docker `docker compose logs api`); in the shared mode at run time as `4009 StorageCorrupted`. The message names
+the file, the position of the bad task in the array (index from 0), its id and what is wrong, for example:
+
+```text
+Task storage file '/data/todos.json' is corrupted: the task at index 2 (id 5b0c...) has an empty title.
+```
+
+**What to fix.** Property names in the file are `PascalCase` (`Id`, `Title`, `Priority`, ...):
+
+| Message says | Fix |
+|---|---|
+| not a valid array of tasks | Fix the JSON syntax (missing comma, bracket, quote) or a value of the wrong type. A missing required property (`Id`, `Title`, `CreatedAtUtc`) or an unknown `Priority` name is reported here too. |
+| contains JSON null instead of an array | Replace `null` with `[]` (no tasks). |
+| has an empty id / the same id as an earlier task | Delete the task, or give it a new GUID. |
+| has an empty title | Fill in `Title`. |
+| has unknown priority | Use `Low`, `Normal` or `High`. |
+| has version N, but versions start at 1 | Set `Version` to `1` or more (a missing `Version` is read as `1`). |
+
+**Starting over** is also an option: delete the file (sample data is created again when `Todo:SeedSampleData`
+is on), or leave it empty or with `[]` for no tasks. Keep a copy if the tasks matter.
+
+**Where the file is.** With `dotnet run` it is `src/UAI.ZeroVP.API/data/todos.json`, with the helper scripts
+`<repo>/data/todos.json`. In Docker it lives in the volume `todo-data`; copy it out, edit it and copy it back
+(the `chown` gives it back to the application user, `docker compose cp` stores it as `root`):
+
+```bash
+docker compose cp storage:/data/todos.json ./todos.json
+# edit ./todos.json
+docker compose cp ./todos.json storage:/data/todos.json
+docker compose exec storage chown 1654:1654 /data/todos.json
+```
+
+The shared mode reads the file on every request, so the API works again right away. Replicas that failed to
+start are restarted by Docker (`restart: unless-stopped`); without Docker, start the application again.
 
 ## Running
 
