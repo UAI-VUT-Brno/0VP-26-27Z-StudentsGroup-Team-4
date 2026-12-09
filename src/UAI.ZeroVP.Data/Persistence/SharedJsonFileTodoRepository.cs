@@ -168,6 +168,11 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
                     return (TodoUpdateOutcome.VersionConflict, false);
                 }
 
+                if (TodoRepositoryRules.IsVersionExhausted(existing))
+                {
+                    return (TodoUpdateOutcome.VersionExhausted, false);
+                }
+
                 var replacement = TodoRepositoryRules.PrepareReplacement(existing, item);
                 items[item.Id] = replacement;
 

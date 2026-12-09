@@ -15,5 +15,8 @@ public enum TodoUpdateResult
     NotFound,
 
     /// <summary>The stored version differs from the expected one; nothing was changed.</summary>
-    VersionConflict
+    VersionConflict,
+
+    /// <summary>The stored version reached <see cref="int.MaxValue"/> and cannot be incremented; nothing was changed.</summary>
+    VersionExhausted
 }

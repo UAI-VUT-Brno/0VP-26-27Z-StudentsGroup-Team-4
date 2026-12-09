@@ -66,6 +66,13 @@ internal static class TodoRepositoryRules
     }
 
     /// <summary>
+    /// Whether the stored version can no longer be incremented. Checked before
+    /// <see cref="PrepareReplacement"/>, which would otherwise overflow to a negative version that the
+    /// storage file reader rejects as corrupted.
+    /// </summary>
+    internal static bool IsVersionExhausted(TodoItem existing) => existing.Version == int.MaxValue;
+
+    /// <summary>
     /// Returns the copy that replaces <paramref name="existing"/>: the caller's fields, but the creation
     /// time of the stored record (it never changes) and the next version.
     /// </summary>

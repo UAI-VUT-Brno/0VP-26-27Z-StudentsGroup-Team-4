@@ -19,4 +19,7 @@ public readonly record struct TodoUpdateOutcome(TodoUpdateResult Result, TodoIte
 
     /// <summary>The stored version differs from the expected one; nothing was changed.</summary>
     public static TodoUpdateOutcome VersionConflict { get; } = new(TodoUpdateResult.VersionConflict, null);
+
+    /// <summary>The stored version reached <see cref="int.MaxValue"/> and cannot be incremented; nothing was changed.</summary>
+    public static TodoUpdateOutcome VersionExhausted { get; } = new(TodoUpdateResult.VersionExhausted, null);
 }

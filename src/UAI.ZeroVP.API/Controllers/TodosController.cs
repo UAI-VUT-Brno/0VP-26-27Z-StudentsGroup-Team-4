@@ -189,7 +189,10 @@ public sealed class TodosController : ControllerBase
     /// <response code="200">Updated task; <c>version</c> in the response is one higher than in the request.</response>
     /// <response code="400">Input data failed validation (including missing or invalid <c>version</c>).</response>
     /// <response code="404">No task with the given identifier exists.</response>
-    /// <response code="409">The stored version differs from the request version; another caller updated the task.</response>
+    /// <response code="409">
+    /// The stored version differs from the request version (another caller updated the task), or the
+    /// version reached its maximum value and the task can no longer be changed.
+    /// </response>
     [HttpPut("{id:guid}")]
     [ProducesResponseType(typeof(TodoItemDto), StatusCodes.Status200OK, MediaTypeNames.Application.Json)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest, MediaTypeNames.Application.ProblemJson)]
@@ -228,7 +231,9 @@ public sealed class TodosController : ControllerBase
     /// <param name="cancellationToken">Token that cancels the operation.</param>
     /// <response code="200">The task, completed if it was open; an already-completed task is returned unchanged.</response>
     /// <response code="404">No task with the given identifier exists.</response>
-    /// <response code="409">Another caller modified the open task in the meantime.</response>
+    /// <response code="409">
+    /// Another caller modified the open task in the meantime, or its version reached the maximum value.
+    /// </response>
     [HttpPost("{id:guid}/complete")]
     [ProducesResponseType(typeof(TodoItemDto), StatusCodes.Status200OK, MediaTypeNames.Application.Json)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, MediaTypeNames.Application.ProblemJson)]
@@ -280,7 +285,7 @@ public sealed class TodosController : ControllerBase
 
     /// <summary>
     /// Maps the result of an update to the response: 200 with the stored task (logged with
-    /// <paramref name="successEvent"/>), 409 for a version conflict, 404 when the task was deleted meanwhile.
+    /// <paramref name="successEvent"/>), 409 for a version conflict or an exhausted version, 404 when the task was deleted meanwhile.
     /// </summary>
     private ObjectResult ToActionResult(TodoUpdateOutcome outcome, Guid id, int expectedVersion, EventId successEvent, string operation)
     {
@@ -305,6 +310,15 @@ public sealed class TodosController : ControllerBase
                     expectedVersion);
                 return ConflictTodo(id);
 
+            case TodoUpdateResult.VersionExhausted:
+                _logger.LogWarning(
+                    LogEvents.TodoUpdateConflict,
+                    "Version limit reached when {Operation} task {TodoId} (expected version {ExpectedVersion}).",
+                    operation,
+                    id,
+                    expectedVersion);
+                return VersionExhaustedTodo(id);
+
             case TodoUpdateResult.NotFound:
                 return NotFoundTodo(id);
 
@@ -324,6 +338,12 @@ public sealed class TodosController : ControllerBase
         statusCode: StatusCodes.Status409Conflict,
         title: "Concurrent modification",
         detail: $"Task '{id}' was changed by someone else. Reload it and retry with the current version.");
+
+    /// <summary>Uniform 409 ProblemDetails response when a task version cannot be incremented.</summary>
+    private ObjectResult VersionExhaustedTodo(Guid id) => Problem(
+        statusCode: StatusCodes.Status409Conflict,
+        title: "Version limit reached",
+        detail: $"Task '{id}' cannot be updated because its version reached the maximum value.");
 
     /// <summary>Uniform 409 ProblemDetails response when a task identifier already exists.</summary>
     private ObjectResult ConflictDuplicateTodo(Guid id) => Problem(

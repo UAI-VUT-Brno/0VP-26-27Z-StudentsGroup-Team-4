@@ -68,8 +68,10 @@ public interface ITodoRepository
     /// <param name="cancellationToken">Token that cancels the operation.</param>
     /// <returns>
     /// <see cref="TodoUpdateResult.Updated"/> with a copy of the stored task, <see cref="TodoUpdateResult.NotFound"/>
-    /// if no task with the given <see cref="TodoItem.Id"/> exists, or <see cref="TodoUpdateResult.VersionConflict"/>
-    /// if the stored version differs from <paramref name="expectedVersion"/> (nothing was changed).
+    /// if no task with the given <see cref="TodoItem.Id"/> exists, <see cref="TodoUpdateResult.VersionConflict"/>
+    /// if the stored version differs from <paramref name="expectedVersion"/>, or
+    /// <see cref="TodoUpdateResult.VersionExhausted"/> if the stored version is <see cref="int.MaxValue"/> and
+    /// cannot be incremented (in both cases nothing was changed).
     /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="item"/> is <c>null</c>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="expectedVersion"/> is lower than 1.</exception>

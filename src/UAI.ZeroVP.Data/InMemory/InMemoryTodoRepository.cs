@@ -196,6 +196,11 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
                 return Task.FromResult(TodoUpdateOutcome.VersionConflict);
             }
 
+            if (TodoRepositoryRules.IsVersionExhausted(existing))
+            {
+                return Task.FromResult(TodoUpdateOutcome.VersionExhausted);
+            }
+
             replacement = TodoRepositoryRules.PrepareReplacement(existing, item);
             _items[item.Id] = replacement;
         }
