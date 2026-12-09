@@ -73,7 +73,9 @@ tests/UAI.ZeroVP.Tests/ xUnit tests                         (references API)
   `TodoItem`, `Clone()` is updated in the same change.
 - Storage contracts live in `Abstractions/ITodoRepository`. All methods are async,
   take a `CancellationToken cancellationToken = default` as the last parameter and
-  return `Task<...>`.
+  return `Task<...>`. Queries take a query object (`Querying/TodoQuery`,
+  `Querying/OverdueTodoQuery`) instead of nullable filter arguments; a new
+  criterion is a new property there, not a new parameter.
 - Changing `ITodoRepository` means updating **every** implementation in the same
   change: `InMemory/InMemoryTodoRepository` and
   `Persistence/SharedJsonFileTodoRepository.cs` - plus every caller and
@@ -104,7 +106,7 @@ Whenever an issue asks for protection against lost updates, use this pattern.
    expected one, and only on a match applies the change and sets the stored
    version to `expected + 1`.
 3. **Contract.** The update method takes the expected version and reports one of
-   three outcomes, not a bare `bool`. On success it also returns a copy of the task
+   four outcomes, not a bare `bool`. On success it also returns a copy of the task
    exactly as stored (with the new version), so the caller never computes the stored
    state (for example `expected + 1`) itself:
 
@@ -119,7 +121,10 @@ Whenever an issue asks for protection against lost updates, use this pattern.
        NotFound,
 
        /// <summary>The stored version differs from the expected one; nothing was changed.</summary>
-       VersionConflict
+       VersionConflict,
+
+       /// <summary>The stored version is int.MaxValue and cannot be incremented; nothing was changed.</summary>
+       VersionExhausted
    }
    ```
 
@@ -141,8 +146,9 @@ Whenever an issue asks for protection against lost updates, use this pattern.
    repository. A read followed by a separate write is a race and is not allowed.
 5. **Persistence.** `Version` is part of the persisted JSON. A stored record that has
    no `Version` (data written before this feature) is read as version `1`.
-6. **Conflict is never silent.** A mismatch returns `VersionConflict`; the API
-   turns it into `409 Conflict` (§5.4). The "last write wins" fallback is forbidden.
+6. **Conflict is never silent.** A mismatch returns `VersionConflict`, a stored
+   version of `int.MaxValue` returns `VersionExhausted` (never overflow); the API
+   turns both into `409 Conflict` (§5.4). The "last write wins" fallback is forbidden.
    This applies to **every** caller of the update method, not only `PUT`: an action
    without a request body, such as `POST /api/todos/{id}/complete`, passes the
    `Version` of the item it has just read. A change made by someone else between

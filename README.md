@@ -96,7 +96,8 @@ Startup behavior in default (non-shared) in-memory mode:
 
 - a missing file is not an error: the app starts with sample data (`Todo__SeedSampleData=true`) or empty
   and creates the file on shutdown; logs record the actual in-memory task count;
-- an empty file (only whitespace) means no tasks; sample data is not added and a warning is logged;
+- an empty file (only whitespace) is corrupted, not "no tasks": the app always writes at least `[]` (atomically),
+  so an empty file was truncated or replaced from outside and may have held tasks; the startup stops as below;
 - `null` entries inside the JSON array are skipped with a warning while valid tasks are loaded;
 - a corrupted file (invalid JSON, `null` instead of an array, a task without id or title, a version below 1,
   an unknown priority or the same id twice) **stops the startup** with an error saying which file is corrupted
@@ -134,7 +135,7 @@ makes the **JSON file the single source of truth**:
   or copied**. `GET /health` then reports `Unhealthy` (`503`), so Docker marks the replicas unhealthy too.
   Repair or remove the file and the next request works again;
 - when JSON persistence is enabled, `GET /health` verifies write accessibility in the persistence directory and,
-  in the shared mode, that the shared file can be read and contains valid tasks (a missing or empty file is fine).
+  in the shared mode, that the shared file can be read and contains valid tasks (a missing file is fine; an empty one is corrupted).
 
 ```bash
 JsonPersistence__Enabled=true
@@ -197,13 +198,14 @@ Task storage file '/data/todos.json' is corrupted: the task at index 2 (id 5b0c.
 |---|---|
 | not a valid array of tasks | Fix the JSON syntax (missing comma, bracket, quote) or a value of the wrong type. A missing required property (`Id`, `Title`, `CreatedAtUtc`) or an unknown `Priority` name is reported here too. |
 | contains JSON null instead of an array | Replace `null` with `[]` (no tasks). |
+| is empty | Restore the tasks from a copy, or write `[]` for no tasks. |
 | has an empty id / the same id as an earlier task | Delete the task, or give it a new GUID. |
 | has an empty title | Fill in `Title`. |
 | has unknown priority | Use `Low`, `Normal` or `High`. |
 | has version N, but versions start at 1 | Set `Version` to `1` or more (a missing `Version` is read as `1`). |
 
 **Starting over** is also an option: delete the file (sample data is created again when `Todo:SeedSampleData`
-is on), or leave it empty or with `[]` for no tasks. Keep a copy if the tasks matter.
+is on), or write `[]` into it for no tasks. Keep a copy if the tasks matter.
 
 **Where the file is.** With `dotnet run` it is `src/UAI.ZeroVP.API/data/todos.json`, with the helper scripts
 `<repo>/data/todos.json`. In Docker it lives in the volume `todo-data`; copy it out, edit it and copy it back
@@ -376,7 +378,7 @@ ASPNETCORE_ENVIRONMENT=Production Swagger__Enabled=true dotnet UAI.ZeroVP.API.dl
 | `200` / `201` / `204` | success | `TodoItemDto`, array of `TodoItemDto`, `InstanceInfoDto`, or empty body (`204`) | per endpoint |
 | `400` | invalid input (body validation, missing/invalid `version`, invalid `isCompleted`, missing offset or bad format in `asOfUtc`/`dueAtUtc`/`firstDueAtUtc`) | `ValidationProblemDetails` | `POST`, `PUT`, `GET /api/todos`, `GET /api/todos/overdue`, `POST /api/todos/repeat` |
 | `404` | task with `id` does not exist | `ProblemDetails` | endpoints taking `{id}` |
-| `409` | state conflict: stored `version` differs from requested version (optimistic concurrency) or duplicate task ID on create | `ProblemDetails` | `PUT`, `POST /api/todos/{id}/complete`, `POST /api/todos`, `POST /api/todos/repeat` |
+| `409` | state conflict: stored `version` differs from requested version (optimistic concurrency), the task's `version` reached its maximum value (`2147483647`), or duplicate task ID on create | `ProblemDetails` | `PUT`, `POST /api/todos/{id}/complete`, `POST /api/todos`, `POST /api/todos/repeat` |
 | `500` | unhandled server error | `ProblemDetails` | all endpoints |
 
 `priority` is serialized as a string (`Low`, `Normal`, `High`). OpenAPI schemas carry example values used by

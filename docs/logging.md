@@ -114,13 +114,13 @@ and `Failure` otherwise. Other entries derive `Failure` when an exception is att
 | 3000 | `TodoCreated` | Information | Task created. | `TodoId`, `Title` |
 | 3001 | `TodoDeleted` | Information | Task deleted. | `TodoId` |
 | 3002 | `WeeklyTodosCreated` | Information | Weekly task sequence created (`POST /api/todos/repeat`). | `Count`, `Title`, `FirstDueAtUtc`, `LastDueAtUtc` |
-| 3003 | `TodoUpdateConflict` | Warning | `PUT` or `POST /complete` hit a stale `version` (`409 Conflict`). | `TodoId`, `ExpectedVersion` |
+| 3003 | `TodoUpdateConflict` | Warning | `PUT` or `POST /complete` hit a stale `version`, or the task's version reached its maximum value (`409 Conflict`). | `TodoId`, `ExpectedVersion` |
 | 3004 | `TodoUpdated` | Information | Task updated by `PUT`. | `Operation`, `TodoId`, `Version` |
 | 3005 | `TodoCompleted` | Information | Open task completed by `POST /complete` (an already-completed task is not logged again). | `Operation`, `TodoId`, `Version` |
 | 4000 | `StorageLoading` | Information | Loading tasks at startup (skipped when persistence is off). | - |
 | 4001 | `StorageLoaded` | Information | Tasks loaded from the file (in-memory mode) or the shared file checked at startup. | `Count`, `FilePath` |
 | 4002 | `StorageFileMissing` | Information | The task file does not exist yet; the app starts empty or with sample data. | `FilePath`, `Count` (sample tasks) |
-| 4003 | `StorageFileEmpty` | Warning | The task file contains only whitespace; the app starts with no tasks. | `FilePath` |
+| 4003 | - | - | Retired (was `StorageFileEmpty`): an empty task file is now corrupted, like invalid JSON (`1004 ApplicationFailed` at startup, `4009 StorageCorrupted` in the shared mode at run time). | - |
 | 4004 | `StorageNullEntriesSkipped` | Warning | `null` entries in the JSON array were skipped. | `FilePath`, `SkippedCount` |
 | 4005 | `StorageSaving` | Information | Host is stopping; the final snapshot save starts (in-memory mode only). | - |
 | 4006 | `StorageSaved` | Information | Snapshot written to the file. | `Count`, `FilePath` |

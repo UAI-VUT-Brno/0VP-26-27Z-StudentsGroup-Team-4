@@ -36,7 +36,10 @@ Rules that keep the layers apart:
 - Controllers work only with `ITodoRepository`, never with a concrete
   repository class, and never return the `TodoItem` entity. Every response
   goes through `TodoMapper` to a DTO.
-- Filtering and sorting happen in the repository, not in the controller.
+- Filtering and sorting happen in the repository, not in the controller. The controller and the MCP
+  tools describe what they want with `TodoQuery` / `OverdueTodoQuery` (`Data/Querying`); `TodoQueryMapper`
+  turns the optional `isCompleted` flag of the public contracts into `TodoCompletionStatus`. A `null`
+  `UserId` means every owner, an empty string tasks without an owner.
 - The data layer has no reference to ASP.NET Core.
 
 ## Request flow
@@ -105,6 +108,9 @@ argument rules are shared by both implementations (`TodoRepositoryRules`). A con
 task that read before this one wrote gets `TodoUpdateResult.VersionConflict`
 (the API turns that into `409 Conflict`) instead of silently discarding the
 change with a stale, last-write-wins overwrite (see issue `0VP-T4-F13`).
+A task whose stored version is `int.MaxValue` gets `TodoUpdateResult.VersionExhausted`
+(also `409`): incrementing it would overflow to a negative version that the file
+reader rejects as corrupted on the next start.
 
 ## Several instances
 
