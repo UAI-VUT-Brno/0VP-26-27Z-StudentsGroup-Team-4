@@ -133,7 +133,9 @@ makes the **JSON file the single source of truth**:
 - when the shared file is corrupted, the application does not start; if it becomes corrupted while running,
   task endpoints answer `503 Service Unavailable` (event `4009 StorageCorrupted`) and the file is **never overwritten
   or copied**. `GET /health` then reports `Unhealthy` (`503`), so Docker marks the replicas unhealthy too.
-  Repair or remove the file and the next request works again;
+  Repair or remove the file and the next request works again. A merely busy lock is different: `GET /health` waits
+  at most 3 s for it (below the 4 s timeout of the container probe) and then reports `Degraded` (`200`), so a
+  temporary wait never marks a replica unhealthy;
 - when JSON persistence is enabled, `GET /health` verifies write accessibility in the persistence directory and,
   in the shared mode, that the shared file can be read and contains valid tasks (a missing file is fine; an empty one is corrupted).
 

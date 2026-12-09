@@ -92,6 +92,9 @@ file is repaired. The in-memory snapshot is written only on a graceful shutdown.
 is enabled, `/health` (`JsonPersistenceDirectoryHealthCheck`) verifies directory write permissions; in
 `SharedJsonFile` mode `SharedStorageFileHealthCheck` also reads the shared file under the file lock and
 reports `Unhealthy` when it is corrupted, so the health state matches the `503` answers of the API.
+When the file lock is merely busy, the check waits at most 3 s (below the 4 s timeout of the container
+probe) and reports `Degraded`, which keeps `/health` at `200`: a temporary wait is not a reason to restart
+or drop a replica.
 Cross-process lock-contention codes match Windows, Linux, and macOS `.NET` behavior, whereas NFS/SMB
 shares may surface distinct errno codes and are unsupported for shared file locking.
 Configuration, seeding, and startup behavior are described in the [README](../README.md#data-storage).

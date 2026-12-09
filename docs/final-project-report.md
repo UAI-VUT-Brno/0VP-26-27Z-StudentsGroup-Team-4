@@ -59,7 +59,7 @@ Controllers depend only on `ITodoRepository` and DTO contracts, keeping storage 
 - `POST /api/todos/{id:guid}/complete` — idempotent completion transition (if already completed, returns current state unchanged; if open, reads current `version` and passes it to `UpdateAsync`, returning `409 Conflict` on concurrent edits).
 - `DELETE /api/todos/{id:guid}` — deletes a task (`204 No Content` / `404 Not Found`).
 - `GET /api/info` — returns `InstanceInfoDto` (`machineName`, `environment`, `version`, `utcNow`, monotonic `uptime`, `todoCount`, `instanceId`, `urls`, `port`, and `storage` descriptor).
-- `GET /health` — runs `JsonPersistenceDirectoryHealthCheck` and, in shared mode, `SharedStorageFileHealthCheck` (a corrupted shared file is `Unhealthy`); `200 Healthy` or `503 ServiceUnavailable` without leaking host filesystem paths.
+- `GET /health` — runs `JsonPersistenceDirectoryHealthCheck` and, in shared mode, `SharedStorageFileHealthCheck` (a corrupted shared file is `Unhealthy`; a merely busy file lock is `Degraded` after at most 3 s); `200 Healthy` / `200 Degraded` or `503 ServiceUnavailable` without leaking host filesystem paths.
 - `POST /mcp` — optional read-only MCP endpoint (`list_todos`, `get_todo`), enabled only when `Mcp:Enabled=true`.
 - `/swagger` & `/openapi/v1.json` — OpenAPI 3 specification and Swagger UI (enabled in `Development` or via `Swagger:Enabled=true`).
 

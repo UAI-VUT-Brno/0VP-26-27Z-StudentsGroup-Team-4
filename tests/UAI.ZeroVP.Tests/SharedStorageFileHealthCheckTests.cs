@@ -81,8 +81,54 @@ public sealed class SharedStorageFileHealthCheckTests : IDisposable
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
     }
 
-    private SharedJsonFileTodoRepository CreateSharedRepository() =>
-        new(new JsonPersistenceOptions { Enabled = true, Shared = true, FilePath = DataFile });
+    [Fact]
+    public async Task CheckHealthAsync_WhenTheLockTimesOut_ReturnsDegradedWithoutPath()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(DataFile)!);
+        using var repository = CreateSharedRepository(lockTimeoutMilliseconds: 100);
+        using var held = HoldLock();
+        var check = new SharedStorageFileHealthCheck(repository);
+
+        var result = await check.CheckHealthAsync(new HealthCheckContext());
+
+        Assert.Equal(HealthStatus.Degraded, result.Status);
+        Assert.IsType<TodoStorageLockTimeoutException>(result.Exception);
+        Assert.DoesNotContain(_temp.FullPath, result.Description, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task CheckHealthAsync_WhenTheLockStaysBusy_ReturnsDegradedAfterTheMaxWaitInsteadOfTheLockTimeout()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(DataFile)!);
+        using var repository = CreateSharedRepository(lockTimeoutMilliseconds: 60_000);
+        using var held = HoldLock();
+        var check = new SharedStorageFileHealthCheck(repository, TimeSpan.FromMilliseconds(100));
+        var startedAt = Environment.TickCount64;
+
+        var result = await check.CheckHealthAsync(new HealthCheckContext());
+
+        Assert.Equal(HealthStatus.Degraded, result.Status);
+        Assert.IsAssignableFrom<OperationCanceledException>(result.Exception);
+        Assert.DoesNotContain(_temp.FullPath, result.Description, StringComparison.OrdinalIgnoreCase);
+        Assert.True(Environment.TickCount64 - startedAt < 5_000, "The check must not wait for the 60 s lock timeout.");
+    }
+
+    [Fact]
+    public void DefaultMaxWait_StaysBelowTheContainerProbeTimeout() =>
+        Assert.True(SharedStorageFileHealthCheck.DefaultMaxWait < TimeSpan.FromSeconds(4));
+
+    private SharedJsonFileTodoRepository CreateSharedRepository(int lockTimeoutMilliseconds = 10_000) =>
+        new(new JsonPersistenceOptions
+        {
+            Enabled = true,
+            Shared = true,
+            FilePath = DataFile,
+            LockTimeoutMilliseconds = lockTimeoutMilliseconds
+        });
+
+    // Another instance holding the lock file (FileShare.None) for as long as the stream is open.
+    private FileStream HoldLock() =>
+        new(DataFile + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
 
     private void WriteDataFile(string content)
     {
