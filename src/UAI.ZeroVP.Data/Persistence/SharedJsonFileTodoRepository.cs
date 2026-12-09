@@ -262,7 +262,7 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
     /// corrupted while the application runs is reported as unhealthy.
     /// </summary>
     /// <exception cref="TodoStorageCorruptedException">The file exists but its content cannot be used.</exception>
-    /// <exception cref="TimeoutException">Another instance held the file lock longer than <see cref="JsonPersistenceOptions.LockTimeoutMilliseconds"/>.</exception>
+    /// <exception cref="TodoStorageLockTimeoutException">Another instance held the file lock longer than <see cref="JsonPersistenceOptions.LockTimeoutMilliseconds"/>.</exception>
     public Task VerifyFileAsync(CancellationToken cancellationToken = default) =>
         // ExecuteAsync reads and validates the file; the operation itself has no result (true is a
         // placeholder) and changes nothing (false), so the file is not rewritten.
@@ -335,9 +335,7 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
             {
                 if (_timeProvider.GetElapsedTime(startedAt) >= timeout)
                 {
-                    throw new TimeoutException(
-                        $"Timed out after {_options.LockTimeoutMilliseconds} ms waiting for exclusive access to '{_lockPath}'.",
-                        exception);
+                    throw new TodoStorageLockTimeoutException(_lockPath, _options.LockTimeoutMilliseconds, exception);
                 }
             }
 

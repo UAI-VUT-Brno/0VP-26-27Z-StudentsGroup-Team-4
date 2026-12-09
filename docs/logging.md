@@ -127,6 +127,7 @@ and `Failure` otherwise. Other entries derive `Failure` when an exception is att
 | 4007 | `StorageSaveFailed` | Error | The final save failed; changes since startup are lost. | - (`exception` attached) |
 | 4008 | `StorageSaveTimedOut` | Warning | The final save did not finish within the shutdown timeout. | `TimeoutSeconds` |
 | 4009 | `StorageCorrupted` | Error | Shared mode: the file became corrupted while running; the REST request got `503` or the MCP tool returned an error. | `Message` (`exception` attached) |
+| 4010 | `StorageLockTimedOut` | Warning | Shared mode: another instance held the file lock longer than `LockTimeoutMilliseconds`; the REST request got `503` with `Retry-After: 1` or the MCP tool returned an error. Retrying can succeed. | `Message` (`exception` attached) |
 
 `TraceId` matches ASP.NET Core `HttpContext.TraceIdentifier`, and `Route` records the route template
 (`api/todos/{id:guid}`) so entries aggregate cleanly per endpoint.

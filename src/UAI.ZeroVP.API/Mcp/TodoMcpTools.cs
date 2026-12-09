@@ -22,8 +22,9 @@ namespace UAI.ZeroVP.API.Mcp;
 /// enums as strings), so a client sees identical tasks regardless of the protocol it uses.
 /// </para>
 /// <para>
-/// In the shared mode a corrupted storage file makes a tool fail with a short error message (no file
-/// path), the same way the REST API answers <c>503</c>; the details go to the log (event 4009).
+/// In the shared mode a corrupted storage file (event 4009) or a lock held too long by another instance
+/// (event 4010) makes a tool fail with a short error message (no file path), the same way the REST API
+/// answers <c>503</c>; the details go to the log.
 /// </para>
 /// <para>
 /// There is no authentication or authorization. The tools are meant for local development and
@@ -101,7 +102,8 @@ public sealed class TodoMcpTools
     }
 
     /// <summary>
-    /// Runs a repository read and turns <see cref="TodoStorageCorruptedException"/> into an MCP tool error
+    /// Runs a repository read and turns <see cref="TodoStorageCorruptedException"/> and
+    /// <see cref="TodoStorageLockTimeoutException"/> into an MCP tool error
     /// without the file path, logged like <c>TodoStorageExceptionFilter</c> does for the REST API.
     /// </summary>
     private async Task<T> ReadStorageAsync<T>(Func<Task<T>> read)
@@ -116,6 +118,12 @@ public sealed class TodoMcpTools
 
             throw new McpException(
                 "Task storage is corrupted, so tasks cannot be read until an administrator repairs or removes the storage file. See the application log for details.");
+        }
+        catch (TodoStorageLockTimeoutException exception)
+        {
+            _logger.LogWarning(PersistenceLogEvents.StorageLockTimedOut, exception, "{Message}", exception.Message);
+
+            throw new McpException("Task storage is locked by another instance for too long. Retry the call later.");
         }
     }
 

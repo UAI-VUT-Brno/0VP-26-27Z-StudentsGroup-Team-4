@@ -32,7 +32,9 @@ store and the REST API is unchanged.
 - Tasks have the same JSON shape as in the REST API (`TodoItemDto`: camelCase names, `priority` as a string).
 - In the shared mode a storage file that became corrupted while the app runs makes both tools fail with the
   tool error "Task storage is corrupted ..." (no file path), the MCP counterpart of the REST `503`. The details
-  are logged as event `4009 StorageCorrupted`.
+  are logged as event `4009 StorageCorrupted`. When another instance holds the file lock longer than
+  `LockTimeoutMilliseconds`, the tools fail with "Task storage is locked by another instance ..." (event
+  `4010 StorageLockTimedOut`); retrying the call can succeed.
 
 Example result of `get_todo`:
 

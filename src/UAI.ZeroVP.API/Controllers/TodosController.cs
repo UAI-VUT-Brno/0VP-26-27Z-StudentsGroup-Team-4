@@ -40,7 +40,7 @@ public sealed class TodosController : ControllerBase
     /// </param>
     /// <param name="cancellationToken">Token that cancels the operation.</param>
     /// <response code="200">Tasks ordered by priority and creation time.</response>
-    /// <response code="400">The <c>isCompleted</c> parameter is neither <c>true</c> nor <c>false</c>.</response>
+    /// <response code="400">The <c>isCompleted</c> parameter is neither <c>true</c> nor <c>false</c>, or <c>userId</c> was sent more than once.</response>
     [HttpGet]
     [ProducesResponseType(typeof(IReadOnlyList<TodoItemDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
@@ -59,7 +59,7 @@ public sealed class TodosController : ControllerBase
     /// <param name="userId">Owner filter with the same meaning as in <see cref="GetAll"/>.</param>
     /// <param name="cancellationToken">Token that cancels the operation.</param>
     /// <response code="200">Incomplete overdue tasks ordered by due date and priority.</response>
-    /// <response code="400">The <c>asOfUtc</c> parameter is missing an offset or is not a valid date and time.</response>
+    /// <response code="400">The <c>asOfUtc</c> parameter is missing an offset or is not a valid date and time, or <c>userId</c> was sent more than once.</response>
     [HttpGet("overdue")]
     [ProducesResponseType(typeof(IReadOnlyList<TodoItemDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]

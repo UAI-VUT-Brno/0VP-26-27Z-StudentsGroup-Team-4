@@ -15,6 +15,9 @@ public sealed record StorageInfoDto
     /// <summary>Whether the storage is shared across multiple concurrent instances.</summary>
     public required bool Shared { get; init; }
 
-    /// <summary>Full path to the data file; <c>null</c> for in-memory-only storage.</summary>
+    /// <summary>
+    /// Full path to the data file; <c>null</c> for in-memory-only storage, and also when the server hides it
+    /// (setting <c>Info:ExposeStorageLocation</c>, off by default outside the Development environment).
+    /// </summary>
     public string? Location { get; init; }
 }

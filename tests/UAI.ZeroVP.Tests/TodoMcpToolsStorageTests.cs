@@ -52,6 +52,25 @@ public sealed class TodoMcpToolsStorageTests : IDisposable
         AssertCorruptedStorageError(exception);
     }
 
+    [Fact]
+    public async Task ListTodos_WhenTheLockIsHeldTooLong_FailsWithRetryMessageWithoutPathAndLogsIt()
+    {
+        var lockedFile = Path.Combine(_temp.FullPath, "locked", "todos.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(lockedFile)!);
+        using var repository = new SharedJsonFileTodoRepository(
+            new JsonPersistenceOptions { Enabled = true, Shared = true, FilePath = lockedFile, LockTimeoutMilliseconds = 100 });
+        using var held = new FileStream(lockedFile + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        var tools = new TodoMcpTools(repository, _logger);
+
+        var exception = await Assert.ThrowsAsync<McpException>(() => tools.ListTodosAsync());
+
+        Assert.StartsWith("Task storage is locked", exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(_temp.FullPath, exception.Message, StringComparison.OrdinalIgnoreCase);
+        var entry = Assert.Single(_logger.Logs);
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.IsType<TodoStorageLockTimeoutException>(entry.Exception);
+    }
+
     private void AssertCorruptedStorageError(McpException exception)
     {
         Assert.StartsWith("Task storage is corrupted", exception.Message, StringComparison.Ordinal);

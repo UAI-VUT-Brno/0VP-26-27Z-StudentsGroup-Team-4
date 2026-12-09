@@ -42,4 +42,10 @@ public static class PersistenceLogEvents
     /// A corrupted file found on startup stops the application instead (logged as <c>ApplicationFailed</c>, 1004).
     /// </summary>
     public static readonly EventId StorageCorrupted = new(4009, nameof(StorageCorrupted));
+
+    /// <summary>
+    /// A request failed because another instance held the shared storage file lock longer than the lock
+    /// timeout (the REST API answered 503 or an MCP tool returned an error). Retrying can succeed.
+    /// </summary>
+    public static readonly EventId StorageLockTimedOut = new(4010, nameof(StorageLockTimedOut));
 }

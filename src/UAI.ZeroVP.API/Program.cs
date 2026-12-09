@@ -25,7 +25,16 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.AddApplicationLogging();
 
 // --- Services -------------------------------------------------------------
-builder.Services.AddControllers(options => options.Filters.Add<TodoStorageExceptionFilter>())
+builder.Services.AddControllers(options =>
+    {
+        options.Filters.Add<TodoStorageExceptionFilter>();
+
+        // Without this, MVC treats every non-nullable [FromBody] parameter as [Required]. When one field of
+        // the body cannot be converted (e.g. dueAtUtc without an offset), the body becomes null and the
+        // client would get an extra, misleading "The request field is required." next to the real error.
+        // An empty or missing body is still rejected by the body binder itself.
+        options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true;
+    })
     .AddJsonOptions(options =>
     {
         options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
@@ -146,51 +155,71 @@ builder.Services.AddOpenApi(options =>
     });
 });
 
-var app = builder.Build();
-
-var swaggerEnabled = app.Configuration.GetValue("Swagger:Enabled", app.Environment.IsDevelopment());
-
-app.UseExceptionHandler();
-app.UseRequestLogging();
-app.UseStatusCodePages();
-
-if (swaggerEnabled)
-{
-    app.MapOpenApi();
-    app.UseSwaggerUI(options =>
-    {
-        options.SwaggerEndpoint("/openapi/v1.json", "UAI.ZeroVP - ToDo API v1");
-        options.RoutePrefix = "swagger";
-        options.DocumentTitle = "UAI.ZeroVP - ToDo API";
-    });
-}
-
-app.MapHealthChecks("/health");
-app.MapControllers();
-app.MapTodoMcpServer();
-
-app.MapGet("/", () => Results.Redirect(swaggerEnabled ? "/swagger" : "/api/todos"))
-   .ExcludeFromDescription();
-
-// Resolve the instance identity now: it records the start time used for the uptime in GET /api/info,
-// so the uptime counts from here and not from the first request that needs the identity.
-_ = app.Services.GetRequiredService<IInstanceIdentity>();
-var lifecycle = app.Services.GetRequiredService<IApplicationLifecycleLogger>();
-lifecycle.LogStarting();
-
+WebApplication? app = null;
+IApplicationLifecycleLogger? lifecycle = null;
 var exitCode = 0;
 
+// Everything from Build() on is inside the try block: an invalid FileLogging section fails while the
+// logger provider is created (in Build() or at the first logger, e.g. app.Logger below), long before
+// StartAsync. HostAbortedException is how WebApplicationFactory and the EF tools stop the entry point
+// after the host is built, so it must pass through.
 try
 {
+    app = builder.Build();
+
+    var swaggerEnabled = app.Configuration.GetValue("Swagger:Enabled", app.Environment.IsDevelopment());
+
+    app.UseExceptionHandler();
+    app.UseRequestLogging();
+    app.UseStatusCodePages();
+
+    if (swaggerEnabled)
+    {
+        app.MapOpenApi();
+        app.UseSwaggerUI(options =>
+        {
+            options.SwaggerEndpoint("/openapi/v1.json", "UAI.ZeroVP - ToDo API v1");
+            options.RoutePrefix = "swagger";
+            options.DocumentTitle = "UAI.ZeroVP - ToDo API";
+        });
+    }
+
+    app.MapHealthChecks("/health");
+    app.MapControllers();
+    app.MapTodoMcpServer();
+
+    app.MapGet("/", () => Results.Redirect(swaggerEnabled ? "/swagger" : "/api/todos"))
+       .ExcludeFromDescription();
+
+    // Make sure the instance identity exists before the server starts. It records the start time used
+    // for the uptime in GET /api/info; with file logging on it was already created together with the
+    // logger provider (it names the log file), otherwise it is created here.
+    _ = app.Services.GetRequiredService<IInstanceIdentity>();
+    lifecycle = app.Services.GetRequiredService<IApplicationLifecycleLogger>();
+    lifecycle.LogStarting();
+
     await app.StartAsync();
     await app.WaitForShutdownAsync();
 }
-catch (Exception exception)
+catch (Exception exception) when (exception is not HostAbortedException)
 {
-    lifecycle.LogFailed(exception);
+    if (lifecycle is not null)
+    {
+        lifecycle.LogFailed(exception);
+    }
+    else
+    {
+        // Logging itself could not be set up (typically invalid FileLogging options), so stderr is the
+        // only place left to report the failure.
+        await Console.Error.WriteLineAsync($"Application failed to start: {exception}");
+    }
+
     exitCode = 1;
 }
 
-await app.DisposeAsync();
+if (app is not null)
+{
+    await app.DisposeAsync();
+}
 
 return exitCode;

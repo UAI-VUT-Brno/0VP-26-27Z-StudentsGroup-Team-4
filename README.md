@@ -123,8 +123,10 @@ makes the **JSON file the single source of truth**:
   semaphore), reads the latest file content, applies any change, and writes to a temporary file that **atomically
   replaces** `todos.json` (`FileOptions.WriteThrough` when flushing durability is required);
 - concurrent writes across instances are **serialized**: no update is lost and transient lock contention retries
-  with short backoff up to `LockTimeoutMilliseconds` before failing with `TimeoutException`. Permanent path/permission
-  errors (e.g., `UnauthorizedAccessException` or `DirectoryNotFoundException`) fail immediately without waiting;
+  with short backoff up to `LockTimeoutMilliseconds` (must be greater than zero; only checked in the shared mode)
+  before failing. The request then gets `503 Service Unavailable` with `Retry-After: 1` (event `4010 StorageLockTimedOut`).
+  Permanent path/permission errors (e.g., `UnauthorizedAccessException` or `DirectoryNotFoundException`) fail
+  immediately without waiting;
 - nothing extra is flushed at shutdown because every mutation is already persisted;
 - when multiple instances start simultaneously without an existing file, only the first seeds sample tasks;
 - when the shared file is corrupted, the application does not start; if it becomes corrupted while running,
@@ -154,7 +156,10 @@ multi-host deployments should use a real database.
 ```
 
 `type` is `InMemory`, `JsonFile` (single instance), or `SharedJsonFile`. Instances with the same `location` and
-`shared: true` observe the same data.
+`shared: true` observe the same data. The endpoint has no authentication, so the absolute `location` is shown only
+when `Info:ExposeStorageLocation` is `true` (`Info__ExposeStorageLocation=true`); it defaults to `true` in the
+Development environment (`dotnet run`, `run-instances`, `docker-compose.yml`) and to `false` elsewhere, where
+`location` is `null`.
 
 ### Startup behavior and seeding
 
@@ -378,7 +383,7 @@ ASPNETCORE_ENVIRONMENT=Production Swagger__Enabled=true dotnet UAI.ZeroVP.API.dl
 Swagger UI.
 
 A task can carry an optional `userId` (any string up to 200 characters, e.g., username or email) as a future
-authentication placeholder. Filtering with `?userId=` is case-insensitive; an empty `?userId=` returns only tasks without an owner.
+authentication placeholder. Filtering with `?userId=` is case-insensitive; an empty `?userId=` returns only tasks without an owner. Sending `userId` more than once returns `400`.
 `PUT` performs a full replacement: omitted or empty `userId` clears assignment (`null`), and omitted or `null`
 `dueAtUtc` clears the due date (provided `dueAtUtc` and `firstDueAtUtc` in `POST /api/todos/repeat` require
 an explicit `Z` or `±HH:MM` offset and normalize to UTC). `POST /api/todos` accepts the same optional `dueAtUtc`.

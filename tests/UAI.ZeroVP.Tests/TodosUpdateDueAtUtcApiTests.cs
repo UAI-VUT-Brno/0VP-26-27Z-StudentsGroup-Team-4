@@ -76,8 +76,11 @@ public sealed class TodosUpdateDueAtUtcApiTests : IClassFixture<WebApplicationFa
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        var errorKeys = problem.RootElement.GetProperty("errors").EnumerateObject().Select(property => property.Name);
+        var errorKeys = problem.RootElement.GetProperty("errors").EnumerateObject().Select(property => property.Name).ToList();
         Assert.Contains(errorKeys, key => key.Contains("dueAtUtc", StringComparison.OrdinalIgnoreCase));
+
+        // Only the field that failed is reported, not an extra "The request field is required."
+        Assert.Single(errorKeys);
     }
 
     [Fact]
@@ -97,8 +100,9 @@ public sealed class TodosUpdateDueAtUtcApiTests : IClassFixture<WebApplicationFa
         using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal(400, problem.RootElement.GetProperty("status").GetInt32());
         Assert.True(problem.RootElement.TryGetProperty("errors", out var errors));
-        var errorKeys = errors.EnumerateObject().Select(property => property.Name);
+        var errorKeys = errors.EnumerateObject().Select(property => property.Name).ToList();
         Assert.Contains(errorKeys, key => key.Contains("dueAtUtc", StringComparison.OrdinalIgnoreCase));
+        Assert.Single(errorKeys);
     }
 
     [Fact]

@@ -27,8 +27,10 @@ namespace UAI.ZeroVP.Tests
         // The default value of 2500 matches the original requirement. It can be overridden with
         // the PERFORMANCE_CONCURRENT_USERS environment variable if a specific runner cannot
         // meet the 500 ms limit even after parallelizing data preparation.
+        // A value that is not a positive number is ignored: zero users would leave no results to measure.
         private static readonly int ConcurrentUsers =
             int.TryParse(Environment.GetEnvironmentVariable("PERFORMANCE_CONCURRENT_USERS"), out var concurrentUsersFromEnv)
+                && concurrentUsersFromEnv > 0
                 ? concurrentUsersFromEnv
                 : 2500;
 

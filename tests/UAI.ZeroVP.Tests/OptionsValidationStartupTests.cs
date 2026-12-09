@@ -15,8 +15,6 @@ namespace UAI.ZeroVP.Tests;
 public sealed class OptionsValidationStartupTests
 {
     [Theory]
-    [InlineData("JsonPersistence:LockTimeoutMilliseconds", "0")]
-    [InlineData("JsonPersistence:LockTimeoutMilliseconds", "-1")]
     [InlineData("FileLogging:QueueCapacity", "0")]
     [InlineData("FileLogging:QueueCapacity", "-1")]
     [InlineData("FileLogging:RetainedFileCount", "-1")]
@@ -31,12 +29,43 @@ public sealed class OptionsValidationStartupTests
     [Theory]
     [InlineData("FileLogging:RetainedFileCount", "0")]
     [InlineData("FileLogging:QueueCapacity", "1")]
-    [InlineData("JsonPersistence:LockTimeoutMilliseconds", "1")]
     public async Task ValidBoundaryNumericOption_StartsSuccessfully(string key, string value)
     {
         await using var app = BuildApp(new Dictionary<string, string?>
         {
             [key] = value
+        });
+        await app.StartAsync();
+        await app.StopAsync();
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("-1")]
+    public async Task SharedMode_InvalidLockTimeout_ThrowsOptionsValidationExceptionAtStartup(string value)
+    {
+        await AssertStartupValidationFailsAsync(SharedModeSettings(value));
+    }
+
+    [Fact]
+    public async Task SharedMode_LockTimeoutOfOne_StartsSuccessfully()
+    {
+        await using var app = BuildApp(SharedModeSettings("1"));
+        await app.StartAsync();
+        await app.StopAsync();
+    }
+
+    [Theory]
+    [InlineData("true")]
+    [InlineData("false")]
+    public async Task SnapshotOrDisabledMode_IgnoresTheLockTimeout(string persistenceEnabled)
+    {
+        // Only the shared mode takes the file lock, so an unused setting must not stop the application.
+        await using var app = BuildApp(new Dictionary<string, string?>
+        {
+            ["JsonPersistence:Enabled"] = persistenceEnabled,
+            ["JsonPersistence:Shared"] = "false",
+            ["JsonPersistence:LockTimeoutMilliseconds"] = "0"
         });
         await app.StartAsync();
         await app.StopAsync();
@@ -101,6 +130,14 @@ public sealed class OptionsValidationStartupTests
 
         response.EnsureSuccessStatusCode();
     }
+
+    // BuildApp registers no hosted service and nothing resolves the repository, so the file is never touched.
+    private static Dictionary<string, string?> SharedModeSettings(string lockTimeoutMilliseconds) => new()
+    {
+        ["JsonPersistence:Enabled"] = "true",
+        ["JsonPersistence:Shared"] = "true",
+        ["JsonPersistence:LockTimeoutMilliseconds"] = lockTimeoutMilliseconds
+    };
 
     private static Task AssertStartupValidationFailsAsync(
         Dictionary<string, string?> settings,

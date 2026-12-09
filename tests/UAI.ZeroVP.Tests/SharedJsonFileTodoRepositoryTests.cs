@@ -468,7 +468,9 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
         using var held = new FileStream(FilePath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         var repository = Create(lockTimeoutMilliseconds: 150);
 
-        await Assert.ThrowsAsync<TimeoutException>(() => repository.CountAsync());
+        var exception = await Assert.ThrowsAsync<TodoStorageLockTimeoutException>(() => repository.CountAsync());
+        Assert.Equal(FilePath + ".lock", exception.LockPath);
+        Assert.IsAssignableFrom<TimeoutException>(exception);
     }
 
     [Fact]

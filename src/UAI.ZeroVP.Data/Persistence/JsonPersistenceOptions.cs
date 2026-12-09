@@ -25,8 +25,10 @@ public sealed class JsonPersistenceOptions : IValidatableObject
     /// </summary>
     public bool Shared { get; set; }
 
-    /// <summary>Maximum time (ms) in shared mode to wait for a file lock held by another instance.</summary>
-    [Range(1, int.MaxValue, ErrorMessage = "Lock timeout must be greater than zero.")]
+    /// <summary>
+    /// Maximum time (ms) in shared mode to wait for a file lock held by another instance. Must be greater
+    /// than zero when <see cref="Shared"/> is on; the snapshot mode never takes the lock and ignores it.
+    /// </summary>
     public int LockTimeoutMilliseconds { get; set; } = 10_000;
 
     /// <inheritdoc />
@@ -37,6 +39,13 @@ public sealed class JsonPersistenceOptions : IValidatableObject
             yield return new ValidationResult(
                 "A persistence file path is required when JSON persistence is enabled.",
                 [nameof(FilePath)]);
+        }
+
+        if (Enabled && Shared && LockTimeoutMilliseconds < 1)
+        {
+            yield return new ValidationResult(
+                "Lock timeout must be greater than zero.",
+                [nameof(LockTimeoutMilliseconds)]);
         }
     }
 }

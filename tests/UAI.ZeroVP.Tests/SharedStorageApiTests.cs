@@ -34,7 +34,12 @@ public sealed class SharedStorageApiTests : IDisposable
         }
     }
 
-    private HttpClient StartInstance(string id, bool seed = false, bool shared = true, string? snapshotFile = null)
+    private HttpClient StartInstance(
+        string id,
+        bool seed = false,
+        bool shared = true,
+        string? snapshotFile = null,
+        int? lockTimeoutMilliseconds = null)
     {
         var settings = new Dictionary<string, string?>
         {
@@ -48,6 +53,11 @@ public sealed class SharedStorageApiTests : IDisposable
             settings["JsonPersistence:Enabled"] = "true";
             settings["JsonPersistence:Shared"] = "true";
             settings["JsonPersistence:FilePath"] = DataFile;
+
+            if (lockTimeoutMilliseconds is { } timeout)
+            {
+                settings["JsonPersistence:LockTimeoutMilliseconds"] = timeout.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
         }
         else if (snapshotFile is not null)
         {
@@ -227,6 +237,29 @@ public sealed class SharedStorageApiTests : IDisposable
         Assert.Equal("Task storage is corrupted", problem.GetProperty("title").GetString());
         Assert.DoesNotContain(DataFile, problem.GetProperty("detail").GetString());
         Assert.Equal(corrupted, await File.ReadAllTextAsync(DataFile));
+    }
+
+    [Fact]
+    public async Task SharedFileLockedTooLong_AtRuntime_Returns503WithRetryAfter()
+    {
+        var client = StartInstance("api-1", lockTimeoutMilliseconds: 150);
+        await CreateTaskAsync(client, "Before the lock");
+
+        // Another "instance" holds the lock file and never lets go.
+        using (new FileStream(DataFile + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+        {
+            using var list = await client.GetAsync("/api/todos");
+
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, list.StatusCode);
+            Assert.Equal(TimeSpan.FromSeconds(1), list.Headers.RetryAfter?.Delta);
+            var problem = await list.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("Task storage is busy", problem.GetProperty("title").GetString());
+            Assert.DoesNotContain(DataFile, problem.GetProperty("detail").GetString());
+        }
+
+        // Once the lock is released, the same request succeeds again.
+        using var afterRelease = await client.GetAsync("/api/todos");
+        Assert.Equal(HttpStatusCode.OK, afterRelease.StatusCode);
     }
 
     [Fact]
