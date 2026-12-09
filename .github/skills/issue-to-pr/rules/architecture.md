@@ -104,7 +104,9 @@ Whenever an issue asks for protection against lost updates, use this pattern.
    expected one, and only on a match applies the change and sets the stored
    version to `expected + 1`.
 3. **Contract.** The update method takes the expected version and reports one of
-   three outcomes, not a bare `bool`:
+   three outcomes, not a bare `bool`. On success it also returns a copy of the task
+   exactly as stored (with the new version), so the caller never computes the stored
+   state (for example `expected + 1`) itself:
 
    ```csharp
    /// <summary>Outcome of an optimistic-concurrency update.</summary>
@@ -122,13 +124,21 @@ Whenever an issue asks for protection against lost updates, use this pattern.
    ```
 
    ```csharp
-   Task<TodoUpdateResult> UpdateAsync(TodoItem item, int expectedVersion, CancellationToken cancellationToken = default);
+   /// <summary>What happened, and on success a copy of the stored task.</summary>
+   public readonly record struct TodoUpdateOutcome(TodoUpdateResult Result, TodoItem? Item);
+
+   Task<TodoUpdateOutcome> UpdateAsync(TodoItem item, int expectedVersion, CancellationToken cancellationToken = default);
    ```
 
+   The rules both repositories share (new task = version 1, an update keeps
+   `CreatedAtUtc` and sets the next version, `expectedVersion` below 1 is an
+   `ArgumentOutOfRangeException`) live in `TodoRepositoryRules`; reuse it instead of
+   repeating them.
+
 4. **Atomic compare-and-swap.** The version check and the write happen in one
-   atomic step: `ConcurrentDictionary.TryUpdate(key, newValue, comparisonValue)` or a
-   lock in `InMemoryTodoRepository`; inside the existing file lock in the shared
-   JSON repository. A read followed by a separate write is a race and is not allowed.
+   atomic step: under the `Lock` that guards the `Dictionary` in
+   `InMemoryTodoRepository`; inside the existing file lock in the shared JSON
+   repository. A read followed by a separate write is a race and is not allowed.
 5. **Persistence.** `Version` is part of the persisted JSON. A stored record that has
    no `Version` (data written before this feature) is read as version `1`.
 6. **Conflict is never silent.** A mismatch returns `VersionConflict`; the API
