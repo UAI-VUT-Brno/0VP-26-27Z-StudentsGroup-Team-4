@@ -78,7 +78,13 @@ public sealed record CreateWeeklyTodoItemsRequest : IValidatableObject
     /// Cross-field rule: the last occurrence must still be a representable date.
     /// Without it, a first due date close to the end of the supported range would make the
     /// date calculation throw and the client would get 500 instead of 400.
-    /// Runs only when the property-level checks above have passed.
+    /// <para>
+    /// ASP.NET Core calls this method only after the property-level checks above have passed, but it can
+    /// also be called directly (for example by <c>Validator.TryValidateObject</c> without
+    /// <c>validateAllProperties</c>). The repeat count is therefore checked again here, so an out-of-range
+    /// value is ignored instead of overflowing the date calculation; the range error itself comes from
+    /// <c>[Range]</c>.
+    /// </para>
     /// </summary>
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {

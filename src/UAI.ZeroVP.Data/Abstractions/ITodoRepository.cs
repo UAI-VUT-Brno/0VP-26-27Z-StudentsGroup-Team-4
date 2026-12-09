@@ -5,21 +5,31 @@ namespace UAI.ZeroVP.Data.Abstractions;
 /// <summary>
 /// Task repository contract.
 /// </summary>
+/// <remarks>
+/// Every method returns copies, never the stored instances. Callers rely on this: the API reads a task,
+/// changes the returned object and passes it to <see cref="UpdateAsync"/>, which must still compare the
+/// version against the unchanged stored record. An implementation that returned stored instances would
+/// let such a change bypass the version check.
+/// </remarks>
 public interface ITodoRepository
 {
     /// <summary>
     /// Returns tasks, optionally filtered by completion state and owner. <paramref name="userId"/>
     /// <c>null</c> means "every owner"; an empty string means "tasks without an owner".
+    /// Returns copies; changing them does not change the stored tasks.
     /// </summary>
     Task<IReadOnlyList<TodoItem>> GetAllAsync(bool? isCompleted = null, string? userId = null, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Returns open tasks whose due date is before the specified time, optionally filtered by owner
-    /// (same meaning of <paramref name="userId"/> as in <see cref="GetAllAsync"/>).
+    /// (same meaning of <paramref name="userId"/> as in <see cref="GetAllAsync"/>). Returns copies.
     /// </summary>
     Task<IReadOnlyList<TodoItem>> GetOverdueAsync(DateTimeOffset asOfUtc, string? userId = null, CancellationToken cancellationToken = default);
 
-    /// <summary>Returns a task by its identifier, or <c>null</c> if it does not exist.</summary>
+    /// <summary>
+    /// Returns a copy of the task with the given identifier, or <c>null</c> if it does not exist.
+    /// The caller may change the copy and pass it to <see cref="UpdateAsync"/>.
+    /// </summary>
     Task<TodoItem?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>

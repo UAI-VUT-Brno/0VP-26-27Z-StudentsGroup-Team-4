@@ -264,6 +264,8 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
     /// <exception cref="TodoStorageCorruptedException">The file exists but its content cannot be used.</exception>
     /// <exception cref="TimeoutException">Another instance held the file lock longer than <see cref="JsonPersistenceOptions.LockTimeoutMilliseconds"/>.</exception>
     public Task VerifyFileAsync(CancellationToken cancellationToken = default) =>
+        // ExecuteAsync reads and validates the file; the operation itself has no result (true is a
+        // placeholder) and changes nothing (false), so the file is not rewritten.
         ExecuteAsync((_, _) => (true, false), cancellationToken);
 
     /// <summary>No-op: shared mode persists every change immediately.</summary>
@@ -344,6 +346,9 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
         }
     }
 
+    // True only when another process holds the lock file, which is worth retrying. The exact type check is
+    // deliberate: subclasses such as FileNotFoundException, DirectoryNotFoundException or PathTooLongException
+    // are permanent errors and must fail at once instead of waiting for the lock timeout.
     private static bool IsLockContention(IOException exception)
     {
         if (exception.GetType() != typeof(IOException))
