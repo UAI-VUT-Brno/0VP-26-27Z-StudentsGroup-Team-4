@@ -138,7 +138,8 @@ public sealed class TodosOverdueApiTests : IClassFixture<WebApplicationFactory<P
     [InlineData("2026-11-18T10:00:00+02:00%0A")]
     public async Task GetOverdue_AsOfUtcWithTrailingNewline_ReturnsValidationProblemDetails(string rawAsOfUtc)
     {
-        // The value is sent pre-encoded: "$" in the validation regex would accept a trailing "\n", "\z" must not.
+        // The value is sent pre-encoded, so the binder receives a real trailing "\n"; the exact-format
+        // parse (DateTimeOffset.TryParseExact in AsOfUtcModelBinder) must reject it.
         using var response = await _client.GetAsync($"{Url}?asOfUtc={rawAsOfUtc}");
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);

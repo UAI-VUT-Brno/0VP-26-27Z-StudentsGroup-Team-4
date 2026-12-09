@@ -1,4 +1,5 @@
 ﻿using System.Globalization;
+using System.Net.Mime;
 using Microsoft.AspNetCore.Mvc;
 using UAI.ZeroVP.API.Logging;
 using UAI.ZeroVP.API.Mapping;
@@ -16,8 +17,7 @@ namespace UAI.ZeroVP.API.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/todos")]
-[Produces("application/json")]
-[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
+[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError, MediaTypeNames.Application.ProblemJson)]
 public sealed class TodosController : ControllerBase
 {
     private readonly ITodoRepository _repository;
@@ -42,8 +42,8 @@ public sealed class TodosController : ControllerBase
     /// <response code="200">Tasks ordered by priority and creation time.</response>
     /// <response code="400">The <c>isCompleted</c> parameter is neither <c>true</c> nor <c>false</c>, or <c>userId</c> was sent more than once.</response>
     [HttpGet]
-    [ProducesResponseType(typeof(IReadOnlyList<TodoItemDto>), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(IReadOnlyList<TodoItemDto>), StatusCodes.Status200OK, MediaTypeNames.Application.Json)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest, MediaTypeNames.Application.ProblemJson)]
     public async Task<ActionResult<IReadOnlyList<TodoItemDto>>> GetAll(
         [FromQuery] bool? isCompleted,
         [ModelBinder(BinderType = typeof(UserIdQueryModelBinder))] string? userId,
@@ -61,8 +61,8 @@ public sealed class TodosController : ControllerBase
     /// <response code="200">Incomplete overdue tasks ordered by due date and priority.</response>
     /// <response code="400">The <c>asOfUtc</c> parameter is missing an offset or is not a valid date and time, or <c>userId</c> was sent more than once.</response>
     [HttpGet("overdue")]
-    [ProducesResponseType(typeof(IReadOnlyList<TodoItemDto>), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(IReadOnlyList<TodoItemDto>), StatusCodes.Status200OK, MediaTypeNames.Application.Json)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest, MediaTypeNames.Application.ProblemJson)]
     public async Task<ActionResult<IReadOnlyList<TodoItemDto>>> GetOverdue(
         [ModelBinder(BinderType = typeof(AsOfUtcModelBinder))] DateTimeOffset? asOfUtc,
         [ModelBinder(BinderType = typeof(UserIdQueryModelBinder))] string? userId,
@@ -81,8 +81,8 @@ public sealed class TodosController : ControllerBase
     /// <response code="200">The matching task.</response>
     /// <response code="404">No task with the given identifier exists.</response>
     [HttpGet("{id:guid}", Name = nameof(GetById))]
-    [ProducesResponseType(typeof(TodoItemDto), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(TodoItemDto), StatusCodes.Status200OK, MediaTypeNames.Application.Json)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, MediaTypeNames.Application.ProblemJson)]
     public async Task<ActionResult<TodoItemDto>> GetById(Guid id, CancellationToken cancellationToken)
     {
         var item = await _repository.GetByIdAsync(id, cancellationToken);
@@ -100,9 +100,9 @@ public sealed class TodosController : ControllerBase
     /// repository's duplicate check always maps to a defined response.
     /// </response>
     [HttpPost]
-    [ProducesResponseType(typeof(TodoItemDto), StatusCodes.Status201Created)]
-    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(TodoItemDto), StatusCodes.Status201Created, MediaTypeNames.Application.Json)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest, MediaTypeNames.Application.ProblemJson)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict, MediaTypeNames.Application.ProblemJson)]
     public async Task<ActionResult<TodoItemDto>> Create(
         [FromBody] CreateTodoItemRequest request,
         CancellationToken cancellationToken)
@@ -145,9 +145,9 @@ public sealed class TodosController : ControllerBase
     /// </response>
     /// <response code="409">A randomly generated identifier in the batch is already taken (practically impossible).</response>
     [HttpPost("repeat")]
-    [ProducesResponseType(typeof(IReadOnlyList<TodoItemDto>), StatusCodes.Status201Created)]
-    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(IReadOnlyList<TodoItemDto>), StatusCodes.Status201Created, MediaTypeNames.Application.Json)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest, MediaTypeNames.Application.ProblemJson)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict, MediaTypeNames.Application.ProblemJson)]
     public async Task<ActionResult<IReadOnlyList<TodoItemDto>>> CreateWeekly(
         [FromBody] CreateWeeklyTodoItemsRequest request,
         CancellationToken cancellationToken)
@@ -191,10 +191,10 @@ public sealed class TodosController : ControllerBase
     /// <response code="404">No task with the given identifier exists.</response>
     /// <response code="409">The stored version differs from the request version; another caller updated the task.</response>
     [HttpPut("{id:guid}")]
-    [ProducesResponseType(typeof(TodoItemDto), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(TodoItemDto), StatusCodes.Status200OK, MediaTypeNames.Application.Json)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest, MediaTypeNames.Application.ProblemJson)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, MediaTypeNames.Application.ProblemJson)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict, MediaTypeNames.Application.ProblemJson)]
     public async Task<ActionResult<TodoItemDto>> Update(
         Guid id,
         [FromBody] UpdateTodoItemRequest request,
@@ -230,9 +230,9 @@ public sealed class TodosController : ControllerBase
     /// <response code="404">No task with the given identifier exists.</response>
     /// <response code="409">Another caller modified the open task in the meantime.</response>
     [HttpPost("{id:guid}/complete")]
-    [ProducesResponseType(typeof(TodoItemDto), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(TodoItemDto), StatusCodes.Status200OK, MediaTypeNames.Application.Json)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, MediaTypeNames.Application.ProblemJson)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict, MediaTypeNames.Application.ProblemJson)]
     public async Task<ActionResult<TodoItemDto>> Complete(Guid id, CancellationToken cancellationToken)
     {
         var entity = await _repository.GetByIdAsync(id, cancellationToken);
@@ -261,7 +261,7 @@ public sealed class TodosController : ControllerBase
     /// <response code="404">No task with the given identifier exists.</response>
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, MediaTypeNames.Application.ProblemJson)]
     public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
     {
         if (!await _repository.DeleteAsync(id, cancellationToken))

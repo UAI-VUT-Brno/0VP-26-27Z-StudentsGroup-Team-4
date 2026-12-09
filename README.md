@@ -124,7 +124,7 @@ makes the **JSON file the single source of truth**:
   replaces** `todos.json` (`FileOptions.WriteThrough` when flushing durability is required);
 - concurrent writes across instances are **serialized**: no update is lost and transient lock contention retries
   with short backoff up to `LockTimeoutMilliseconds` (must be greater than zero; only checked in the shared mode)
-  before failing. The request then gets `503 Service Unavailable` with `Retry-After: 1` (event `4010 StorageLockTimedOut`).
+  before failing. The limit covers the whole wait, including the queue of requests inside one instance. The request then gets `503 Service Unavailable` with `Retry-After: 1` (event `4010 StorageLockTimedOut`).
   Permanent path/permission errors (e.g., `UnauthorizedAccessException` or `DirectoryNotFoundException`) fail
   immediately without waiting;
 - nothing extra is flushed at shutdown because every mutation is already persisted;

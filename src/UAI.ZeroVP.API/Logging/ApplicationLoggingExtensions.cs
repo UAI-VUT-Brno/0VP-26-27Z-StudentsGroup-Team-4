@@ -47,7 +47,12 @@ public static class ApplicationLoggingExtensions
 
             var instance = serviceProvider.GetRequiredService<IInstanceIdentity>();
 
-            return new JsonFileLoggerProvider(options, contentRoot, instanceId: instance.Id);
+            // The application's single clock (Program.cs): log timestamps and daily file names follow it.
+            return new JsonFileLoggerProvider(
+                options,
+                contentRoot,
+                serviceProvider.GetRequiredService<TimeProvider>(),
+                instance.Id);
         });
 
         return builder;

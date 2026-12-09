@@ -44,7 +44,7 @@ public static class PersistenceLogEvents
     public static readonly EventId StorageCorrupted = new(4009, nameof(StorageCorrupted));
 
     /// <summary>
-    /// A request failed because another instance held the shared storage file lock longer than the lock
+    /// A request failed because the shared storage file lock (another instance, or the queue in this one) stayed busy longer than the lock
     /// timeout (the REST API answered 503 or an MCP tool returned an error). Retrying can succeed.
     /// </summary>
     public static readonly EventId StorageLockTimedOut = new(4010, nameof(StorageLockTimedOut));

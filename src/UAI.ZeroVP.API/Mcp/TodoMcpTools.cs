@@ -123,7 +123,7 @@ public sealed class TodoMcpTools
         {
             _logger.LogWarning(PersistenceLogEvents.StorageLockTimedOut, exception, "{Message}", exception.Message);
 
-            throw new McpException("Task storage is locked by another instance for too long. Retry the call later.");
+            throw new McpException("Task storage is locked by another request or instance for too long. Retry the call later.");
         }
     }
 

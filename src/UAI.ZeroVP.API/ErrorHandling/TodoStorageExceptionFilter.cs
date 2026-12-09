@@ -13,7 +13,7 @@ namespace UAI.ZeroVP.API.ErrorHandling;
 /// <list type="bullet">
 /// <item><see cref="TodoStorageCorruptedException"/>: another process damaged the file (the snapshot
 /// mode refuses to start instead);</item>
-/// <item><see cref="TodoStorageLockTimeoutException"/>: another instance held the file lock longer than the
+/// <item><see cref="TodoStorageLockTimeoutException"/>: the file lock (or the queue of requests in this instance) was busy longer than the
 /// lock timeout. The storage is busy, not broken, so the response carries a <c>Retry-After</c> header.</item>
 /// </list>
 /// The response does not reveal the file path; the log entry has all details.
@@ -51,7 +51,7 @@ public sealed class TodoStorageExceptionFilter : IExceptionFilter
                 SetServiceUnavailable(
                     context,
                     title: "Task storage is busy",
-                    detail: "The task storage is locked by another instance for too long. Retry the request later.");
+                    detail: "The task storage is locked by another request or instance for too long. Retry the request later.");
                 context.HttpContext.Response.Headers.RetryAfter = LockTimeoutRetryAfterSeconds.ToString(CultureInfo.InvariantCulture);
                 break;
         }

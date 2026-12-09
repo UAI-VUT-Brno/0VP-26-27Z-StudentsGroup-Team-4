@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Hosting.Server;
+﻿using System.Net.Mime;
+using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Mvc;
 using UAI.ZeroVP.API.Instances;
 using UAI.ZeroVP.Data.Abstractions;
@@ -19,8 +20,7 @@ namespace UAI.ZeroVP.API.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/info")]
-[Produces("application/json")]
-[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
+[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError, MediaTypeNames.Application.ProblemJson)]
 public sealed class InfoController : ControllerBase
 {
     /// <summary>
@@ -61,7 +61,7 @@ public sealed class InfoController : ControllerBase
     /// current time, uptime, task count and storage backend (its file path only when
     /// <see cref="ExposeStorageLocationSetting"/> allows it).</response>
     [HttpGet]
-    [ProducesResponseType(typeof(InstanceInfoDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(InstanceInfoDto), StatusCodes.Status200OK, MediaTypeNames.Application.Json)]
     public async Task<ActionResult<InstanceInfoDto>> Get(CancellationToken cancellationToken)
     {
         var urls = _instance.GetListeningUrls(_server);

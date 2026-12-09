@@ -1,8 +1,9 @@
 ﻿namespace UAI.ZeroVP.Data.Persistence;
 
 /// <summary>
-/// Thrown in the shared mode when another instance held the lock of the shared task file longer than
-/// <see cref="JsonPersistenceOptions.LockTimeoutMilliseconds"/>. The storage is busy, not broken: the
+/// Thrown in the shared mode when an operation could not get exclusive access to the shared task file
+/// within <see cref="JsonPersistenceOptions.LockTimeoutMilliseconds"/>: another instance held the file
+/// lock, or earlier requests of this instance were still queued in front of it. The storage is busy, not broken: the
 /// same request can succeed when retried, so the REST API answers <c>503 Service Unavailable</c>.
 /// Derives from <see cref="TimeoutException"/>, so callers that handle timeouts in general still catch it.
 /// </summary>

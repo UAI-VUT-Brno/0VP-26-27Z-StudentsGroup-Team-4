@@ -262,7 +262,7 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
     /// corrupted while the application runs is reported as unhealthy.
     /// </summary>
     /// <exception cref="TodoStorageCorruptedException">The file exists but its content cannot be used.</exception>
-    /// <exception cref="TodoStorageLockTimeoutException">Another instance held the file lock longer than <see cref="JsonPersistenceOptions.LockTimeoutMilliseconds"/>.</exception>
+    /// <exception cref="TodoStorageLockTimeoutException">The file lock (another instance, or the queue of requests in this one) stayed busy longer than <see cref="JsonPersistenceOptions.LockTimeoutMilliseconds"/>.</exception>
     public Task VerifyFileAsync(CancellationToken cancellationToken = default) =>
         // ExecuteAsync reads and validates the file; the operation itself has no result (true is a
         // placeholder) and changes nothing (false), so the file is not rewritten.
@@ -283,11 +283,20 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        // One deadline for both locks: waiting behind other requests of this process counts against
+        // LockTimeoutMilliseconds too, so a long in-process queue ends with a lock timeout (503)
+        // instead of an unbounded wait.
+        var timeout = TimeSpan.FromMilliseconds(_options.LockTimeoutMilliseconds);
+        var startedAt = _timeProvider.GetTimestamp();
+
+        if (!await _gate.WaitAsync(timeout, cancellationToken).ConfigureAwait(false))
+        {
+            throw new TodoStorageLockTimeoutException(_lockPath, _options.LockTimeoutMilliseconds);
+        }
 
         try
         {
-            using var fileLock = await AcquireFileLockAsync(cancellationToken).ConfigureAwait(false);
+            using var fileLock = await AcquireFileLockAsync(startedAt, timeout, cancellationToken).ConfigureAwait(false);
 
             // Throws TodoStorageCorruptedException before the operation runs, so a corrupted file is never overwritten.
             var content = await TodoFileReader.ReadAsync(_fileStorage, _filePath, cancellationToken).ConfigureAwait(false);
@@ -311,9 +320,10 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
 
     /// <summary>
     /// Acquires an exclusive lock via the <c>.lock</c> file (<see cref="FileShare.None"/>). When held by
-    /// another process, retries with exponential backoff up to <see cref="JsonPersistenceOptions.LockTimeoutMilliseconds"/>.
+    /// another process, retries with exponential backoff until <paramref name="timeout"/> has elapsed since
+    /// <paramref name="startedAt"/> (the start of the whole operation, including the in-process wait).
     /// </summary>
-    private async Task<FileStream> AcquireFileLockAsync(CancellationToken cancellationToken)
+    private async Task<FileStream> AcquireFileLockAsync(long startedAt, TimeSpan timeout, CancellationToken cancellationToken)
     {
         var directory = Path.GetDirectoryName(_filePath);
         if (!string.IsNullOrEmpty(directory))
@@ -321,8 +331,6 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
             Directory.CreateDirectory(directory);
         }
 
-        var timeout = TimeSpan.FromMilliseconds(_options.LockTimeoutMilliseconds);
-        var startedAt = _timeProvider.GetTimestamp();
         var delayMilliseconds = 2;
 
         while (true)

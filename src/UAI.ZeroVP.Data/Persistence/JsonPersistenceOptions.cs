@@ -13,7 +13,11 @@ public sealed class JsonPersistenceOptions : IValidatableObject
     /// <summary>Whether saving to disk and loading from disk is enabled.</summary>
     public bool Enabled { get; set; } = true;
 
-    /// <summary>Path to the JSON file where tasks are saved and loaded.</summary>
+    /// <summary>
+    /// Path to the JSON file where tasks are saved and loaded. The data layer resolves a relative path
+    /// against the current working directory; the API resolves it against the content root first
+    /// (in <c>Program.cs</c>), so every consumer of these options sees the same absolute path.
+    /// </summary>
     public string FilePath { get; set; } = "data/todos.json";
 
     /// <summary>
