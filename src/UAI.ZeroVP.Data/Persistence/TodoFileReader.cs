@@ -6,15 +6,16 @@ namespace UAI.ZeroVP.Data.Persistence;
 /// <summary>Result of reading the task storage file.</summary>
 /// <param name="Items">Valid tasks in file order.</param>
 /// <param name="SkippedNullEntries">Number of <c>null</c> entries in the JSON array that were skipped.</param>
-/// <param name="IsBlank">The file is empty or contains only whitespace, which means "no tasks".</param>
-internal sealed record TodoFileContent(IReadOnlyList<TodoItem> Items, int SkippedNullEntries, bool IsBlank);
+internal sealed record TodoFileContent(IReadOnlyList<TodoItem> Items, int SkippedNullEntries);
 
 /// <summary>
 /// Reads and validates the task storage file. Both repositories use it, so the snapshot mode and
 /// the shared mode accept exactly the same content:
 /// <list type="bullet">
 /// <item>a missing file means "no file yet" (<see cref="ReadAsync"/> returns <c>null</c>),</item>
-/// <item>an empty or whitespace-only file means "no tasks",</item>
+/// <item>an empty or whitespace-only file is corrupted: the application always writes at least <c>[]</c>
+/// (atomically, through a temporary file), so such a file was truncated or replaced from outside and
+/// may have held tasks,</item>
 /// <item><c>null</c> entries inside the array are skipped (no data is lost),</item>
 /// <item>anything else that is not a valid array of valid tasks throws <see cref="TodoStorageCorruptedException"/>.</item>
 /// </list>
@@ -44,7 +45,7 @@ internal static class TodoFileReader
     {
         if (string.IsNullOrWhiteSpace(json))
         {
-            return new TodoFileContent([], 0, IsBlank: true);
+            throw new TodoStorageCorruptedException(path, "it is empty (a file without tasks contains []).");
         }
 
         List<TodoItem?>? loaded;
@@ -84,7 +85,7 @@ internal static class TodoFileReader
             items.Add(item);
         }
 
-        return new TodoFileContent(items, skipped, IsBlank: false);
+        return new TodoFileContent(items, skipped);
     }
 
     // Missing required fields, a null title and unknown priority names are already rejected by the

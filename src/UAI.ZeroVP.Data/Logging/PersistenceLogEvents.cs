@@ -19,8 +19,7 @@ public static class PersistenceLogEvents
     /// <summary>The storage file does not exist yet; starting with sample data or with no tasks.</summary>
     public static readonly EventId StorageFileMissing = new(4002, nameof(StorageFileMissing));
 
-    /// <summary>The storage file is empty or contains only whitespace; starting with no tasks.</summary>
-    public static readonly EventId StorageFileEmpty = new(4003, nameof(StorageFileEmpty));
+    // 4003 (StorageFileEmpty) is retired: an empty storage file is now reported as corrupted.
 
     /// <summary>The storage file contains <c>null</c> entries that were skipped.</summary>
     public static readonly EventId StorageNullEntriesSkipped = new(4004, nameof(StorageNullEntriesSkipped));

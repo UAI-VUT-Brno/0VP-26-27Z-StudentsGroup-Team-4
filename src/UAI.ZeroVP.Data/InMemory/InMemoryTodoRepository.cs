@@ -288,15 +288,6 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
                 }
             }
 
-            if (content.IsBlank)
-            {
-                _logger.LogWarning(
-                    PersistenceLogEvents.StorageFileEmpty,
-                    "Persistent storage file '{FilePath}' is empty. Starting with no tasks.",
-                    path);
-                return;
-            }
-
             if (content.SkippedNullEntries > 0)
             {
                 _logger.LogWarning(
