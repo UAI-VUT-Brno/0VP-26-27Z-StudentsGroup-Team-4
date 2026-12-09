@@ -86,7 +86,9 @@ id or title, a version below 1, an unknown priority, a repeated id) throws
 application (`TodoPersistenceHostedService` also skips the shutdown save after a failed load); in
 `SharedJsonFile` mode at run time the API answers `503` (`TodoStorageExceptionFilter`) until the
 file is repaired. The in-memory snapshot is written only on a graceful shutdown. When JSON persistence
-is enabled, `/health` (`JsonPersistenceDirectoryHealthCheck`) verifies directory write permissions.
+is enabled, `/health` (`JsonPersistenceDirectoryHealthCheck`) verifies directory write permissions; in
+`SharedJsonFile` mode `SharedStorageFileHealthCheck` also reads the shared file under the file lock and
+reports `Unhealthy` when it is corrupted, so the health state matches the `503` answers of the API.
 Cross-process lock-contention codes match Windows, Linux, and macOS `.NET` behavior, whereas NFS/SMB
 shares may surface distinct errno codes and are unsupported for shared file locking.
 Configuration, seeding, and startup behavior are described in the [README](../README.md#data-storage).

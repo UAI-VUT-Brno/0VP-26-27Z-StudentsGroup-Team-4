@@ -52,7 +52,8 @@ builder.Services.AddTodoData(
 builder.Services.AddHostedService<TodoPersistenceHostedService>();
 
 builder.Services.AddHealthChecks()
-    .AddCheck<JsonPersistenceDirectoryHealthCheck>("json-persistence-directory");
+    .AddCheck<JsonPersistenceDirectoryHealthCheck>("json-persistence-directory")
+    .AddCheck<SharedStorageFileHealthCheck>("shared-storage-file");
 
 // Read-only MCP server (tools list_todos and get_todo). The endpoint is mapped below only when Mcp:Enabled=true.
 // Local development only: it has no authentication, see docs/mcp.md.

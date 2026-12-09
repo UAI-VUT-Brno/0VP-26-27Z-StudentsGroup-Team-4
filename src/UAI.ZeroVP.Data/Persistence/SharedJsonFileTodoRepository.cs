@@ -246,6 +246,16 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
             },
             cancellationToken);
 
+    /// <summary>
+    /// Reads and validates the shared file under the same locks as every other operation, without
+    /// changing it. A missing or empty file is valid. Used by the health check, so a file that becomes
+    /// corrupted while the application runs is reported as unhealthy.
+    /// </summary>
+    /// <exception cref="TodoStorageCorruptedException">The file exists but its content cannot be used.</exception>
+    /// <exception cref="TimeoutException">Another instance held the file lock longer than <see cref="JsonPersistenceOptions.LockTimeoutMilliseconds"/>.</exception>
+    public Task VerifyFileAsync(CancellationToken cancellationToken = default) =>
+        ExecuteAsync((_, _) => (true, false), cancellationToken);
+
     /// <summary>No-op: shared mode persists every change immediately.</summary>
     public Task SaveAsync(CancellationToken cancellationToken = default) =>
         cancellationToken.IsCancellationRequested

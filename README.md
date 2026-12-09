@@ -106,7 +106,8 @@ Startup behavior in default (non-shared) in-memory mode:
 The in-memory snapshot is written only when the application shuts down gracefully. A crash or `docker kill`
 loses changes made since the start; use the shared mode (`JsonPersistence__Shared=true`) when every change must be
 on disk immediately. In the shared mode a file that becomes corrupted while the app is running makes the task
-endpoints answer `503 Service Unavailable` until the file is repaired; the file is never overwritten.
+endpoints answer `503 Service Unavailable` and `GET /health` reports `Unhealthy` until the file is repaired;
+the file is never overwritten.
 
 A relative `JsonPersistence:FilePath` is resolved against the application's content root (the project folder
 with `dotnet run`, `/app` in the container), the same way as the log directory.
@@ -127,8 +128,10 @@ makes the **JSON file the single source of truth**:
 - when multiple instances start simultaneously without an existing file, only the first seeds sample tasks;
 - when the shared file is corrupted, the application does not start; if it becomes corrupted while running,
   task endpoints answer `503 Service Unavailable` (event `4009 StorageCorrupted`) and the file is **never overwritten
-  or copied**. Repair or remove the file and the next request works again;
-- when JSON persistence is enabled, `GET /health` verifies write accessibility in the persistence directory.
+  or copied**. `GET /health` then reports `Unhealthy` (`503`), so Docker marks the replicas unhealthy too.
+  Repair or remove the file and the next request works again;
+- when JSON persistence is enabled, `GET /health` verifies write accessibility in the persistence directory and,
+  in the shared mode, that the shared file can be read and contains valid tasks (a missing or empty file is fine).
 
 ```bash
 JsonPersistence__Enabled=true
@@ -193,7 +196,7 @@ No port is hardcoded in application code; URLs are controlled entirely by config
 | `POST` | `/api/todos/{id}/complete` | Mark task completed (idempotent if already completed; enforces optimistic concurrency on open tasks) |
 | `DELETE` | `/api/todos/{id}` | Delete task -> `204 No Content` |
 | `GET` | `/api/info` | Instance identity (`instanceId`, `urls`, `port`), active `storage`, machine name, environment, uptime, task count |
-| `GET` | `/health` | Health probe - verifies write capability in the persistence directory when JSON persistence is enabled; used by `docker-compose.yml` |
+| `GET` | `/health` | Health probe - verifies write capability in the persistence directory when JSON persistence is enabled and, in the shared mode, that the shared file is valid; used by `docker-compose.yml` |
 | `GET` | `/swagger` | Interactive Swagger UI |
 | `GET` | `/openapi/v1.json` | Machine-readable OpenAPI 3.1 document |
 

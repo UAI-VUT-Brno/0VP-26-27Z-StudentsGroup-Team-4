@@ -59,7 +59,7 @@ Controllers depend only on `ITodoRepository` and DTO contracts, keeping storage 
 - `POST /api/todos/{id:guid}/complete` — idempotent completion transition (if already completed, returns current state unchanged; if open, reads current `version` and passes it to `UpdateAsync`, returning `409 Conflict` on concurrent edits).
 - `DELETE /api/todos/{id:guid}` — deletes a task (`204 No Content` / `404 Not Found`).
 - `GET /api/info` — returns `InstanceInfoDto` (`machineName`, `environment`, `version`, `utcNow`, monotonic `uptime`, `todoCount`, `instanceId`, `urls`, `port`, and `storage` descriptor).
-- `GET /health` — runs `JsonPersistenceDirectoryHealthCheck` (`200 Healthy` or `503 ServiceUnavailable` without leaking host filesystem paths).
+- `GET /health` — runs `JsonPersistenceDirectoryHealthCheck` and, in shared mode, `SharedStorageFileHealthCheck` (a corrupted shared file is `Unhealthy`); `200 Healthy` or `503 ServiceUnavailable` without leaking host filesystem paths.
 - `POST /mcp` — optional read-only MCP endpoint (`list_todos`, `get_todo`), enabled only when `Mcp:Enabled=true`.
 - `/swagger` & `/openapi/v1.json` — OpenAPI 3 specification and Swagger UI (enabled in `Development` or via `Swagger:Enabled=true`).
 
@@ -100,7 +100,7 @@ Both modes persist through `IFileStorage` / `PhysicalFileStorage.WriteAllTextAsy
 |---|---|---|
 | Request & Query Binding | Direct `Request?.Query` parsing in controller (`asOfUtc`), optional `PUT` due-date gaps, missing `null` body guards | Dedicated `AsOfUtcModelBinder` (up to 9 fractional digits), `ExplicitOffsetDateTimeOffsetJsonConverter` (`Z`/`z`/offset), shared validation helpers, strict `null` guards |
 | Concurrency & Atomicity | Non-atomic batch seeding/inserts, LWW race in `Complete`, blocking `.Wait()` / sync I/O in async paths | `lock (_itemsLock)` atomic batches, optimistic `version` `409 Conflict` across `PUT` and `POST /complete`, true async `IFileStorage` with `FileOptions.WriteThrough` |
-| Shared Storage & Shutdown | Unbounded or host-token-aborted shutdown flush; risk of overwriting corrupted JSON if backup failed | Independent 5 s shutdown persistence timeout; skipped flush for `Shared` mode; fail-fast on a corrupted file (startup stops, `503` in shared mode, the file is never overwritten); `/health` dir probe |
+| Shared Storage & Shutdown | Unbounded or host-token-aborted shutdown flush; risk of overwriting corrupted JSON if backup failed | Independent 5 s shutdown persistence timeout; skipped flush for `Shared` mode; fail-fast on a corrupted file (startup stops, `503` in shared mode, the file is never overwritten); `/health` dir probe and shared file validation |
 | Observability & Security | Dropped log entries under retry not preserved; unauthenticated MCP exposure risk in Compose | Pending log entries retained until flush; CWE-117 `LogSanitizer`; explicit `Mcp__Enabled=false` in `docker-compose.yml`; non-root container UID `1654` with volume `chown -R` |
 | Tooling & Hygiene | Mixed Czech/English strings, `.editorconfig` drift, missing non-C# checks, agent permission/encoding bugs | 100% English `src/`, `tests/`, and `docs/`; `verify-text-format.ps1` in CI (the Docker build enforces the `.editorconfig` security analyzers); UTF-8 PowerShell agent guards; orphan-agent check in `sync-claude-skills.*` |
 

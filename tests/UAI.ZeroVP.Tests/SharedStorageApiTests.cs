@@ -230,6 +230,24 @@ public sealed class SharedStorageApiTests : IDisposable
     }
 
     [Fact]
+    public async Task CorruptedSharedFile_AtRuntime_MakesHealthEndpointUnhealthy()
+    {
+        var client = StartInstance("api-1");
+        await CreateTaskAsync(client, "Before corruption");
+
+        using var healthyResponse = await client.GetAsync("/health");
+        Assert.Equal(HttpStatusCode.OK, healthyResponse.StatusCode);
+
+        await File.WriteAllTextAsync(DataFile, "<<<not json>>>");
+
+        using var unhealthyResponse = await client.GetAsync("/health");
+        var body = await unhealthyResponse.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, unhealthyResponse.StatusCode);
+        Assert.Equal("Unhealthy", body);
+    }
+
+    [Fact]
     public void CorruptedFile_AtStartup_StopsTheApplication_AndLeavesTheFileUnchanged()
     {
         const string corrupted = "<<<not json>>>";
