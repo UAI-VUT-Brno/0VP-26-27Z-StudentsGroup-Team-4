@@ -374,6 +374,8 @@ public class TodoPersistenceUnitTests
     {
         { CorruptedContent, "not a valid array of tasks" },
         { "null", "JSON null" },
+        { "", "is empty" },
+        { "  \t\r\n ", "is empty" },
         { """[{ "Id": "6f1c1e8e-3c4b-4f43-9d8e-0d6f1d5f3a11", "CreatedAtUtc": "2026-01-01T00:00:00Z" }]""", "not a valid array of tasks" },
         { """[{ "Id": "6f1c1e8e-3c4b-4f43-9d8e-0d6f1d5f3a11", "Title": null, "CreatedAtUtc": "2026-01-01T00:00:00Z" }]""", "not a valid array of tasks" },
         { """[{ "Id": "00000000-0000-0000-0000-000000000000", "Title": "x", "CreatedAtUtc": "2026-01-01T00:00:00Z" }]""", "empty id" },
@@ -416,21 +418,6 @@ public class TodoPersistenceUnitTests
 
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => repository.LoadAsync());
         Assert.Equal(0, storage.WriteCount);
-    }
-
-    [Fact]
-    public async Task LoadAsync_EmptyFile_StartsWithNoTasks_EvenWithSeedingOn_AndWarns()
-    {
-        const string path = "data/todos.json";
-        var storage = new FakeFileStorage();
-        storage.Files[path] = "  \t\r\n ";
-        var logger = new TestLogger<InMemoryTodoRepository>();
-        var repository = CreateRepository(storage, path, logger, seed: true);
-
-        await repository.LoadAsync();
-
-        Assert.Equal(0, await repository.CountAsync());
-        Assert.Contains(logger.Logs, log => log.Level == LogLevel.Warning && log.Message.Contains("is empty"));
     }
 
     [Fact]

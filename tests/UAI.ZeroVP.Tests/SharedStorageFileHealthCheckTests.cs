@@ -36,12 +36,10 @@ public sealed class SharedStorageFileHealthCheckTests : IDisposable
         Assert.False(File.Exists(DataFile));
     }
 
-    [Theory]
-    [InlineData("")]
-    [InlineData("[]")]
-    public async Task CheckHealthAsync_WhenSharedFileIsEmpty_ReturnsHealthy(string content)
+    [Fact]
+    public async Task CheckHealthAsync_WhenSharedFileHasNoTasks_ReturnsHealthy()
     {
-        WriteDataFile(content);
+        WriteDataFile("[]");
         using var repository = CreateSharedRepository();
         var check = new SharedStorageFileHealthCheck(repository);
 
@@ -53,6 +51,7 @@ public sealed class SharedStorageFileHealthCheckTests : IDisposable
     [Theory]
     [InlineData("<<<not json>>>")]
     [InlineData("null")]
+    [InlineData("")]
     [InlineData("[{\"Id\":\"00000000-0000-0000-0000-000000000000\",\"Title\":\"x\",\"CreatedAtUtc\":\"2026-12-01T10:00:00Z\"}]")]
     public async Task CheckHealthAsync_WhenSharedFileIsCorrupted_ReturnsUnhealthyWithoutPathAndLeavesFileUnchanged(string content)
     {

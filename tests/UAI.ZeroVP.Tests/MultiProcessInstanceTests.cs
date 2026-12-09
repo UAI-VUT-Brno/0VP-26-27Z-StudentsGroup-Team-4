@@ -164,6 +164,33 @@ public sealed class MultiProcessInstanceTests : IAsyncLifetime
         Assert.Contains("Queue capacity must be greater than zero.", output);
         Assert.DoesNotContain("Unhandled exception", output);
     }
+
+    [Theory]
+    [InlineData(false, "<<<not json>>>")]
+    [InlineData(true, "<<<not json>>>")]
+    [InlineData(false, "")]
+    [InlineData(true, "  \r\n")]
+    public async Task CorruptedOrEmptyFile_AtStartup_ExitsWithCodeOne_AndLeavesTheFileUnchanged(bool shared, string content)
+    {
+        // Both storage modes read the file before the server listens, so a damaged file (including an
+        // empty one, which the application never writes) stops the process instead of starting empty.
+        Directory.CreateDirectory(Path.GetDirectoryName(DataFile)!);
+        await File.WriteAllTextAsync(DataFile, content);
+
+        var (exitCode, output) = await ApiProcess.RunUntilExitAsync(
+            $"proc-corrupted-{(shared ? "shared" : "snapshot")}",
+            DataFile,
+            LogDirectory,
+            new Dictionary<string, string> { ["JsonPersistence__Shared"] = shared ? "true" : "false" });
+
+        Assert.Equal(1, exitCode);
+        Assert.Contains("is corrupted", output);
+        Assert.DoesNotContain("Now listening on", output);
+        Assert.Equal(content, await File.ReadAllTextAsync(DataFile));
+        Assert.DoesNotContain(
+            Directory.GetFiles(Path.GetDirectoryName(DataFile)!),
+            file => Path.GetFileName(file).Contains("corrupt", StringComparison.OrdinalIgnoreCase));
+    }
 }
 
 /// <summary>One API process started on an OS-assigned port (<c>--urls http://127.0.0.1:0</c>).</summary>

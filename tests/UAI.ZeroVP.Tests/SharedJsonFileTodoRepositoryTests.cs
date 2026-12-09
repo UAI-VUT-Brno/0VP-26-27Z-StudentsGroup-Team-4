@@ -26,7 +26,6 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
 
     private SharedJsonFileTodoRepository Create(
         bool seed = false,
-        ILogger<SharedJsonFileTodoRepository>? logger = null,
         int lockTimeoutMilliseconds = 10_000,
         IFileStorage? fileStorage = null,
         TimeProvider? timeProvider = null) =>
@@ -40,8 +39,8 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
             },
             new InMemoryTodoOptions { SeedSampleData = seed },
             timeProvider ?? TimeProvider.System,
-            logger,
-            fileStorage);
+            logger: null,
+            fileStorage: fileStorage);
 
     private static TodoItem NewItem(
         string title,
@@ -239,27 +238,22 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
     [InlineData(false, " \t\r\n")]
     [InlineData(true, "")]
     [InlineData(true, " \r\n")]
-    public async Task BlankFile_IsNotReportedAsCorrupted(bool withBom, string content)
+    public async Task BlankFile_IsReportedAsCorrupted_AndLeftUnchanged(bool withBom, string content)
     {
+        // The application never writes a blank file (an empty list is "[]", written atomically), so a
+        // blank one was truncated or replaced from outside and may have held tasks: never treat it as
+        // "no tasks" and overwrite it.
         Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
         byte[] bom = withBom ? [0xEF, 0xBB, 0xBF] : [];
-        await File.WriteAllBytesAsync(FilePath, [.. bom, .. System.Text.Encoding.UTF8.GetBytes(content)]);
-        var storage = new RecordingFileStorage();
+        byte[] bytes = [.. bom, .. System.Text.Encoding.UTF8.GetBytes(content)];
+        await File.WriteAllBytesAsync(FilePath, bytes);
+        var repository = Create(seed: true, fileStorage: new RecordingFileStorage());
 
-        Assert.Equal(0, await Create(fileStorage: storage).CountAsync());
-    }
+        var exception = await Assert.ThrowsAsync<TodoStorageCorruptedException>(() => repository.LoadAsync());
+        await Assert.ThrowsAsync<TodoStorageCorruptedException>(() => repository.AddAsync(NewItem("lost")));
 
-    [Fact]
-    public async Task Load_WhenFileIsBlank_WarnsAndLeavesTheFileUnchanged()
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-        await File.WriteAllTextAsync(FilePath, "  ");
-        var logger = new ListLogger();
-
-        await Create(seed: true, logger: logger).LoadAsync();
-
-        Assert.Contains(logger.Entries, entry => entry.Level == LogLevel.Warning && entry.Message.Contains("is empty"));
-        Assert.Equal("  ", await File.ReadAllTextAsync(FilePath));
+        Assert.Contains("is empty", exception.Message);
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(FilePath));
     }
 
     [Theory]
@@ -355,15 +349,6 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
         await second.LoadAsync();
 
         Assert.Equal(1, await second.CountAsync());
-    }
-
-    [Fact]
-    public async Task EmptyFile_IsTreatedAsNoTasks()
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-        await File.WriteAllTextAsync(FilePath, "   ");
-
-        Assert.Equal(0, await Create().CountAsync());
     }
 
     [Fact]
@@ -647,40 +632,6 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
         var loaded = Assert.Single(await snapshot.GetAllAsync(TodoQuery.All));
         Assert.Equal(item.Id, loaded.Id);
         Assert.Equal("anna", loaded.UserId);
-    }
-
-    private sealed class ListLogger : ILogger<SharedJsonFileTodoRepository>
-    {
-        private readonly object _lock = new();
-        private readonly List<(LogLevel Level, string Message, Exception? Exception)> _entries = new();
-
-        public IReadOnlyList<(LogLevel Level, string Message, Exception? Exception)> Entries
-        {
-            get
-            {
-                lock (_lock)
-                {
-                    return _entries.ToList();
-                }
-            }
-        }
-
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(
-            LogLevel logLevel,
-            EventId eventId,
-            TState state,
-            Exception? exception,
-            Func<TState, Exception?, string> formatter)
-        {
-            lock (_lock)
-            {
-                _entries.Add((logLevel, formatter(state, exception), exception));
-            }
-        }
     }
 
     private sealed class RecordingFileStorage : IFileStorage
