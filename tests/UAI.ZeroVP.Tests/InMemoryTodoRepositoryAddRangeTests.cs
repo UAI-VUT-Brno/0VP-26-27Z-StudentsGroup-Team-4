@@ -1,6 +1,7 @@
 ﻿using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.Data.InMemory;
+using UAI.ZeroVP.Data.Querying;
 using UAI.ZeroVP.DTO;
 
 namespace UAI.ZeroVP.Tests;
@@ -183,7 +184,7 @@ public class InMemoryTodoRepositoryAddRangeTests
             var observedCounts = new List<int>();
             do
             {
-                observedCounts.Add((await repository.GetAllAsync()).Count);
+                observedCounts.Add((await repository.GetAllAsync(TodoQuery.All)).Count);
                 readerObservedInFlight.Set();
             }
             while (!writer.IsCompleted);
@@ -241,7 +242,7 @@ public class InMemoryTodoRepositoryAddRangeTests
             var observedCounts = new List<int>();
             do
             {
-                observedCounts.Add((await repository.GetAllAsync()).Count);
+                observedCounts.Add((await repository.GetAllAsync(TodoQuery.All)).Count);
                 readerObservedInFlight.Set();
             }
             while (!writer.IsCompleted);
@@ -270,7 +271,7 @@ public class InMemoryTodoRepositoryAddRangeTests
             CreateItem("Week 1", dueAfterWeeks: 1)
         });
 
-        var titles = (await repository.GetAllAsync()).Select(i => i.Title).ToArray();
+        var titles = (await repository.GetAllAsync(TodoQuery.All)).Select(i => i.Title).ToArray();
 
         Assert.Equal(new[] { "Week 0", "Week 1", "Week 2" }, titles);
     }

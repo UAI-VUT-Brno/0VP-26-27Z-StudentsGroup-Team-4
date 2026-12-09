@@ -2,6 +2,7 @@
 using Microsoft.Extensions.Logging;
 using UAI.ZeroVP.API.Controllers;
 using UAI.ZeroVP.Data.InMemory;
+using UAI.ZeroVP.Data.Querying;
 using UAI.ZeroVP.DTO;
 using UAI.ZeroVP.Tests.Helpers;
 
@@ -101,7 +102,7 @@ public class TodosControllerWeeklyTests
 
         await CreateController().Complete(created[1].Id, CancellationToken.None);
 
-        var all = await _repository.GetAllAsync();
+        var all = await _repository.GetAllAsync(TodoQuery.All);
         Assert.Equal(1, all.Count(t => t.IsCompleted));
         Assert.Equal(created[1].Id, all.Single(t => t.IsCompleted).Id);
     }
@@ -113,7 +114,7 @@ public class TodosControllerWeeklyTests
 
         await CreateController().Delete(created[0].Id, CancellationToken.None);
 
-        var remaining = await _repository.GetAllAsync();
+        var remaining = await _repository.GetAllAsync(TodoQuery.All);
         Assert.Equal(new[] { created[1].Id, created[2].Id }, remaining.Select(t => t.Id));
     }
 

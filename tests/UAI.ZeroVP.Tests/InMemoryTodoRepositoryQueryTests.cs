@@ -1,5 +1,6 @@
 ﻿using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.Data.InMemory;
+using UAI.ZeroVP.Data.Querying;
 using UAI.ZeroVP.DTO;
 
 namespace UAI.ZeroVP.Tests;
@@ -37,7 +38,7 @@ public class InMemoryTodoRepositoryQueryTests
         await repository.AddAsync(CreateItem("Normal", TodoPriority.Normal));
         await repository.AddAsync(CreateItem("High earlier", TodoPriority.High, hoursAfterStart: 1));
 
-        var titles = (await repository.GetAllAsync()).Select(i => i.Title).ToArray();
+        var titles = (await repository.GetAllAsync(TodoQuery.All)).Select(i => i.Title).ToArray();
 
         Assert.Equal(new[] { "High earlier", "High later", "Normal", "Low" }, titles);
     }
@@ -50,9 +51,9 @@ public class InMemoryTodoRepositoryQueryTests
         await repository.AddAsync(CreateItem("Open 1"));
         await repository.AddAsync(CreateItem("Open 2"));
 
-        var completed = await repository.GetAllAsync(isCompleted: true);
-        var open = await repository.GetAllAsync(isCompleted: false);
-        var all = await repository.GetAllAsync();
+        var completed = await repository.GetAllAsync(new TodoQuery(TodoCompletionStatus.Completed));
+        var open = await repository.GetAllAsync(new TodoQuery(TodoCompletionStatus.Incomplete));
+        var all = await repository.GetAllAsync(TodoQuery.All);
 
         Assert.Single(completed);
         Assert.Equal(2, open.Count);
@@ -73,7 +74,7 @@ public class InMemoryTodoRepositoryQueryTests
         await repository.AddAsync(CreateItem("No due date", userId: user));
         await repository.AddAsync(CreateItem("Other user", dueAtUtc: asOfUtc.AddDays(-1), userId: "petr"));
 
-        var result = await repository.GetOverdueAsync(asOfUtc, user);
+        var result = await repository.GetOverdueAsync(new OverdueTodoQuery(asOfUtc, user));
 
         Assert.Equal(new[] { "Earlier high", "Earlier low", "Later" }, result.Select(item => item.Title));
     }

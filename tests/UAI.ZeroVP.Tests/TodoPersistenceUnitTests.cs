@@ -7,6 +7,7 @@ using UAI.ZeroVP.API.HostedServices;
 using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.Data.InMemory;
 using UAI.ZeroVP.Data.Persistence;
+using UAI.ZeroVP.Data.Querying;
 using UAI.ZeroVP.DTO;
 using UAI.ZeroVP.Tests.Helpers;
 
@@ -136,7 +137,7 @@ public class TodoPersistenceUnitTests
             persistenceOptions);
 
         await repoLoad.LoadAsync();
-        var loaded = await repoLoad.GetAllAsync();
+        var loaded = await repoLoad.GetAllAsync(TodoQuery.All);
 
         Assert.Equal(2, loaded.Count);
 
@@ -200,7 +201,7 @@ public class TodoPersistenceUnitTests
         Assert.Equal(0, await repoExisting.CountAsync());
         await repoExisting.LoadAsync();
 
-        var loaded = await repoExisting.GetAllAsync();
+        var loaded = await repoExisting.GetAllAsync(TodoQuery.All);
         Assert.Single(loaded);
         Assert.Equal(persistedId, loaded[0].Id);
         Assert.Equal("Persisted Task", loaded[0].Title);
@@ -237,7 +238,7 @@ public class TodoPersistenceUnitTests
 
         await repository.LoadAsync();
 
-        var tasks = await repository.GetAllAsync();
+        var tasks = await repository.GetAllAsync(TodoQuery.All);
         Assert.Single(tasks);
         Assert.Equal(expectedId, tasks[0].Id);
         Assert.Equal("Persisted Item", tasks[0].Title);
@@ -283,7 +284,7 @@ public class TodoPersistenceUnitTests
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => repository.LoadAsync(cancellationSource.Token));
 
-        var stored = Assert.Single(await repository.GetAllAsync());
+        var stored = Assert.Single(await repository.GetAllAsync(TodoQuery.All));
         Assert.Equal(existing.Id, stored.Id);
         await repository.SaveAsync();
         Assert.Equal(1, storage.WriteCount);
@@ -309,7 +310,7 @@ public class TodoPersistenceUnitTests
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => repository.LoadAsync(CancellationToken.None));
 
-        var stored = Assert.Single(await repository.GetAllAsync());
+        var stored = Assert.Single(await repository.GetAllAsync(TodoQuery.All));
         Assert.Equal(existing.Id, stored.Id);
         await repository.SaveAsync();
         Assert.Equal(1, storage.WriteCount);
@@ -348,7 +349,7 @@ public class TodoPersistenceUnitTests
 
         await repository.LoadAsync();
 
-        var task = Assert.Single(await repository.GetAllAsync());
+        var task = Assert.Single(await repository.GetAllAsync(TodoQuery.All));
         Assert.Equal(validId, task.Id);
         Assert.Contains(logger.Logs, log => log.Level == LogLevel.Warning && log.Message.Contains("2 empty (null) entries"));
         Assert.DoesNotContain(logger.Logs, log => log.Level == LogLevel.Error);

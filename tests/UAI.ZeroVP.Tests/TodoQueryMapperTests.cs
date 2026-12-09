@@ -16,11 +16,15 @@ public class TodoQueryMapperTests
         Assert.Equal(expected, query.Status);
     }
 
-    [Fact]
-    public void Create_PassesUserIdThrough()
+    [Theory]
+    [InlineData("anna")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void Create_PassesUserIdThroughUnchanged(string? userId)
     {
-        var query = TodoQueryMapper.Create(isCompleted: null, userId: "anna");
+        // "" must survive: it selects tasks without an owner, unlike null (every owner).
+        var query = TodoQueryMapper.Create(isCompleted: null, userId);
 
-        Assert.Equal("anna", query.UserId);
+        Assert.Equal(userId, query.UserId);
     }
 }

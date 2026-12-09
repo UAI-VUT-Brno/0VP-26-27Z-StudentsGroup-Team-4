@@ -5,6 +5,7 @@ using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.Data.InMemory;
 using UAI.ZeroVP.Data.Persistence;
+using UAI.ZeroVP.Data.Querying;
 using UAI.ZeroVP.DTO;
 using UAI.ZeroVP.Tests.Logging;
 
@@ -135,10 +136,10 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
         await repository.AddAsync(NewItem("anna done", "ANNA", isCompleted: true));
         await repository.AddAsync(NewItem("petr open", "petr"));
 
-        Assert.Equal(3, (await repository.GetAllAsync()).Count);
-        Assert.Equal(2, (await repository.GetAllAsync(userId: "anna")).Count);
-        Assert.Single(await repository.GetAllAsync(isCompleted: true, userId: "anna"));
-        Assert.Equal(2, (await repository.GetAllAsync(isCompleted: false)).Count);
+        Assert.Equal(3, (await repository.GetAllAsync(TodoQuery.All)).Count);
+        Assert.Equal(2, (await repository.GetAllAsync(new TodoQuery(UserId: "anna"))).Count);
+        Assert.Single(await repository.GetAllAsync(new TodoQuery(TodoCompletionStatus.Completed, "anna")));
+        Assert.Equal(2, (await repository.GetAllAsync(new TodoQuery(TodoCompletionStatus.Incomplete))).Count);
     }
 
     [Fact]
@@ -154,7 +155,7 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
         await repository.AddAsync(NewItem("no due date", "anna"));
         await repository.AddAsync(NewItem("other user", "petr", dueAtUtc: asOfUtc.AddDays(-1)));
 
-        var result = await repository.GetOverdueAsync(asOfUtc, "anna");
+        var result = await repository.GetOverdueAsync(new OverdueTodoQuery(asOfUtc, "anna"));
 
         Assert.Equal(new[] { "earlier high", "earlier low", "later" }, result.Select(item => item.Title));
     }
@@ -228,7 +229,7 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
         var json = await File.ReadAllBytesAsync(FilePath);
         await File.WriteAllBytesAsync(FilePath, [0xEF, 0xBB, 0xBF, .. json]);
 
-        var item = Assert.Single(await Create().GetAllAsync());
+        var item = Assert.Single(await Create().GetAllAsync(TodoQuery.All));
 
         Assert.Equal("with BOM", item.Title);
     }
@@ -272,7 +273,7 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
         var repository = Create(seed: true);
 
         await Assert.ThrowsAsync<TodoStorageCorruptedException>(() => repository.LoadAsync());
-        await Assert.ThrowsAsync<TodoStorageCorruptedException>(() => repository.GetAllAsync());
+        await Assert.ThrowsAsync<TodoStorageCorruptedException>(() => repository.GetAllAsync(TodoQuery.All));
         await Assert.ThrowsAsync<TodoStorageCorruptedException>(() => repository.AddAsync(NewItem("lost")));
 
         Assert.Equal(content, await File.ReadAllTextAsync(FilePath));
@@ -384,7 +385,7 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
             }
         })));
 
-        var all = await Create().GetAllAsync();
+        var all = await Create().GetAllAsync(TodoQuery.All);
 
         Assert.Equal(repositoryCount * writesPerRepository, all.Count);
         Assert.Equal(ids.Count, all.Select(item => item.Id).Distinct().Count());
@@ -643,7 +644,7 @@ public sealed class SharedJsonFileTodoRepositoryTests : IDisposable
             new JsonPersistenceOptions { Enabled = true, FilePath = FilePath });
         await snapshot.LoadAsync();
 
-        var loaded = Assert.Single(await snapshot.GetAllAsync());
+        var loaded = Assert.Single(await snapshot.GetAllAsync(TodoQuery.All));
         Assert.Equal(item.Id, loaded.Id);
         Assert.Equal("anna", loaded.UserId);
     }

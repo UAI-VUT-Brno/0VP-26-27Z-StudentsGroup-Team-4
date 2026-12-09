@@ -3,6 +3,7 @@ using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.Data.InMemory;
 using UAI.ZeroVP.Data.Persistence;
+using UAI.ZeroVP.Data.Querying;
 using UAI.ZeroVP.Tests.Logging;
 
 namespace UAI.ZeroVP.Tests;
@@ -116,6 +117,8 @@ public sealed class TodoRepositoryContractTests : IDisposable
         Assert.Throws<ArgumentException>(() => { _ = repository.AddRangeAsync([null!]); });
         Assert.Throws<ArgumentNullException>(() => { _ = repository.UpdateAsync(null!, expectedVersion: 1); });
         Assert.Throws<ArgumentOutOfRangeException>(() => { _ = repository.UpdateAsync(NewItem(), expectedVersion: 0); });
+        Assert.Throws<ArgumentNullException>(() => { _ = repository.GetAllAsync(null!); });
+        Assert.Throws<ArgumentNullException>(() => { _ = repository.GetOverdueAsync(null!); });
     }
 
     [Theory]
@@ -197,7 +200,7 @@ public sealed class TodoRepositoryContractTests : IDisposable
         var unowned = NewItem("unowned");
         await repository.AddRangeAsync([owned, unowned]);
 
-        var all = await repository.GetAllAsync(userId: "");
+        var all = await repository.GetAllAsync(new TodoQuery(UserId: ""));
 
         var single = Assert.Single(all);
         Assert.Equal(unowned.Id, single.Id);

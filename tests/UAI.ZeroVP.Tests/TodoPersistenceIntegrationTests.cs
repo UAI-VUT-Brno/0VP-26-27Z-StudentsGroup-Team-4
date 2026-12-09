@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.Data.InMemory;
 using UAI.ZeroVP.Data.Persistence;
+using UAI.ZeroVP.Data.Querying;
 using UAI.ZeroVP.DTO;
 using UAI.ZeroVP.Tests.Helpers;
 
@@ -87,7 +88,7 @@ public sealed class TodoPersistenceIntegrationTests : IDisposable
             NullLogger<InMemoryTodoRepository>.Instance);
 
         await repo2.LoadAsync();
-        var reloaded = await repo2.GetAllAsync();
+        var reloaded = await repo2.GetAllAsync(TodoQuery.All);
 
         Assert.Equal(2, reloaded.Count);
         Assert.Contains(reloaded, t => t.Id == task1.Id && t.Title == "Integration Task 1" && t.UserId == "integration-user");

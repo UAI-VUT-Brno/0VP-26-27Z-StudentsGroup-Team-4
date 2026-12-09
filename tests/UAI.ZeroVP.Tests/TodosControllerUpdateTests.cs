@@ -5,6 +5,7 @@ using UAI.ZeroVP.API.Controllers;
 using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.Data.InMemory;
+using UAI.ZeroVP.Data.Querying;
 using UAI.ZeroVP.DTO;
 using UAI.ZeroVP.Tests.Helpers;
 
@@ -335,11 +336,11 @@ public class TodosControllerUpdateTests
 
         public int UpdateCallCount { get; private set; }
 
-        public Task<IReadOnlyList<TodoItem>> GetAllAsync(bool? isCompleted = null, string? userId = null, CancellationToken cancellationToken = default) =>
-            _inner.GetAllAsync(isCompleted, userId, cancellationToken);
+        public Task<IReadOnlyList<TodoItem>> GetAllAsync(TodoQuery query, CancellationToken cancellationToken = default) =>
+            _inner.GetAllAsync(query, cancellationToken);
 
-        public Task<IReadOnlyList<TodoItem>> GetOverdueAsync(DateTimeOffset asOfUtc, string? userId = null, CancellationToken cancellationToken = default) =>
-            _inner.GetOverdueAsync(asOfUtc, userId, cancellationToken);
+        public Task<IReadOnlyList<TodoItem>> GetOverdueAsync(OverdueTodoQuery query, CancellationToken cancellationToken = default) =>
+            _inner.GetOverdueAsync(query, cancellationToken);
 
         public Task<TodoItem?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
             _inner.GetByIdAsync(id, cancellationToken);
@@ -407,11 +408,11 @@ public class TodosControllerUpdateTests
             return result;
         }
 
-        public Task<IReadOnlyList<TodoItem>> GetAllAsync(bool? isCompleted = null, string? userId = null, CancellationToken cancellationToken = default) =>
-            _inner.GetAllAsync(isCompleted, userId, cancellationToken);
+        public Task<IReadOnlyList<TodoItem>> GetAllAsync(TodoQuery query, CancellationToken cancellationToken = default) =>
+            _inner.GetAllAsync(query, cancellationToken);
 
-        public Task<IReadOnlyList<TodoItem>> GetOverdueAsync(DateTimeOffset asOfUtc, string? userId = null, CancellationToken cancellationToken = default) =>
-            _inner.GetOverdueAsync(asOfUtc, userId, cancellationToken);
+        public Task<IReadOnlyList<TodoItem>> GetOverdueAsync(OverdueTodoQuery query, CancellationToken cancellationToken = default) =>
+            _inner.GetOverdueAsync(query, cancellationToken);
 
         public Task<TodoItem> AddAsync(TodoItem item, CancellationToken cancellationToken = default) =>
             _inner.AddAsync(item, cancellationToken);
@@ -436,10 +437,10 @@ public class TodosControllerUpdateTests
 
         public VanishingRepository(TodoItem item) => _item = item;
 
-        public Task<IReadOnlyList<TodoItem>> GetAllAsync(bool? isCompleted = null, string? userId = null, CancellationToken cancellationToken = default) =>
+        public Task<IReadOnlyList<TodoItem>> GetAllAsync(TodoQuery query, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<TodoItem>>(new[] { _item });
 
-        public Task<IReadOnlyList<TodoItem>> GetOverdueAsync(DateTimeOffset asOfUtc, string? userId = null, CancellationToken cancellationToken = default) =>
+        public Task<IReadOnlyList<TodoItem>> GetOverdueAsync(OverdueTodoQuery query, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<TodoItem>>(Array.Empty<TodoItem>());
 
         public Task<TodoItem?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
@@ -469,11 +470,11 @@ public class TodosControllerUpdateTests
 
         public Guid? LastDuplicateId { get; private set; }
 
-        public Task<IReadOnlyList<TodoItem>> GetAllAsync(bool? isCompleted = null, string? userId = null, CancellationToken cancellationToken = default) =>
-            _inner.GetAllAsync(isCompleted, userId, cancellationToken);
+        public Task<IReadOnlyList<TodoItem>> GetAllAsync(TodoQuery query, CancellationToken cancellationToken = default) =>
+            _inner.GetAllAsync(query, cancellationToken);
 
-        public Task<IReadOnlyList<TodoItem>> GetOverdueAsync(DateTimeOffset asOfUtc, string? userId = null, CancellationToken cancellationToken = default) =>
-            _inner.GetOverdueAsync(asOfUtc, userId, cancellationToken);
+        public Task<IReadOnlyList<TodoItem>> GetOverdueAsync(OverdueTodoQuery query, CancellationToken cancellationToken = default) =>
+            _inner.GetOverdueAsync(query, cancellationToken);
 
         public Task<TodoItem?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
             _inner.GetByIdAsync(id, cancellationToken);
