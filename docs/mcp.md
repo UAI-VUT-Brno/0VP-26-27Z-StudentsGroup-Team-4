@@ -30,6 +30,9 @@ store and the REST API is unchanged.
   empty `?userId=` returns only tasks without an owner. MCP uses `UserIdFilter.FromOptionalArgument`, REST uses
   `UserIdQueryModelBinder` (both in `src/UAI.ZeroVP.API`).
 - Tasks have the same JSON shape as in the REST API (`TodoItemDto`: camelCase names, `priority` as a string).
+- In the shared mode a storage file that became corrupted while the app runs makes both tools fail with the
+  tool error "Task storage is corrupted ..." (no file path), the MCP counterpart of the REST `503`. The details
+  are logged as event `4009 StorageCorrupted`.
 
 Example result of `get_todo`:
 

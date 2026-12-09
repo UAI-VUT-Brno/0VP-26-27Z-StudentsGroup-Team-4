@@ -38,7 +38,7 @@ public static class PersistenceLogEvents
     public static readonly EventId StorageSaveTimedOut = new(4008, nameof(StorageSaveTimedOut));
 
     /// <summary>
-    /// A request failed because the shared storage file is corrupted (the API answered 503).
+    /// A request failed because the shared storage file is corrupted (the REST API answered 503 or an MCP tool returned an error).
     /// A corrupted file found on startup stops the application instead (logged as <c>ApplicationFailed</c>, 1004).
     /// </summary>
     public static readonly EventId StorageCorrupted = new(4009, nameof(StorageCorrupted));
