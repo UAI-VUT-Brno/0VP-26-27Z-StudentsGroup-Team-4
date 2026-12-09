@@ -68,7 +68,7 @@ public sealed class TodoMcpTools
         CancellationToken cancellationToken = default)
     {
         var items = await ReadStorageAsync(
-            () => _repository.GetAllAsync(isCompleted, UserIdFilter.FromOptionalArgument(userId), cancellationToken));
+            () => _repository.GetAllAsync(TodoQueryMapper.Create(isCompleted, UserIdFilter.FromOptionalArgument(userId)), cancellationToken));
 
         return JsonSerializer.Serialize(items.Select(item => item.ToDto()).ToList(), JsonOptions);
     }

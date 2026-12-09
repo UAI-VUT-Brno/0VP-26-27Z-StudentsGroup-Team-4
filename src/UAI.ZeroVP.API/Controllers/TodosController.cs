@@ -6,6 +6,7 @@ using UAI.ZeroVP.API.Mapping;
 using UAI.ZeroVP.API.ModelBinding;
 using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.Entities;
+using UAI.ZeroVP.Data.Querying;
 using UAI.ZeroVP.DTO;
 
 namespace UAI.ZeroVP.API.Controllers;
@@ -49,7 +50,7 @@ public sealed class TodosController : ControllerBase
         [ModelBinder(BinderType = typeof(UserIdQueryModelBinder))] string? userId,
         CancellationToken cancellationToken)
     {
-        var items = await _repository.GetAllAsync(isCompleted, userId, cancellationToken);
+        var items = await _repository.GetAllAsync(TodoQueryMapper.Create(isCompleted, userId), cancellationToken);
 
         return Ok(items.Select(item => item.ToDto()).ToList());
     }
@@ -70,7 +71,7 @@ public sealed class TodosController : ControllerBase
     {
         // The binder already converts the value to UTC.
         var referenceTime = asOfUtc ?? _timeProvider.GetUtcNow();
-        var items = await _repository.GetOverdueAsync(referenceTime, userId, cancellationToken);
+        var items = await _repository.GetOverdueAsync(new OverdueTodoQuery(referenceTime, userId), cancellationToken);
 
         return Ok(items.Select(item => item.ToDto()).ToList());
     }

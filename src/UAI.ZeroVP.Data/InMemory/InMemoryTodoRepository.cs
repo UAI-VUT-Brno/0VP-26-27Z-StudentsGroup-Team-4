@@ -79,8 +79,10 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<TodoItem>> GetAllAsync(bool? isCompleted = null, string? userId = null, CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<TodoItem>> GetAllAsync(TodoQuery query, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(query);
+
         if (cancellationToken.IsCancellationRequested)
         {
             return Task.FromCanceled<IReadOnlyList<TodoItem>>(cancellationToken);
@@ -88,13 +90,15 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
 
         lock (_itemsLock)
         {
-            return Task.FromResult(_items.Values.QueryAll(isCompleted, userId));
+            return Task.FromResult(_items.Values.QueryAll(query));
         }
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<TodoItem>> GetOverdueAsync(DateTimeOffset asOfUtc, string? userId = null, CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<TodoItem>> GetOverdueAsync(OverdueTodoQuery query, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(query);
+
         if (cancellationToken.IsCancellationRequested)
         {
             return Task.FromCanceled<IReadOnlyList<TodoItem>>(cancellationToken);
@@ -102,7 +106,7 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
 
         lock (_itemsLock)
         {
-            return Task.FromResult(_items.Values.QueryOverdue(asOfUtc, userId));
+            return Task.FromResult(_items.Values.QueryOverdue(query));
         }
     }
 

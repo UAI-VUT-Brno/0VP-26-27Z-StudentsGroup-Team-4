@@ -1,4 +1,5 @@
 ﻿using UAI.ZeroVP.Data.Entities;
+using UAI.ZeroVP.Data.Querying;
 
 namespace UAI.ZeroVP.Data.Abstractions;
 
@@ -14,17 +15,21 @@ namespace UAI.ZeroVP.Data.Abstractions;
 public interface ITodoRepository
 {
     /// <summary>
-    /// Returns tasks, optionally filtered by completion state and owner. <paramref name="userId"/>
+    /// Returns tasks matching <paramref name="query"/> (completion state and owner; see
+    /// <see cref="TodoQuery"/>, <see cref="TodoQuery.All"/> for no filter). <see cref="TodoQuery.UserId"/>
     /// <c>null</c> means "every owner"; an empty string means "tasks without an owner".
     /// Returns copies; changing them does not change the stored tasks.
     /// </summary>
-    Task<IReadOnlyList<TodoItem>> GetAllAsync(bool? isCompleted = null, string? userId = null, CancellationToken cancellationToken = default);
+    /// <exception cref="ArgumentNullException"><paramref name="query"/> is <c>null</c>.</exception>
+    Task<IReadOnlyList<TodoItem>> GetAllAsync(TodoQuery query, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Returns open tasks whose due date is before the specified time, optionally filtered by owner
-    /// (same meaning of <paramref name="userId"/> as in <see cref="GetAllAsync"/>). Returns copies.
+    /// Returns open tasks whose due date is before <see cref="OverdueTodoQuery.AsOfUtc"/>, optionally
+    /// filtered by owner (same meaning of <see cref="OverdueTodoQuery.UserId"/> as in <see cref="GetAllAsync"/>).
+    /// Returns copies.
     /// </summary>
-    Task<IReadOnlyList<TodoItem>> GetOverdueAsync(DateTimeOffset asOfUtc, string? userId = null, CancellationToken cancellationToken = default);
+    /// <exception cref="ArgumentNullException"><paramref name="query"/> is <c>null</c>.</exception>
+    Task<IReadOnlyList<TodoItem>> GetOverdueAsync(OverdueTodoQuery query, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Returns a copy of the task with the given identifier, or <c>null</c> if it does not exist.

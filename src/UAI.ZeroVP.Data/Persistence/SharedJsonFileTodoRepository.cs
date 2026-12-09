@@ -72,16 +72,24 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
     public string FilePath => _filePath;
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<TodoItem>> GetAllAsync(bool? isCompleted = null, string? userId = null, CancellationToken cancellationToken = default) =>
-        ExecuteAsync<IReadOnlyList<TodoItem>>(
-            (items, _) => (items.Values.QueryAll(isCompleted, userId), false),
+    public Task<IReadOnlyList<TodoItem>> GetAllAsync(TodoQuery query, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+
+        return ExecuteAsync<IReadOnlyList<TodoItem>>(
+            (items, _) => (items.Values.QueryAll(query), false),
             cancellationToken);
+    }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<TodoItem>> GetOverdueAsync(DateTimeOffset asOfUtc, string? userId = null, CancellationToken cancellationToken = default) =>
-        ExecuteAsync<IReadOnlyList<TodoItem>>(
-            (items, _) => (items.Values.QueryOverdue(asOfUtc, userId), false),
+    public Task<IReadOnlyList<TodoItem>> GetOverdueAsync(OverdueTodoQuery query, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+
+        return ExecuteAsync<IReadOnlyList<TodoItem>>(
+            (items, _) => (items.Values.QueryOverdue(query), false),
             cancellationToken);
+    }
 
     /// <inheritdoc />
     public Task<TodoItem?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
