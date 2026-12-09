@@ -261,7 +261,7 @@ public sealed class SharedJsonFileTodoRepository : ITodoRepository, IDisposable
 
     /// <summary>
     /// Reads and validates the shared file under the same locks as every other operation, without
-    /// changing it. A missing or empty file is valid. Used by the health check, so a file that becomes
+    /// changing it. A missing file is valid; an empty one is corrupted. Used by the health check, so a file that becomes
     /// corrupted while the application runs is reported as unhealthy.
     /// </summary>
     /// <exception cref="TodoStorageCorruptedException">The file exists but its content cannot be used.</exception>

@@ -145,6 +145,8 @@ JSON string values are automatically JSON-escaped against log forging. For plain
 `LogSanitizer.ForLog` escapes control characters and invisible format characters such as U+202E (`\r`, `\n`, `\t`, and `\uXXXX`) in `Title` (`3000`, `3002`)
 and decoded request `Path` values (`2000`-`2002`, where `%0D%0A` decodes to CRLF) while leaving stored task data unchanged.
 
+The whole Unicode *Format* category is escaped, so legitimate invisible characters are escaped as well: for example the zero-width joiner U+200D inside an emoji sequence or the soft hyphen U+00AD appear in the log as `\u200d` / `\u00ad`. The stored task title and the API responses are not affected, only the log text.
+
 ## Examples
 
 Each log entry sits on a single line in `.log` files; examples below match the JSON structure:

@@ -245,10 +245,9 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     /// persistence is off):
     /// <list type="bullet">
     /// <item>file missing: sample data when <see cref="InMemoryTodoOptions.SeedSampleData"/> is on, otherwise no tasks,</item>
-    /// <item>file empty or whitespace only: no tasks (logged as a warning),</item>
     /// <item><c>null</c> entries in the array: skipped (logged as a warning),</item>
     /// <item>
-    /// content that is not a valid array of valid tasks: throws <see cref="TodoStorageCorruptedException"/>
+    /// an empty or whitespace-only file, or content that is not a valid array of valid tasks: throws <see cref="TodoStorageCorruptedException"/>
     /// and leaves both the file and the tasks in memory unchanged. The hosting layer calls this method
     /// on startup, so the application does not start and the file is never overwritten.
     /// </item>
