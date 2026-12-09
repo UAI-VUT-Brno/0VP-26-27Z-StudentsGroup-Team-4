@@ -18,10 +18,10 @@ UAI.ZeroVP.sln                      Solution root (builds both locally and in Do
 ├── .gitleaks.toml                  Secret-scan rules and narrow false-positive allowlist
 ├── nginx/default.conf              Reverse-proxy container config load-balancing across all `api` replicas
 ├── src/
-│   ├── UAI.ZeroVP.DTO/             API contracts (8 .cs files, 417 LOC)
-│   ├── UAI.ZeroVP.Data/            Domain entity, query helpers, dual repositories (15 .cs files, 1724 LOC)
-│   └── UAI.ZeroVP.API/             Controllers, binders, mappers, logging, MCP, hosted lifecycle (24 .cs files, 2677 LOC)
-├── tests/UAI.ZeroVP.Tests/         Unit, HTTP API, concurrency, logging, MCP, Compose & perf tests (63 .cs files, 10601 LOC)
+│   ├── UAI.ZeroVP.DTO/             API contracts (8 .cs files, 437 LOC)
+│   ├── UAI.ZeroVP.Data/            Domain entity, query helpers, dual repositories (20 .cs files, 1726 LOC)
+│   └── UAI.ZeroVP.API/             Controllers, binders, mappers, logging, MCP, hosted lifecycle (28 .cs files, 2855 LOC)
+├── tests/UAI.ZeroVP.Tests/         Unit, HTTP API, concurrency, logging, MCP, Compose & perf tests (66 .cs files, 10581 LOC)
 ├── scripts/                        Local multi-instance runners, security scan, skill sync, text-format check
 ├── skills/                         Source of truth for /issue-to-pr and /review-pr AI skills + SOUL.md
 ├── .claude/ & .github/skills/      Synced agent copies (27 files, CI-checked against skills/)
@@ -33,7 +33,7 @@ UAI.ZeroVP.sln                      Solution root (builds both locally and in Do
 
 Compared to minimal ToDo API implementations, this repository contains more tracked files (`252` on `origin/main` prior to this report) and raw lines for three transparent, non-code-bloat reasons:
 
-1. **Test-heavy C# codebase (`68.8%` tests):** Production code is compact (`47` `.cs` files / `4818` lines across `DTO`, `Data`, and `API`). By contrast, `tests/UAI.ZeroVP.Tests/` comprises `63` `.cs` files (`10601` lines) covering edge-case validation, concurrency and file locking, crash-safe atomic writes and corrupted-file handling, log-injection defense, multi-process startup, MCP, static Compose checks, and `< 500 ms` performance benchmarks.
+1. **Test-heavy C# codebase (`67.8%` tests):** Production code is compact (`56` `.cs` files / `5018` lines across `DTO`, `Data`, and `API`). By contrast, `tests/UAI.ZeroVP.Tests/` comprises `66` `.cs` files (`10581` lines) covering edge-case validation, concurrency and file locking, crash-safe atomic writes and corrupted-file handling, log-injection defense, multi-process startup, MCP, static Compose checks, and `< 500 ms` performance benchmarks.
 2. **Archived raw AI execution transcripts (`47` files):** Under `docs/benchmark/transcripts/`, the team preserved complete JSON/JSONL audit logs from controlled benchmark runs (`e2e-issue-101`, `unattended-run-*`) and the 12 post-benchmark remediation runs (`issue-126` to `issue-137`) — accounting for ~70k lines of JSON audit artifacts outside `src/`.
 3. **Deterministic AI skill mirrors (`27` files):** `skills/` is mirrored into `.claude/` and `.github/skills/` by `scripts/sync-claude-skills.*` and enforced by CI (`skills-sync-check`), rather than duplicating logic inside production `.NET` code.
 
@@ -106,16 +106,16 @@ Both modes persist through `IFileStorage` / `PhysicalFileStorage.WriteAllTextAsy
 
 ### 2.5 Testing Strategy, Live Code Coverage & Verification Commands
 
-Live code coverage across production assemblies (`UAI.ZeroVP.DTO`, `UAI.ZeroVP.Data`, `UAI.ZeroVP.API`; `46` classes across `43` files with sequence points, `4,751` total lines), aggregated from Cobertura via `ReportGenerator 5.6.3.0` (excluding test assemblies and Roslyn `OpenApiXmlCommentSupport` generated sources):
+Live code coverage across production assemblies (`UAI.ZeroVP.DTO`, `UAI.ZeroVP.Data`, `UAI.ZeroVP.API`; `53` classes across `51` files with sequence points, `4,930` total lines), aggregated from Cobertura (`coverlet.collector`) via `ReportGenerator 5.6.3` (excluding test assemblies and Roslyn `OpenApiXmlCommentSupport` generated sources):
 
 | Assembly | Line Coverage | Branch Coverage | Key Highlights |
 |---|---|---|---|
-| `UAI.ZeroVP.DTO` | **95.4%** (`105` / `110`) | **95.4%** (`42` / `44`) | `ExplicitOffsetDateTimeOffsetJsonConverter` **100% / 100%**; `CreateWeeklyTodoItemsRequest` **100% / 75%** |
-| `UAI.ZeroVP.Data` | **95.2%** (`1,220` / `1,281`) | **94.5%** (`329` / `348`) | `SharedJsonFileTodoRepository` **95.6% / 96.7%**; `InMemoryTodoRepository` **93.3% / 90.1%**; `PhysicalFileStorage` **97.3% / 85.7%**; `TodoQueryExtensions` **100% / 100%** |
-| `UAI.ZeroVP.API` | **89.2%** (`1,177` / `1,320`) | **90.7%** (`408` / `450`) | `TodosController` **99.2% / 94.1%**; `InfoController`, `TodoMapper`, `TodoMcpTools`, `TodoPersistenceHostedService`, `RequestLoggingMiddleware`, `LogSanitizer`, `UserIdQueryModelBinder` **100% line**; `AsOfUtcModelBinder` **94.8% / 95.8%**; `InstanceIdentity` **94.6% / 94.6%**; `JsonFileLoggerProvider` **86.0% / 90.6%**; `Program` **38.2%** (`87` uncovered lines are Swagger/OpenAPI schema examples & CLI shutdown wait) |
-| **Solution Total (`src/`)** | **92.3%** (`2,502` / `2,711`) | **92.5%** (`779` / `842`) | `584 / 584` non-performance CI tests passing (`FullApiPerformanceTests` runs separately via `performance.yml`) |
+| `UAI.ZeroVP.DTO` | **100%** (`106` / `106`) | **95.2%** (`40` / `42`) | `ExplicitOffsetDateTimeOffsetJsonConverter` **100% / 100%**; `CreateWeeklyTodoItemsRequest` **100% / 66.7%** |
+| `UAI.ZeroVP.Data` | **98.3%** (`762` / `775`) | **96.5%** (`170` / `176`) | `SharedJsonFileTodoRepository` **96.5% / 96.1%**; `InMemoryTodoRepository` **99.0% / 98.3%**; `PhysicalFileStorage` **100% / 75.0%**; `TodoFileReader`, `TodoQueryExtensions` **100% / 100%** |
+| `UAI.ZeroVP.API` | **87.8%** (`1,201` / `1,367`) | **89.0%** (`351` / `394`) | `TodosController` **99.0% / 88.8%**; `InfoController`, `TodoMapper`, `TodoPersistenceHostedService`, `RequestLoggingMiddleware`, `LogSanitizer`, `UserIdQueryModelBinder` **100% line**; `InstanceIdentity` **96.0% / 86.9%**; `AsOfUtcModelBinder` **94.3% / 93.7%**; `JsonFileLoggerProvider` **86.0% / 93.1%**; `TodoMcpTools` **56.7%** (see the note below); `Program` **43.5%** (`83` uncovered lines are Swagger/OpenAPI schema examples & CLI shutdown wait) |
+| **Solution Total (`src/`)** | **92.0%** (`2,069` / `2,248`) | **91.6%** (`561` / `612`) | `609 / 609` non-performance CI tests passing (`FullApiPerformanceTests` runs separately via `performance.yml`) |
 
-*Coverage tooling note:* the Cobertura collector and `ReportGenerator` are not part of the repository (no coverage package in `UAI.ZeroVP.Tests.csproj` and no coverage step in CI). The figures above come from a local measurement run with external tooling and are not reproduced by CI.
+*Coverage tooling note:* the Cobertura collector and `ReportGenerator` are not part of the repository (no coverage package in `UAI.ZeroVP.Tests.csproj` and no coverage step in CI). The figures above come from a local measurement run with external tooling (9 Dec 2026, `fix/code-check-and-corrections-v2`) and are not reproduced by CI. `McpServerIntegrationTests` start the API as a separate OS process, which the collector does not instrument, so `TodoMcpTools` counts only what the in-process tests (`TodoMcpToolsStorageTests`) cover.
 
 **Quick Local Verification Commands:**
 
@@ -134,7 +134,7 @@ pwsh -File scripts/sync-claude-skills.ps1 -Skill review-pr -Check
 pwsh -File scripts/security-scan.ps1
 ```
 
-> *Windows local-test note:* On Windows hosts, `WebApplication.CreateBuilder` registers `EventLogLoggerProvider` (`Warning+`). During `JsonPersistenceHealthCheckTests.HealthEndpoint_WhenPersistenceDirectoryIsInaccessible_ReturnsUnhealthyWithoutPath`, intentional shutdown save failure calls `_logger.LogError(...)` while `WebApplicationFactory.DisposeAsync()` tears down services, which can throw `ObjectDisposedException` on `EventLogInternal`. Linux CI (`ubuntu-latest`) has no Windows EventLog provider and passes `584/584` cleanly; setting `Logging__EventLog__LogLevel__Default=None` aligns local Windows runs with CI.
+> *Windows local-test note:* On Windows hosts, `WebApplication.CreateBuilder` registers `EventLogLoggerProvider` (`Warning+`). During `JsonPersistenceHealthCheckTests.HealthEndpoint_WhenPersistenceDirectoryIsInaccessible_ReturnsUnhealthyWithoutPath`, intentional shutdown save failure calls `_logger.LogError(...)` while `WebApplicationFactory.DisposeAsync()` tears down services, which can throw `ObjectDisposedException` on `EventLogInternal`. Linux CI (`ubuntu-latest`) has no Windows EventLog provider and passes `609/609` cleanly; setting `Logging__EventLog__LogLevel__Default=None` aligns local Windows runs with CI.
 
 ### 2.6 Known Scope & Conscious Boundaries
 
